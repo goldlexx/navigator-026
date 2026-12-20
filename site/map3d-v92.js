@@ -50,7 +50,7 @@ function createStudioGridTexture() {
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, size, size);
 
-  ctx.strokeStyle = "rgba(124, 144, 172, 0.19)";
+  ctx.strokeStyle = "rgba(124, 144, 172, 0.13)";
   ctx.lineWidth = 1.0;
   const step = 32;
   for (let i = 0; i <= size; i += step) {
@@ -714,7 +714,7 @@ export class StoreMap3DV92 {
       pmrem.dispose();
     }
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xc3d0e0, this.isSoftwareRenderer ? 1.06 : 0.90);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xc3d0e0, this.isSoftwareRenderer ? 1.21 : 0.90);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfffdf8, 1.44);
@@ -1585,8 +1585,8 @@ export class StoreMap3DV92 {
       return { target, pos: target.clone().add(new THREE.Vector3(-26, 61, 93).multiplyScalar(fit)) };
     }
 
-    const target = new THREE.Vector3(this.selectedDept && !compact ? 8.5 : 0.8, 0.4, 1.5);
-    const offset = compact ? new THREE.Vector3(-25, 55, 64) : new THREE.Vector3(-28, 54, 68);
+    const target = new THREE.Vector3(this.selectedDept && !compact ? 10 : 0.8, 0.4, compact ? 1.5 : 10);
+    const offset = compact ? new THREE.Vector3(-25, 55, 64) : new THREE.Vector3(-29, 57, 72);
     return { target, pos: target.clone().add(offset.multiplyScalar(fit)) };
   }
 
@@ -1731,8 +1731,7 @@ export class StoreMap3DV92 {
     const labelScale = w <= 820 ? 1 : THREE.MathUtils.clamp(88 / Math.max(40, camDist), 0.92, 1.06);
 
     const cardEl = document.getElementById("result");
-    const hasDesktopCard = w > 820 && cardEl && !cardEl.hidden;
-    const rightLimit = hasDesktopCard ? w - 344 : w - 12;
+    const cardRect = w > 820 && cardEl && !cardEl.hidden ? cardEl.getBoundingClientRect() : null;
 
     const placed = [];
     const sorted = [...this.labelItems].sort((a, b) => {
@@ -1777,8 +1776,10 @@ export class StoreMap3DV92 {
       for (const offset of offsets) {
         y = sy + offset;
         const candidate = [sx - bw / 2 - 3, y - bh / 2 - 3, sx + bw / 2 + 3, y + bh / 2 + 3];
-        const outside = candidate[0] < 2 || candidate[2] > rightLimit || candidate[1] < 2 || candidate[3] > h - 2;
-        if (!outside && !placed.some(r => candidate[0] < r[2] && candidate[2] > r[0] &&
+        const outside = candidate[0] < 2 || candidate[2] > w - 8 || candidate[1] < 2 || candidate[3] > h - 2;
+        const covered = cardRect && candidate[0] < cardRect.right && candidate[2] > cardRect.left &&
+          candidate[1] < cardRect.bottom && candidate[3] > cardRect.top;
+        if (!outside && !covered && !placed.some(r => candidate[0] < r[2] && candidate[2] > r[0] &&
           candidate[1] < r[3] && candidate[3] > r[1])) {
           rect = candidate;
           break;
