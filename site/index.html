@@ -2,6 +2,8 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b2239">
   <title>Демонстрация · Лемана ПРО 026 · Навигатор магазина</title>
@@ -31,12 +33,13 @@
 
     <section id="keyboard" class="v9-keyboard" aria-label="Экранная клавиатура" hidden></section>
     <div id="suggestions" class="v9-suggestions" role="listbox" aria-label="Подсказки" hidden></div>
+    <button id="more-results" class="v9-more-results" type="button" hidden></button>
     <p id="search-status" class="v9-search-status" role="status" hidden></p>
     <span id="catalog-date" class="sr-only" role="status">Загружаем каталог…</span>
   </div>
 
   <div class="v9-top-right">
-    <span class="demo-label">Демонстрационная версия</span>
+    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog">Демонстрационная версия</button>
     <div class="v9-floor-switcher" role="group" aria-label="Выбор этажа">
       <button type="button" data-floor="1" aria-pressed="true">1 этаж</button>
       <button type="button" data-floor="2" aria-pressed="false">2 этаж</button>
@@ -60,6 +63,16 @@
       <button type="button" id="photo-dialog-close" class="v9-icon-btn" aria-label="Закрыть фото"><svg aria-hidden="true"><use href="./icons.svg#close"/></svg></button>
     </div>
     <div id="photo-dialog-body" class="photo-dialog-body"></div>
+  </dialog>
+
+  <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-dialog-title">
+    <h2 id="catalog-dialog-title">Каталог для тестирования</h2>
+    <p>Откройте файл экспорта Navigator 026 V9.3. Он обрабатывается в этой вкладке.</p>
+    <label for="catalog-file">Файл каталога</label>
+    <input id="catalog-file" type="file" accept=".json,application/json">
+    <p id="catalog-mode" role="status">Демонстрационный каталог</p>
+    <button id="catalog-clear" type="button" hidden>Очистить и вернуться к демонстрации</button>
+    <button id="catalog-close" type="button">Закрыть</button>
   </dialog>
 </body>
 </html>

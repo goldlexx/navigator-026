@@ -11,11 +11,12 @@ function rectCorners([l, t, r, b]) {
   return [[l, t], [r, t], [r, b], [l, b]];
 }
 
-export class StoreMapSvgV92 {
-  constructor(svg, { onSelectDepartment, onSelectFloor } = {}) {
+export class StoreMapSvgV93 {
+  constructor(svg, { onSelectDepartment, onSelectFloor, onSelectService } = {}) {
     this.svg = svg;
     this.onSelectDepartment = onSelectDepartment;
     this.onSelectFloor = onSelectFloor;
+    this.onSelectService = onSelectService;
     this.floorMode = 1; // 1 | 2 | "both"
     this.selectedDept = null;
     this.routeData = null;
@@ -49,7 +50,7 @@ export class StoreMapSvgV92 {
 
   setSelectedDepartment(target) {
     this.selectedDept = target
-      ? { dept: Number(target.dept), floor: Number(target.floor), approximate: Boolean(target.approximate) }
+      ? { ...target, floor: Number(target.floor) }
       : null;
     this.draw();
   }
@@ -98,7 +99,7 @@ export class StoreMapSvgV92 {
     const f1Bounds = this.data.floors["1"].bounds;
     const dx = pt[0] - f1Bounds[0];
     const dy = pt[1] - f1Bounds[1];
-    return [dx + 0.34 * dy + 130, -0.14 * dx + 0.56 * dy + (floor === 2 ? 140 : 650)];
+    return [dx + 0.34 * dy + 130, -0.14 * dx + 0.56 * dy + (floor === 2 ? 140 : 970)];
   }
 
   _poly(rect, floor) {
@@ -137,6 +138,7 @@ export class StoreMapSvgV92 {
     const fdata = this.data.floors[String(floor)];
     const feats = fdata.features || {};
     const g = svgEl("g", { class: "v9-svg-floor", "data-floor": floor });
+    const serviceFill = key => this.selectedDept?.service === `${key}:${floor}` ? "#ffdc40" : "#16a3b8";
 
     // Slab shadow edge
     if (this.floorMode === "both") {
@@ -184,7 +186,7 @@ export class StoreMapSvgV92 {
     for (const co of feats.checkouts_bank?.rects || []) {
       g.appendChild(svgEl("polygon", {
         points: this._poly(co, floor),
-        fill: "#16a3b8",
+        fill: serviceFill("checkouts_bank"),
         stroke: "#ffffff",
         "stroke-width": 2,
       }));
@@ -200,36 +202,31 @@ export class StoreMapSvgV92 {
       }));
     }
 
-    // Department white blocks (every separate zone rendered!)
-    for (const dept of fdata.departments) {
-      const isSel = Boolean(this.selectedDept && this.selectedDept.dept === dept.dept && this.selectedDept.floor === floor);
+    for (const dept of fdata.departments) for (const zone of dept.zones) {
+      const isSel = this.selectedDept?.zone === zone.id;
       const dg = svgEl("g", {
         class: "v9-svg-dept" + (isSel ? " is-selected" : ""),
+        "data-zone": zone.id,
         role: "button",
-        "aria-label": `${dept.name}, ${floor} этаж`,
+        "aria-label": `${dept.shortName}, ${floor} этаж`,
         tabindex: "0",
         style: "cursor:pointer",
       });
-      dg.addEventListener("click", () => this.onSelectDepartment?.(dept.dept, floor));
+      const select = () => this.onSelectDepartment?.(dept.dept, floor, zone.id);
+      dg.addEventListener("click", select);
       dg.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          this.onSelectDepartment?.(dept.dept, floor);
+          select();
         }
       });
-
-      const fill = isSel ? (this.selectedDept.approximate ? "url(#v9-hatch)" : "#ffdc40") : "#ffffff";
-      const stroke = isSel ? "#d99800" : "#b8c5d6";
-      const sw = isSel ? 4 : 2;
-      for (const z of dept.zones || dept.rects.map(r => ({ rect: r }))) {
-        dg.appendChild(svgEl("polygon", {
-          points: this._poly(z.rect, floor),
-          fill,
-          stroke,
-          "stroke-width": sw,
-          "stroke-linejoin": "round",
-        }));
-      }
+      dg.appendChild(svgEl("polygon", {
+        points: this._poly(zone.rect, floor),
+        fill: isSel ? (this.selectedDept.approximate ? "url(#v9-hatch)" : "#ffdc40") : "#ffffff",
+        stroke: isSel ? "#d99800" : "#b8c5d6",
+        "stroke-width": isSel ? 4 : 2,
+        "stroke-linejoin": "round",
+      }));
       g.appendChild(dg);
     }
 
@@ -237,7 +234,7 @@ export class StoreMapSvgV92 {
     if (feats.elevator) {
       g.appendChild(svgEl("polygon", {
         points: this._poly(feats.elevator.rect, floor),
-        fill: "#16a3b8",
+        fill: serviceFill("elevator"),
         stroke: "#0e7f91",
         "stroke-width": 2,
       }));
@@ -253,8 +250,8 @@ export class StoreMapSvgV92 {
     if (feats.info_desk) {
       const [cx, cy] = this._project(feats.info_desk.center, floor);
       g.appendChild(svgEl("circle", {
-        cx, cy, r: feats.info_desk.radius || 22,
-        fill: "#16a3b8", stroke: "#ffffff", "stroke-width": 4,
+        cx, cy, r: (feats.info_desk.radius || 22) * 0.6,
+        fill: serviceFill("info_desk"), stroke: "#ffffff", "stroke-width": 4,
       }));
     }
 
@@ -268,7 +265,10 @@ export class StoreMapSvgV92 {
         }).join(" ");
         g.appendChild(svgEl("path", { d, fill: "none", stroke: "#ffffff", "stroke-width": 22, "stroke-linecap": "round", "stroke-linejoin": "round" }));
         g.appendChild(svgEl("path", {
-          d, fill: "none", stroke: "#1469eb", "stroke-width": 13,
+          d, fill: "none", stroke: "#1469eb", "stroke-width": 14,
+        }));
+        g.appendChild(svgEl("path", {
+          d, fill: "none", stroke: "#b3d8ff", "stroke-width": 5,
           "stroke-linecap": "round", "stroke-linejoin": "round",
           class: this.reducedMotion.matches ? "" : "v9-svg-route-anim",
         }));
@@ -281,19 +281,11 @@ export class StoreMapSvgV92 {
       }
     }
 
-    // Labels layer
-    for (const dept of fdata.departments) {
-      const isSel = Boolean(this.selectedDept && this.selectedDept.dept === dept.dept && this.selectedDept.floor === floor);
-      for (const z of dept.zones || [{ labelPoint: dept.labelPoint }]) {
-        const pt = this._project(z.labelPoint, floor);
-        this._drawPill(
-          g, pt, dept.shortName,
-          isSel ? "#0b2239" : "#0b2239",
-          isSel ? "#ffda25" : "#ffffff",
-          15,
-          () => this.onSelectDepartment?.(dept.dept, floor)
-        );
-      }
+    // Each label selects exactly the block to which it is anchored.
+    for (const dept of fdata.departments) for (const zone of dept.zones) {
+      this._drawPill(g, this._project(zone.labelPoint, floor), dept.shortName, "#0b2239",
+        this.selectedDept?.zone === zone.id ? "#ffda25" : "#ffffff", 15,
+        () => this.onSelectDepartment?.(dept.dept, floor, zone.id));
     }
     for (const blk of feats.blocks || []) {
       if (blk.label && blk.labelPoint) {
@@ -343,7 +335,12 @@ export class StoreMapSvgV92 {
 
     const root = svgEl("g");
     if (this.floorMode === "both") {
-      this.baseBox = { x: 0, y: 0, w: 1760, h: 1240 };
+      const corners = [1, 2].flatMap(floor => rectCorners(this.data.floors[String(floor)].bounds)
+        .map(point => this._project(point, floor)));
+      const xs = corners.map(point => point[0]);
+      const ys = corners.map(point => point[1]);
+      this.baseBox = { x: Math.min(...xs) - 85, y: Math.min(...ys) - 65,
+        w: Math.max(...xs) - Math.min(...xs) + 145, h: Math.max(...ys) - Math.min(...ys) + 135 };
       this._drawFloor(1, root);
       if (this.routeData && this.routeData.status === "ROUTE_AVAILABLE") {
         for (const seg of this.routeData.segments) {

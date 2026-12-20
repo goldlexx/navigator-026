@@ -8,7 +8,7 @@ const ORIGIN_X = 1715.0;
 const ORIGIN_Z = 1035.0;
 const SCALE = 0.05;
 const SLAB_DEPTH = 1.72;
-const FLOOR_GAP_Y = 24.5;
+const FLOOR_GAP_Y = 72;
 const DEPT_HEIGHT = 1.80;
 const DEPT_RADIUS = 0.28;
 const DEPT_ACTIVE_LIFT = 0.56;
@@ -185,6 +185,21 @@ function createRouteTexture(coreColor) {
   return texture;
 }
 
+function createRouteOcclusionMask() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 4;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 64, 4);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, 18, 4);
+  ctx.fillRect(32, 0, 18, 4);
+  const mask = new THREE.CanvasTexture(canvas);
+  mask.wrapS = THREE.RepeatWrapping;
+  return mask;
+}
+
 function createBeltTexture() {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
@@ -320,39 +335,6 @@ function buildWalkwayGeometry(walkways, yOffset = 0.04) {
   parts.forEach(p => p.dispose());
   merged.computeBoundingSphere();
   return merged;
-}
-
-function filletPolyline(ptsWorld, radius = 1.15, steps = 5) {
-  if (ptsWorld.length <= 2) return ptsWorld;
-  const out = [ptsWorld[0]];
-  for (let i = 1; i < ptsWorld.length - 1; i++) {
-    const prev = ptsWorld[i - 1];
-    const curr = ptsWorld[i];
-    const next = ptsWorld[i + 1];
-    const d1x = curr[0] - prev[0];
-    const d1z = curr[1] - prev[1];
-    const l1 = Math.hypot(d1x, d1z);
-    const d2x = next[0] - curr[0];
-    const d2z = next[1] - curr[1];
-    const l2 = Math.hypot(d2x, d2z);
-    if (l1 < 0.05 || l2 < 0.05) {
-      out.push(curr);
-      continue;
-    }
-    const r = Math.min(radius, l1 * 0.42, l2 * 0.42);
-    const pStart = [curr[0] - (d1x / l1) * r, curr[1] - (d1z / l1) * r];
-    const pEnd = [curr[0] + (d2x / l2) * r, curr[1] + (d2z / l2) * r];
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const omt = 1 - t;
-      out.push([
-        omt * omt * pStart[0] + 2 * omt * t * curr[0] + t * t * pEnd[0],
-        omt * omt * pStart[1] + 2 * omt * t * curr[1] + t * t * pEnd[1],
-      ]);
-    }
-  }
-  out.push(ptsWorld[ptsWorld.length - 1]);
-  return out;
 }
 
 function buildContinuousRibbon(pts, width, y, uvScale) {
@@ -627,12 +609,13 @@ function createServiceIcon(name) {
   return svg;
 }
 
-export class StoreMap3DV92 {
-  constructor(host, { onContextLost, onSelectDepartment, onSelectFloor } = {}) {
+export class StoreMap3DV93 {
+  constructor(host, { onContextLost, onSelectDepartment, onSelectFloor, onSelectService } = {}) {
     this.host = host;
     this.onContextLost = onContextLost;
     this.onSelectDepartment = onSelectDepartment;
     this.onSelectFloor = onSelectFloor;
+    this.onSelectService = onSelectService;
 
     this.floorMode = 1;
     this.activeFloor = 1;
@@ -739,12 +722,16 @@ export class StoreMap3DV92 {
     this.scene.add(rim);
 
     // Camera & MapControls
-    this.camera = new THREE.PerspectiveCamera(36, 1.6, 0.5, 570);
+    this.cameraPerspective = new THREE.PerspectiveCamera(36, 1.6, 0.5, 570);
+    this.cameraSplit = new THREE.OrthographicCamera(-62, 62, 62, -62, 0.5, 570);
+    this.camera = this.cameraPerspective;
     this.controls = new MapControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
     this.controls.screenSpacePanning = false;
+    this.controls.minZoom = 0.7;
+    this.controls.maxZoom = 4;
     this.controls.minDistance = 20;
     this.controls.maxDistance = 460;
     this.controls.addEventListener("change", () => this._invalidate());
@@ -761,6 +748,7 @@ export class StoreMap3DV92 {
     this._aoTex = createBlockAOTexture();
     this._haloTex = createGlowHaloTexture();
     this._routeTex = createRouteTexture(PALETTE.routeBlue);
+    this._routeOcclusionMask = createRouteOcclusionMask();
     this._beltTex = createBeltTexture();
     this._hatchTex = createHatchTexture();
     [this._gridTex, this._shadowTex, this._aoTex, this._haloTex, this._routeTex, this._beltTex, this._hatchTex].forEach(t => {
@@ -827,6 +815,7 @@ export class StoreMap3DV92 {
 
     this.floorTargetsY = { 1: 0, 2: FLOOR_GAP_Y };
     this.deptMeshes = new Map();
+    this.serviceMeshes = new Map();
     this.pickables = [];
     this.markerMeshes = { approachPin: null, approachRing: null, liftCabin: null };
 
@@ -874,7 +863,7 @@ export class StoreMap3DV92 {
       const hits = this._raycaster.intersectObjects(this.pickables, false);
       const visibleHit = hits.find(h => this.floorGroups[h.object.userData.floor]?.visible);
       if (visibleHit && this.onSelectDepartment) {
-        this.onSelectDepartment(visibleHit.object.userData.dept, visibleHit.object.userData.floor);
+        this.onSelectDepartment(visibleHit.object.userData.dept, visibleHit.object.userData.floor, visibleHit.object.userData.zone);
       }
     });
     dom.addEventListener("keydown", e => {
@@ -902,19 +891,26 @@ export class StoreMap3DV92 {
     this._invalidate();
   }
 
-  _resize() {
+  _resize(reframe = true) {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return;
     const previousAspect = this.camera.aspect;
     this.camera.aspect = w / h;
+    if (this.camera.isOrthographicCamera) {
+      const halfHeight = Math.max(56, 38 / this.camera.aspect);
+      this.camera.top = halfHeight;
+      this.camera.bottom = -halfHeight;
+      this.camera.left = -halfHeight * this.camera.aspect;
+      this.camera.right = halfHeight * this.camera.aspect;
+    }
     this.camera.updateProjectionMatrix();
     const pixelBudget = this.isSoftwareRenderer ? 640_000 : 5_000_000;
     const ratio = Math.min(window.devicePixelRatio || 1, this.isSoftwareRenderer ? (w <= 820 ? 1.35 : 1) : 2,
       Math.sqrt(pixelBudget / (w * h)));
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    if (this.active && Math.abs(previousAspect - this.camera.aspect) > 0.01 && w <= 820) {
+    if (reframe && this.active && Math.abs(previousAspect - this.camera.aspect) > 0.01 && w <= 820) {
       this._applyCameraGoal(this._goalCameraForMode(this.floorMode), true);
     }
     this._invalidate();
@@ -1019,8 +1015,8 @@ export class StoreMap3DV92 {
       }
 
       // 5. Sculptural rounded white Department Blocks (3 bevel segments!)
-      for (const dept of fdata.departments) {
-        const key = `${fl}:${dept.dept}`;
+      for (const dept of fdata.departments) for (const zone of dept.zones) {
+        const key = zone.id;
         const deptGroup = new THREE.Group();
         const meshes = [];
         const halos = [];
@@ -1032,7 +1028,7 @@ export class StoreMap3DV92 {
           toneMapped: false,
         });
 
-        for (const zone of dept.zones || dept.rects.map(r => ({ rect: r }))) {
+        {
           const [l, t, r, b] = zone.rect;
           const w = Math.max(0.9, (r - l) * SCALE);
           const d = Math.max(0.9, (b - t) * SCALE);
@@ -1048,7 +1044,7 @@ export class StoreMap3DV92 {
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           mesh.layers.enable(1);
-          mesh.userData = { deptKey: key, dept: dept.dept, floor: fl };
+          mesh.userData = { deptKey: key, zone: key, dept: dept.dept, floor: fl };
           deptGroup.add(mesh);
           meshes.push(mesh);
           this.pickables.push(mesh);
@@ -1142,6 +1138,7 @@ export class StoreMap3DV92 {
         baseInst.computeBoundingSphere();
         topInst.computeBoundingSphere();
         group.add(baseInst, topInst);
+        this.serviceMeshes.set(`checkouts_bank:${fl}`, [{ mesh: topInst, material: topInst.material }]);
       }
 
       // 7. Elevator 3D model
@@ -1152,6 +1149,7 @@ export class StoreMap3DV92 {
         const elev = makeElevatorModel(w, d, fl === 1 ? 3.9 : 3.4);
         elev.position.set(toWorldX((l + r) / 2), 0.03, toWorldZ((t + b) / 2));
         group.add(elev);
+        this._registerService("elevator", fl, elev);
       }
 
       // 8. Travelators double-lane 3D model
@@ -1162,15 +1160,18 @@ export class StoreMap3DV92 {
         const trav = makeTravelatorAssembly(w, d, this._beltTex);
         trav.position.set(toWorldX((l + r) / 2), 0.03, toWorldZ((t + b) / 2));
         group.add(trav);
+        this._registerService("travelators", fl, trav);
       }
 
       // 9. Info Desk 3D model
       if (feats.info_desk) {
         const [cx, cy] = feats.info_desk.center;
-        const rad = Math.max(1.45, (feats.info_desk.radius || 25) * SCALE);
+        const rad = (feats.info_desk.radius || 25) * SCALE;
         const desk = makeInfoDeskModel(rad);
+        desk.scale.set(0.7, 0.6, 0.7);
         desk.position.set(toWorldX(cx), 0.03, toWorldZ(cy));
         group.add(desk);
+        this._registerService("info_desk", fl, desk);
       }
 
       // 10. Customer Service Center pavilion
@@ -1181,8 +1182,19 @@ export class StoreMap3DV92 {
         const cs = makeCustomerServicePavilion(w, d);
         cs.position.set(toWorldX((l + r) / 2), 0.03, toWorldZ((t + b) / 2));
         group.add(cs);
+        this._registerService("customer_service", fl, cs);
       }
     }
+  }
+
+  _registerService(feature, floor, group) {
+    const surfaces = [];
+    group.traverse(mesh => {
+      if (mesh.isMesh && mesh.material?.color?.getHex() === PALETTE.teal) {
+        surfaces.push({ mesh, material: mesh.material });
+      }
+    });
+    this.serviceMeshes.set(`${feature}:${floor}`, surfaces);
   }
 
   _buildConnectors() {
@@ -1291,16 +1303,18 @@ export class StoreMap3DV92 {
           btn.type = "button";
           btn.className = "map3d-label label-dept-v9";
           btn.textContent = dept.shortName;
-          btn.dataset.deptKey = `${fl}:${dept.dept}`;
+          btn.dataset.deptKey = z.id;
+          btn.dataset.floor = fl;
           btn.onclick = e => {
             e.stopPropagation();
-            this.onSelectDepartment?.(dept.dept, fl);
+            this.onSelectDepartment?.(dept.dept, fl, z.id);
           };
           this.labelsLayer.appendChild(btn);
           this.labelItems.push({
             el: btn,
             floor: fl,
             dept: dept.dept,
+            zone: z.id,
             kind: "dept",
             primary: Boolean(z.primary),
             wx: toWorldX(z.labelPoint[0]),
@@ -1329,7 +1343,9 @@ export class StoreMap3DV92 {
       }
 
       if (feats.elevator) {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
+        div.onclick = () => this.onSelectService?.(`elevator:${fl}`);
         div.className = "map3d-label label-service-v9";
         div.append(createServiceIcon("lift"), document.createTextNode(feats.elevator.label));
         this.labelsLayer.appendChild(div);
@@ -1337,6 +1353,7 @@ export class StoreMap3DV92 {
           el: div,
           floor: fl,
           kind: "service",
+          service: `elevator:${fl}`,
           wx: toWorldX((feats.elevator.rect[0] + feats.elevator.rect[2]) / 2),
           wy: (fl === 1 ? 3.9 : 3.4) + 1.45,
           wz: toWorldZ((feats.elevator.rect[1] + feats.elevator.rect[3]) / 2 - 14),
@@ -1344,7 +1361,9 @@ export class StoreMap3DV92 {
         });
       }
       if (feats.travelators) {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
+        div.onclick = () => this.onSelectService?.(`travelators:${fl}`);
         div.className = "map3d-label label-service-v9";
         div.append(createServiceIcon("travelator"), document.createTextNode(feats.travelators.label));
         this.labelsLayer.appendChild(div);
@@ -1352,6 +1371,7 @@ export class StoreMap3DV92 {
           el: div,
           floor: fl,
           kind: "service",
+          service: `travelators:${fl}`,
           wx: toWorldX((feats.travelators.rect[0] + feats.travelators.rect[2]) / 2),
           wy: 2.3,
           wz: toWorldZ((feats.travelators.rect[1] + feats.travelators.rect[3]) / 2) - (fl === 2 ? 1.1 : 0.45),
@@ -1359,7 +1379,9 @@ export class StoreMap3DV92 {
         });
       }
       if (feats.checkouts_bank?.labelPoint) {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
+        div.onclick = () => this.onSelectService?.(`checkouts_bank:${fl}`);
         div.className = "map3d-label label-service-v9";
         div.append(document.createTextNode(feats.checkouts_bank.label));
         this.labelsLayer.appendChild(div);
@@ -1367,6 +1389,7 @@ export class StoreMap3DV92 {
           el: div,
           floor: fl,
           kind: "service",
+          service: `checkouts_bank:${fl}`,
           wx: toWorldX(feats.checkouts_bank.labelPoint[0]),
           wy: 1.75,
           wz: toWorldZ(feats.checkouts_bank.labelPoint[1] + 22),
@@ -1374,7 +1397,9 @@ export class StoreMap3DV92 {
         });
       }
       if (feats.info_desk?.labelPoint) {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
+        div.onclick = () => this.onSelectService?.(`info_desk:${fl}`);
         div.className = "map3d-label label-service-v9";
         div.append(document.createTextNode(feats.info_desk.label));
         this.labelsLayer.appendChild(div);
@@ -1382,6 +1407,7 @@ export class StoreMap3DV92 {
           el: div,
           floor: fl,
           kind: "service",
+          service: `info_desk:${fl}`,
           wx: toWorldX(feats.info_desk.center[0] + 10),
           wy: 2.25,
           wz: toWorldZ(feats.info_desk.center[1] - 32),
@@ -1389,7 +1415,9 @@ export class StoreMap3DV92 {
         });
       }
       if (feats.customer_service?.labelPoint) {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
+        div.onclick = () => this.onSelectService?.(`customer_service:${fl}`);
         div.className = "map3d-label label-service-v9";
         div.append(createServiceIcon("service"), document.createTextNode(feats.customer_service.label));
         this.labelsLayer.appendChild(div);
@@ -1397,6 +1425,7 @@ export class StoreMap3DV92 {
           el: div,
           floor: fl,
           kind: "service",
+          service: `customer_service:${fl}`,
           wx: toWorldX(feats.customer_service.labelPoint[0]),
           wy: 3.1,
           wz: toWorldZ(feats.customer_service.labelPoint[1] + 12),
@@ -1426,11 +1455,7 @@ export class StoreMap3DV92 {
   _updateDeptVisuals() {
     this._invalidate();
     for (const [key, entry] of this.deptMeshes.entries()) {
-      const isSelected = Boolean(
-        this.selectedDept &&
-        this.selectedDept.dept === entry.dept &&
-        this.selectedDept.floor === entry.floor
-      );
+      const isSelected = this.selectedDept?.zone === key;
       const isHovered = this.hoveredKey === key;
       entry.targetLift = isSelected ? DEPT_ACTIVE_LIFT : isHovered ? 0.16 : 0;
 
@@ -1451,14 +1476,15 @@ export class StoreMap3DV92 {
         entry.group.position.y = entry.currentLift;
       }
     }
+    for (const [service, surfaces] of this.serviceMeshes) {
+      for (const {mesh, material} of surfaces) {
+        mesh.material = this.selectedDept?.service === service ? this._deptMatActive : material;
+      }
+    }
     for (const item of this.labelItems) {
-      if (item.kind !== "dept") continue;
-      const isSel = Boolean(
-        this.selectedDept &&
-        this.selectedDept.dept === item.dept &&
-        this.selectedDept.floor === item.floor
-      );
-      item.el.classList.toggle("is-selected", isSel);
+      const isSelected = Boolean((item.zone && this.selectedDept?.zone === item.zone) ||
+        (item.service && this.selectedDept?.service === item.service));
+      item.el.classList.toggle("is-selected", isSelected);
     }
   }
 
@@ -1496,6 +1522,17 @@ export class StoreMap3DV92 {
       side: THREE.DoubleSide,
     });
 
+    const hiddenRibbon = new THREE.MeshBasicMaterial({
+      alphaMap: this._routeOcclusionMask,
+      color: 0x3768a5,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      depthFunc: THREE.GreaterDepth,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      toneMapped: false,
+    });
     let hasElevator = false;
     for (const seg of route.segments) {
       if (seg.kind === "elevator") hasElevator = true;
@@ -1503,8 +1540,7 @@ export class StoreMap3DV92 {
         const floorVisible = this.floorMode === "both" || this.floorMode === seg.floor;
         if (!floorVisible) continue;
         const baseY = this.floorGroups[seg.floor].position.y;
-        const rawWorld = seg.points.map(([x, y]) => [toWorldX(x), toWorldZ(y)]);
-        const smooth = filletPolyline(rawWorld, 1.15, 5);
+        const smooth = seg.points.map(([x, y]) => [toWorldX(x), toWorldZ(y)]);
 
         const shGeo = buildContinuousRibbon(smooth, 2.18, baseY + 0.12, 4.0);
         if (shGeo) {
@@ -1523,6 +1559,9 @@ export class StoreMap3DV92 {
           const rm = new THREE.Mesh(ribGeo, ribbonMat);
           rm.userData.floor = seg.floor;
           this.routeGroup.add(rm);
+          const occluded = new THREE.Mesh(ribGeo, hiddenRibbon);
+          occluded.renderOrder = 6;
+          this.routeGroup.add(occluded);
         }
       } else if (this.floorMode === "both") {
         const y1 = this.floorGroups[seg.floor].position.y + 0.5;
@@ -1581,8 +1620,8 @@ export class StoreMap3DV92 {
     const compact = this.host.clientWidth <= 820;
     const fit = THREE.MathUtils.clamp(1.46 / aspect, 0.96, 3.1);
     if (mode === "both") {
-      const target = new THREE.Vector3(0, 11.8, 2);
-      return { target, pos: target.clone().add(new THREE.Vector3(-26, 61, 93).multiplyScalar(fit)) };
+      const target = new THREE.Vector3(0, FLOOR_GAP_Y / 2, 1);
+      return { target, pos: target.clone().add(new THREE.Vector3(-30, 75, 120)) };
     }
 
     const target = new THREE.Vector3(this.selectedDept && !compact ? 10 : 0.8, 0.4, compact ? 1.5 : 10);
@@ -1607,6 +1646,15 @@ export class StoreMap3DV92 {
 
   setFloorMode(mode, animate = true) {
     const next = mode === "both" ? "both" : Number(mode) === 2 ? 2 : 1;
+    const nextCamera = next === "both" ? this.cameraSplit : this.cameraPerspective;
+    if (this.camera !== nextCamera) {
+      this.camera = nextCamera;
+      this.controls.object = nextCamera;
+      this.controls.minPolarAngle = next === "both" ? 0.99 : 0.25;
+      this.camera.zoom = 1;
+      this._resize(false);
+      animate = false;
+    }
     this.floorMode = next;
     if (next !== "both") this.activeFloor = next;
 
@@ -1644,7 +1692,7 @@ export class StoreMap3DV92 {
 
   setSelectedDepartment(target, animate = true) {
     this.selectedDept = target
-      ? { dept: Number(target.dept), floor: Number(target.floor), approximate: Boolean(target.approximate) }
+      ? { ...target, floor: Number(target.floor) }
       : null;
     this._updateDeptVisuals();
     this.renderer.shadowMap.needsUpdate = true;
@@ -1676,12 +1724,20 @@ export class StoreMap3DV92 {
   }
 
   reset(animate = true) {
+    this.camera.zoom = 1;
+    this.camera.updateProjectionMatrix();
     this._applyCameraGoal(this._goalCameraForMode(this.floorMode), animate);
   }
 
   zoomBy(factor) {
     this._camGoalPos = null;
     this._camGoalTarget = null;
+    if (this.camera.isOrthographicCamera) {
+      this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, this.controls.minZoom, this.controls.maxZoom);
+      this.camera.updateProjectionMatrix();
+      this._invalidate();
+      return;
+    }
     const offset = this.camera.position.clone().sub(this.controls.target);
     const len = THREE.MathUtils.clamp(offset.length() / factor, this.controls.minDistance, this.controls.maxDistance);
     offset.setLength(len);
@@ -1728,15 +1784,15 @@ export class StoreMap3DV92 {
     if (w < 10 || h < 10) return;
 
     const camDist = this.camera.position.distanceTo(this.controls.target);
-    const labelScale = w <= 820 ? 1 : THREE.MathUtils.clamp(88 / Math.max(40, camDist), 0.92, 1.06);
+    const labelScale = this.floorMode === "both" ? (w <= 820 ? 0.86 : 0.92) : w <= 820 ? 1 : THREE.MathUtils.clamp(88 / Math.max(40, camDist), 0.92, 1.06);
 
     const cardEl = document.getElementById("result");
     const cardRect = w > 820 && cardEl && !cardEl.hidden ? cardEl.getBoundingClientRect() : null;
 
     const placed = [];
     const sorted = [...this.labelItems].sort((a, b) => {
-      const aSel = a.kind === "dept" && this.selectedDept?.dept === a.dept && this.selectedDept?.floor === a.floor ? 80 : 0;
-      const bSel = b.kind === "dept" && this.selectedDept?.dept === b.dept && this.selectedDept?.floor === b.floor ? 80 : 0;
+      const aSel = a.el.classList.contains("is-selected") ? 100 : 0;
+      const bSel = b.el.classList.contains("is-selected") ? 100 : 0;
       return (b.priority + bSel) - (a.priority + aSel);
     });
 
@@ -1754,7 +1810,7 @@ export class StoreMap3DV92 {
 
       let lift = 0;
       if (item.kind === "dept") {
-        const entry = this.deptMeshes.get(`${item.floor}:${item.dept}`);
+        const entry = this.deptMeshes.get(item.zone);
         if (entry) lift = entry.currentLift;
       }
       this._projVec.set(item.wx, fg.position.y + item.wy + lift, item.wz).project(this.camera);
@@ -1795,7 +1851,7 @@ export class StoreMap3DV92 {
       visibleCount += 1;
       item.el.style.opacity = "1";
       item.el.style.visibility = "visible";
-      item.el.style.pointerEvents = item.kind === "dept" || item.kind === "floor-badge" ? "auto" : "none";
+      item.el.style.pointerEvents = item.kind === "dept" || item.kind === "floor-badge" || item.kind === "service" ? "auto" : "none";
       item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${labelScale.toFixed(3)})`;
     }
     this._visibleLabels = visibleCount;
@@ -1892,9 +1948,13 @@ export class StoreMap3DV92 {
   _publishDiag() {
     const info = this.renderer.info;
     window.__nav3d = {
-      engine: "v9.2-polished",
+      engine: "v9.3-polished",
       active: this.active,
       floorMode: this.floorMode,
+      orthographic: this.camera.isOrthographicCamera === true,
+      zoom: this.camera.zoom,
+      visibleRouteFloors: [...new Set((this.routeData?.segments || []).filter(segment =>
+        segment.kind === "walk" && this.floorGroups[segment.floor].visible).map(segment => segment.floor))],
       calls: info.render.calls,
       triangles: info.render.triangles,
       geometries: info.memory.geometries,
@@ -1920,6 +1980,7 @@ export class StoreMap3DV92 {
     this.controls.dispose();
     disposeSubtree(this.scene);
     [this._gridTex, this._shadowTex, this._aoTex, this._haloTex, this._routeTex, this._beltTex, this._hatchTex].forEach(t => t.dispose());
+    this._routeOcclusionMask.dispose();
     [this._deptMatBase, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._aoMat].forEach(m => m.dispose());
     this._envTarget?.dispose();
     this.renderer.dispose();
