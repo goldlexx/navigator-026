@@ -366,8 +366,8 @@ body.nav-v9 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -447,40 +447,116 @@ body.nav-v9 {
   box-shadow: var(--shadow-float);
 }
 
-/* On-screen keyboard */
+/* On-screen kiosk keyboard (matches app/T51/keyboard.js .kb-* DOM) */
+.v9-top-left:has(.v9-keyboard:not([hidden])) {
+  width: min(680px, calc(100vw - 260px));
+  max-width: 680px;
+}
+
 .v9-keyboard {
   background: var(--surface);
-  border-radius: 16px;
+  border-radius: 18px;
   box-shadow: var(--shadow-card);
-  padding: 10px;
-  display: grid;
-  gap: 6px;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 26;
 }
 
 .v9-keyboard[hidden] {
   display: none;
 }
 
-.keyboard-row {
+.kb-head {
   display: flex;
-  justify-content: center;
-  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.keyboard button {
-  min-width: 28px;
-  height: 36px;
+.kb-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.kb-close {
+  min-height: 36px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 8px;
-  background: #eff3f8;
+  border-radius: 999px;
+  background: #edf2f7;
+  color: var(--navy);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  padding: 0 8px;
 }
 
-.keyboard button:hover {
+.kb-close:hover {
+  background: #dde5f0;
+}
+
+.kb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.kb-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.kb-key {
+  flex: 1 1 0;
+  min-width: 40px;
+  min-height: 48px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: #eff3f8;
+  color: var(--navy);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.kb-key:hover {
   background: #dfe7f1;
+}
+
+.kb-key:active {
+  background: #cdd8e6;
+  transform: scale(0.97);
+}
+
+.kb-key-fn {
+  background: #e2e8f0;
+  color: var(--navy);
+  font-size: 14px;
+}
+
+.kb-key-accent {
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 15px;
+}
+
+.kb-key-accent:hover {
+  background: #143658;
+}
+
+.kb-num .kb-key {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* --- Top-Right Floor Switcher --- */
@@ -502,7 +578,7 @@ body.nav-v9 {
 }
 
 .v9-floor-switcher button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 18px;
   border: 0;
   border-radius: var(--radius-capsule);
@@ -532,15 +608,15 @@ body.nav-v9 {
   right: 20px;
   z-index: 22;
   width: 316px;
-  max-height: calc(100dvh - 196px);
+  max-height: calc(100dvh - 304px);
   overflow-y: auto;
   background: var(--surface);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
-  padding: 20px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   animation: v9-card-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1062,12 +1138,135 @@ body.nav-v9 {
 
 .v9-sign-photo {
   align-self: flex-start;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #f4f7fb;
   color: var(--navy);
-  text-decoration: underline;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
-  padding: 3px 0;
+}
+
+.v9-sign-photo:hover {
+  background: #e6eef7;
+}
+
+.v9-sign-photo svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.v9-secondary-route-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v9-secondary-route-btn:hover {
+  background: #143658;
+}
+
+.v9-transition-badge {
+  margin: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #e8f5f8;
+  color: #0b4a56;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.32;
+}
+
+.v9-transition-badge.is-lift {
+  background: #eaf1fd;
+  color: #0b2d66;
+}
+
+/* Concept B Split-Viewport divider & transfer bridge */
+.v9-split-divider {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+  background: rgba(11, 34, 57, 0.14);
+}
+
+.v9-split-divider.is-vertical {
+  width: 1px;
+}
+
+.v9-split-divider.is-horizontal {
+  height: 1px;
+}
+
+.v9-split-bridge {
+  position: absolute;
+  z-index: 12;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: var(--shadow-pill);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.v9-split-bridge.is-lift {
+  background: var(--blue);
+}
+
+.v9-split-bridge svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Ensure interactive map labels meet WCAG 2.5.8 24x24px minimum target */
+.label-dept-v9,
+.label-service-v9,
+.label-floor-badge {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.label-service-v9::after,
+.label-dept-v9::after {
+  content: "";
+  position: absolute;
+  inset: -4px -3px;
 }
 
 .v9-leg-note {

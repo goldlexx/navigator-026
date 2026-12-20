@@ -10,6 +10,8 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./keyboard.js"></script>
+  <script defer src="./search.js"></script>
+  <script defer src="./buyer-search.js"></script>
   <script type="module" src="./app.js"></script>
 </head>
 <body class="nav-v9">
@@ -17,6 +19,8 @@
     <img id="floor-image" class="v9-static-fallback" src="./plan/1.svg" alt="План первого этажа магазина" hidden>
     <div id="map-3d-host" class="v9-map-host"></div>
     <svg id="map-svg-v9" class="v9-map-svg" role="img" aria-label="Схема отделов магазина" hidden></svg>
+    <div id="split-divider" class="v9-split-divider" aria-hidden="true" hidden></div>
+    <button id="split-bridge" class="v9-split-bridge" type="button" hidden></button>
   </main>
 
   <div class="v9-top-left">
@@ -67,7 +71,7 @@
 
   <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-dialog-title">
     <h2 id="catalog-dialog-title">Каталог для тестирования</h2>
-    <p>Откройте файл экспорта Navigator 026 V9.3. Он обрабатывается в этой вкладке.</p>
+    <p>Откройте файл экспорта Navigator 026 V9.4. Он обрабатывается локально в этой вкладке.</p>
     <label for="catalog-file">Файл каталога</label>
     <input id="catalog-file" type="file" accept=".json,application/json">
     <p id="catalog-mode" role="status">Демонстрационный каталог</p>

@@ -11,7 +11,7 @@ function rectCorners([l, t, r, b]) {
   return [[l, t], [r, t], [r, b], [l, b]];
 }
 
-export class StoreMapSvgV93 {
+export class StoreMapSvgV94 {
   constructor(svg, { onSelectDepartment, onSelectFloor, onSelectService } = {}) {
     this.svg = svg;
     this.onSelectDepartment = onSelectDepartment;
@@ -29,6 +29,10 @@ export class StoreMapSvgV93 {
     this.baseBox = { x: 0, y: 0, w: 1200, h: 900 };
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this._bindGestures();
+    this._resizeObserver = new ResizeObserver(() => {
+      if (this.data && !this.svg.hidden) this.draw();
+    });
+    this._resizeObserver.observe(this.svg);
   }
 
   mount(data) {
@@ -50,7 +54,7 @@ export class StoreMapSvgV93 {
 
   setSelectedDepartment(target) {
     this.selectedDept = target
-      ? { ...target, floor: Number(target.floor) }
+      ? { ...target, floor: target.floor ? Number(target.floor) : null }
       : null;
     this.draw();
   }
@@ -85,6 +89,12 @@ export class StoreMapSvgV93 {
     this._applyViewBox();
   }
 
+  _isPortrait() {
+    const r = this.svg.getBoundingClientRect();
+    if (r.width > 10 && r.height > 10) return r.height >= r.width;
+    return window.innerHeight >= window.innerWidth;
+  }
+
   _applyViewBox() {
     const { x, y, w, h } = this.baseBox;
     const vw = w / this.zoom;
@@ -94,12 +104,23 @@ export class StoreMapSvgV93 {
     this.svg.setAttribute("viewBox", `${vx.toFixed(1)} ${vy.toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}`);
   }
 
+  _floorOffset(floor) {
+    if (this.floorMode !== "both") return [0, 0];
+    const b1 = this.data.floors["1"].bounds;
+    const w = b1[2] - b1[0];
+    const h = b1[3] - b1[1];
+    const gap = 140;
+    if (this._isPortrait()) {
+      // Top: Floor 2, Bottom: Floor 1 (Concept B portrait stack)
+      return floor === 2 ? [0, 0] : [0, h + gap];
+    }
+    // Landscape: Left Floor 1, Right Floor 2 (Concept B side-by-side)
+    return floor === 1 ? [0, 0] : [w + gap, 0];
+  }
+
   _project(pt, floor) {
-    if (this.floorMode !== "both") return [pt[0], pt[1]];
-    const f1Bounds = this.data.floors["1"].bounds;
-    const dx = pt[0] - f1Bounds[0];
-    const dy = pt[1] - f1Bounds[1];
-    return [dx + 0.34 * dy + 130, -0.14 * dx + 0.56 * dy + (floor === 2 ? 140 : 970)];
+    const [ox, oy] = this._floorOffset(floor);
+    return [pt[0] + ox, pt[1] + oy];
   }
 
   _poly(rect, floor) {
@@ -108,11 +129,23 @@ export class StoreMapSvgV93 {
       .join(" ");
   }
 
-  _drawPill(parent, pt, text, fill, ink = "#ffffff", fontSize = 15, onClick = null) {
-    const bw = Math.max(76, text.length * (fontSize * 0.68) + 24);
-    const bh = fontSize + 16;
-    const g = svgEl("g", onClick ? { style: "cursor:pointer" } : {});
-    if (onClick) g.addEventListener("click", onClick);
+  _drawPill(parent, pt, text, fill, ink = "#ffffff", fontSize = 22, onClick = null, ariaLabel = "") {
+    const bw = Math.max(110, text.length * (fontSize * 0.62) + 34);
+    const bh = fontSize + 22;
+    const attrs = onClick
+      ? { style: "cursor:pointer", role: "button", tabindex: "0", "aria-label": ariaLabel || text }
+      : {};
+    const g = svgEl("g", attrs);
+    if (onClick) {
+      g.addEventListener("click", e => { e.stopPropagation(); onClick(); });
+      g.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClick();
+        }
+      });
+    }
     g.appendChild(svgEl("rect", {
       x: (pt[0] - bw / 2).toFixed(1),
       y: (pt[1] - bh / 2).toFixed(1),
@@ -127,34 +160,31 @@ export class StoreMapSvgV93 {
       fill: ink,
       stroke: "none",
       "font-size": fontSize,
-      "font-weight": 700,
+      "font-weight": 800,
       "text-anchor": "middle",
       "dominant-baseline": "central",
     }, text));
     parent.appendChild(g);
   }
 
-  _drawFloor(floor, root) {
+  _drawFloor(floor, root, fsScale) {
     const fdata = this.data.floors[String(floor)];
     const feats = fdata.features || {};
     const g = svgEl("g", { class: "v9-svg-floor", "data-floor": floor });
-    const serviceFill = key => this.selectedDept?.service === `${key}:${floor}` ? "#ffdc40" : "#16a3b8";
-
-    // Slab shadow edge
-    if (this.floorMode === "both") {
-      const sh = rectCorners(fdata.bounds).map(p => {
-        const [x, y] = this._project(p, floor);
-        return `${x.toFixed(1)},${(y + 18).toFixed(1)}`;
-      }).join(" ");
-      g.appendChild(svgEl("polygon", { points: sh, fill: "#8898ac" }));
-    }
+    const isServiceSelected = key =>
+      this.selectedDept?.service === `${key}:${floor}` || this.selectedDept?.feature === key && this.selectedDept?.floor === floor;
+    const serviceFill = (key, fallback = "#119eb3") => (isServiceSelected(key) ? "#ffdc40" : fallback);
+    const serviceText = key => (isServiceSelected(key) ? "#0b2239" : "#ffffff");
+    const selectSvc = key => {
+      if (this.onSelectService) this.onSelectService(`${key}:${floor}`);
+    };
 
     // Main floor slab
     g.appendChild(svgEl("polygon", {
       points: this._poly(fdata.bounds, floor),
-      fill: "#d2dbe7",
-      stroke: "#8898ac",
-      "stroke-width": 3,
+      fill: "#e6ecf4",
+      stroke: "#8c9fb5",
+      "stroke-width": 4,
       "stroke-linejoin": "round",
     }));
 
@@ -165,41 +195,60 @@ export class StoreMapSvgV93 {
       g.appendChild(svgEl("line", {
         x1: a[0].toFixed(1), y1: a[1].toFixed(1),
         x2: b[0].toFixed(1), y2: b[1].toFixed(1),
-        stroke: "#b6c2d1",
-        "stroke-width": (this.floorMode === "both" ? width * 0.65 : width).toFixed(1),
+        stroke: "#cad3e0",
+        "stroke-width": width.toFixed(1),
         "stroke-linecap": "round",
       }));
     }
 
-    // Non-department architectural blocks (Подиум, Отдел ПРО, gallery strip)
+    // Non-department architectural blocks (Подиум, Отдел ПРО)
     for (const blk of feats.blocks || []) {
-      g.appendChild(svgEl("polygon", {
+      const sel = this.selectedDept?.feature === blk.id && this.selectedDept?.floor === floor;
+      const bg = svgEl("g", {
+        role: "button",
+        tabindex: "0",
+        "aria-label": `${blk.label}, ${floor} этаж`,
+        style: "cursor:pointer",
+      });
+      const onBlk = () => selectSvc(blk.id);
+      bg.addEventListener("click", onBlk);
+      bg.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onBlk(); }
+      });
+      bg.appendChild(svgEl("polygon", {
         points: this._poly(blk.rect, floor),
-        fill: "#f9fbfd",
-        stroke: "#dbe3ee",
-        "stroke-width": 2,
+        fill: sel ? "#ffeb66" : "#f8fafd",
+        stroke: sel ? "#d99800" : "#b8c5d6",
+        "stroke-width": sel ? 4 : 2,
         "stroke-linejoin": "round",
       }));
+      g.appendChild(bg);
     }
 
     // Checkouts
     for (const co of feats.checkouts_bank?.rects || []) {
-      g.appendChild(svgEl("polygon", {
+      const cg = svgEl("polygon", {
         points: this._poly(co, floor),
         fill: serviceFill("checkouts_bank"),
         stroke: "#ffffff",
         "stroke-width": 2,
-      }));
+        style: "cursor:pointer",
+      });
+      cg.addEventListener("click", () => selectSvc("checkouts_bank"));
+      g.appendChild(cg);
     }
 
     // Customer service center
     if (feats.customer_service) {
-      g.appendChild(svgEl("polygon", {
+      const csg = svgEl("polygon", {
         points: this._poly(feats.customer_service.rect, floor),
-        fill: "#dff4f7",
-        stroke: "#16a3b8",
-        "stroke-width": 2.5,
-      }));
+        fill: serviceFill("customer_service", "#dff4f7"),
+        stroke: isServiceSelected("customer_service") ? "#d99800" : "#119eb3",
+        "stroke-width": isServiceSelected("customer_service") ? 4 : 3,
+        style: "cursor:pointer",
+      });
+      csg.addEventListener("click", () => selectSvc("customer_service"));
+      g.appendChild(csg);
     }
 
     for (const dept of fdata.departments) for (const zone of dept.zones) {
@@ -222,102 +271,131 @@ export class StoreMapSvgV93 {
       });
       dg.appendChild(svgEl("polygon", {
         points: this._poly(zone.rect, floor),
-        fill: isSel ? (this.selectedDept.approximate ? "url(#v9-hatch)" : "#ffdc40") : "#ffffff",
+        fill: isSel ? (this.selectedDept.approximate ? "url(#v9-hatch)" : "#ffeb66") : "#ffffff",
         stroke: isSel ? "#d99800" : "#b8c5d6",
-        "stroke-width": isSel ? 4 : 2,
+        "stroke-width": isSel ? 5 : 2,
         "stroke-linejoin": "round",
       }));
       g.appendChild(dg);
     }
 
-    // Lift & travelators
+    // Lift, travelators & info desk
     if (feats.elevator) {
-      g.appendChild(svgEl("polygon", {
+      const eg = svgEl("polygon", {
         points: this._poly(feats.elevator.rect, floor),
         fill: serviceFill("elevator"),
-        stroke: "#0e7f91",
+        stroke: "#0a6c7c",
         "stroke-width": 2,
-      }));
+        style: "cursor:pointer",
+      });
+      eg.addEventListener("click", () => selectSvc("elevator"));
+      g.appendChild(eg);
     }
     if (feats.travelators) {
-      g.appendChild(svgEl("polygon", {
+      const tg = svgEl("polygon", {
         points: this._poly(feats.travelators.rect, floor),
-        fill: "#1c4a5e",
-        stroke: "#16a3b8",
-        "stroke-width": 2,
-      }));
+        fill: serviceFill("travelators", "#1c4a5e"),
+        stroke: "#119eb3",
+        "stroke-width": 3,
+        style: "cursor:pointer",
+      });
+      tg.addEventListener("click", () => selectSvc("travelators"));
+      g.appendChild(tg);
     }
     if (feats.info_desk) {
       const [cx, cy] = this._project(feats.info_desk.center, floor);
-      g.appendChild(svgEl("circle", {
-        cx, cy, r: (feats.info_desk.radius || 22) * 0.6,
-        fill: serviceFill("info_desk"), stroke: "#ffffff", "stroke-width": 4,
-      }));
+      const ig = svgEl("circle", {
+        cx, cy, r: (feats.info_desk.radius || 22) * 0.65,
+        fill: serviceFill("info_desk"),
+        stroke: "#ffffff",
+        "stroke-width": 4,
+        style: "cursor:pointer",
+      });
+      ig.addEventListener("click", () => selectSvc("info_desk"));
+      g.appendChild(ig);
     }
 
     // Route on this floor
     if (this.routeData && this.routeData.status === "ROUTE_AVAILABLE") {
-      for (const seg of this.routeData.segments) {
-        if (seg.kind !== "walk" || seg.floor !== floor) continue;
-        const d = seg.points.map((p, idx) => {
-          const [x, y] = this._project(p, floor);
-          return `${idx ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
-        }).join(" ");
-        g.appendChild(svgEl("path", { d, fill: "none", stroke: "#ffffff", "stroke-width": 22, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-        g.appendChild(svgEl("path", {
-          d, fill: "none", stroke: "#1469eb", "stroke-width": 14,
-        }));
-        g.appendChild(svgEl("path", {
-          d, fill: "none", stroke: "#b3d8ff", "stroke-width": 5,
-          "stroke-linecap": "round", "stroke-linejoin": "round",
-          class: this.reducedMotion.matches ? "" : "v9-svg-route-anim",
-        }));
+      if (!this.routeData.alreadyNear) {
+        for (const seg of this.routeData.segments) {
+          if (seg.kind !== "walk" || seg.floor !== floor) continue;
+          const d = seg.points.map((p, idx) => {
+            const [x, y] = this._project(p, floor);
+            return `${idx ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+          }).join(" ");
+          g.appendChild(svgEl("path", { d, fill: "none", stroke: "#ffffff", "stroke-width": 22, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+          g.appendChild(svgEl("path", { d, fill: "none", stroke: "#1469eb", "stroke-width": 14, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+          g.appendChild(svgEl("path", {
+            d, fill: "none", stroke: "#b3d8ff", "stroke-width": 5,
+            "stroke-linecap": "round", "stroke-linejoin": "round",
+            class: this.reducedMotion.matches ? "" : "v9-svg-route-anim",
+          }));
+        }
       }
       const dest = this.routeData.destination;
       if (dest?.floor === floor && dest.approach) {
         const [px, py] = this._project(dest.approach, floor);
-        g.appendChild(svgEl("circle", { cx: px, cy: py, r: 22, fill: "#4ca2ff", opacity: 0.35 }));
-        g.appendChild(svgEl("circle", { cx: px, cy: py, r: 13, fill: "#1c78ff", stroke: "#ffffff", "stroke-width": 4 }));
+        g.appendChild(svgEl("circle", { cx: px, cy: py, r: 28, fill: "#4ca2ff", opacity: 0.35 }));
+        g.appendChild(svgEl("circle", { cx: px, cy: py, r: 15, fill: "#1c78ff", stroke: "#ffffff", "stroke-width": 4 }));
       }
     }
 
-    // Each label selects exactly the block to which it is anchored.
+    // Labels (large crisp scale derived from viewport size so 390px phone stays legible)
+    const fsDept = Math.round(21 * fsScale);
+    const fsSvc = Math.round(18 * fsScale);
     for (const dept of fdata.departments) for (const zone of dept.zones) {
-      this._drawPill(g, this._project(zone.labelPoint, floor), dept.shortName, "#0b2239",
-        this.selectedDept?.zone === zone.id ? "#ffda25" : "#ffffff", 15,
-        () => this.onSelectDepartment?.(dept.dept, floor, zone.id));
+      const isSel = this.selectedDept?.zone === zone.id;
+      this._drawPill(
+        g, this._project(zone.labelPoint, floor), dept.shortName,
+        "#0b2239", isSel ? "#ffda25" : "#ffffff", fsDept,
+        () => this.onSelectDepartment?.(dept.dept, floor, zone.id),
+        `${dept.shortName}, ${floor} этаж`
+      );
     }
     for (const blk of feats.blocks || []) {
       if (blk.label && blk.labelPoint) {
-        this._drawPill(g, this._project(blk.labelPoint, floor), blk.label, "#162c46", "#ffffff", 13);
+        this._drawPill(
+          g, this._project(blk.labelPoint, floor), blk.label,
+          "#162c46", "#ffffff", fsSvc,
+          () => selectSvc(blk.id),
+          `${blk.label}, ${floor} этаж`
+        );
       }
     }
     if (feats.elevator) {
       const r = feats.elevator.rect;
-      this._drawPill(g, this._project([(r[0] + r[2]) / 2, r[1] - 10], floor), "Лифт", "#16a3b8", "#ffffff", 13);
+      this._drawPill(g, this._project([(r[0] + r[2]) / 2, r[1] - 18], floor), "Лифт",
+        isServiceSelected("elevator") ? "#ffda25" : "#119eb3", serviceText("elevator"), fsSvc, () => selectSvc("elevator"));
     }
     if (feats.travelators) {
-      this._drawPill(g, this._project(feats.travelators.labelPoint, floor), "Траволаторы", "#16a3b8", "#ffffff", 13);
+      this._drawPill(g, this._project(feats.travelators.labelPoint, floor), "Траволаторы",
+        isServiceSelected("travelators") ? "#ffda25" : "#119eb3", serviceText("travelators"), fsSvc, () => selectSvc("travelators"));
     }
     if (feats.checkouts_bank?.labelPoint) {
       const p = feats.checkouts_bank.labelPoint;
-      this._drawPill(g, this._project([p[0], p[1] + 22], floor), "Кассы", "#16a3b8", "#ffffff", 13);
+      this._drawPill(g, this._project([p[0], p[1] + 28], floor), "Кассы",
+        isServiceSelected("checkouts_bank") ? "#ffda25" : "#119eb3", serviceText("checkouts_bank"), fsSvc, () => selectSvc("checkouts_bank"));
     }
     if (feats.info_desk?.labelPoint) {
-      this._drawPill(g, this._project(feats.info_desk.labelPoint, floor), "Инфостойка", "#16a3b8", "#ffffff", 13);
+      this._drawPill(g, this._project(feats.info_desk.labelPoint, floor), "Инфостойка",
+        isServiceSelected("info_desk") ? "#ffda25" : "#119eb3", serviceText("info_desk"), fsSvc, () => selectSvc("info_desk"));
     }
     if (feats.customer_service?.labelPoint) {
-      this._drawPill(g, this._project(feats.customer_service.labelPoint, floor), "Центр обслуживания клиентов", "#16a3b8", "#ffffff", 12);
+      const p = feats.customer_service.labelPoint;
+      this._drawPill(g, this._project([p[0], p[1] + 10], floor), "ЦОК",
+        isServiceSelected("customer_service") ? "#ffda25" : "#119eb3", serviceText("customer_service"), fsSvc, () => selectSvc("customer_service"),
+        "Центр обслуживания клиентов, 1 этаж");
     }
     for (const st of this.data.starts) {
       if (st.floor !== floor || st.id === "info_desk") continue;
-      this._drawPill(g, this._project([st.x, st.y + 38], floor), st.id.startsWith("left") ? "Левый вход" : "Правый вход", "#162c46", "#ffffff", 12);
+      this._drawPill(g, this._project([st.x, st.y + 44], floor), st.id.startsWith("left") ? "Левый вход" : "Правый вход", "#162c46", "#ffffff", Math.round(16 * fsScale));
     }
 
     if (this.floorMode === "both") {
       const fb = fdata.bounds;
-      const pt = this._project([fb[0] - 42, fb[3] - 90], floor);
-      this._drawPill(g, pt, `${floor} этаж`, "#0b2239", "#ffda25", 16, () => this.onSelectFloor?.(floor));
+      const pt = this._project([fb[0] + 115, fb[1] - 46], floor);
+      this._drawPill(g, pt, `${floor} этаж`, "#0b2239", "#ffda25", Math.round(24 * fsScale), () => this.onSelectFloor?.(floor));
     }
 
     root.appendChild(g);
@@ -334,32 +412,47 @@ export class StoreMapSvgV93 {
     defs.appendChild(hatch);
 
     const root = svgEl("g");
+    const portrait = this._isPortrait();
+    const fsScale = this.floorMode === "both" ? (portrait ? 1.28 : 1.08) : (portrait ? 1.22 : 0.96);
+
     if (this.floorMode === "both") {
-      const corners = [1, 2].flatMap(floor => rectCorners(this.data.floors[String(floor)].bounds)
-        .map(point => this._project(point, floor)));
-      const xs = corners.map(point => point[0]);
-      const ys = corners.map(point => point[1]);
-      this.baseBox = { x: Math.min(...xs) - 85, y: Math.min(...ys) - 65,
-        w: Math.max(...xs) - Math.min(...xs) + 145, h: Math.max(...ys) - Math.min(...ys) + 135 };
-      this._drawFloor(1, root);
-      if (this.routeData && this.routeData.status === "ROUTE_AVAILABLE") {
-        for (const seg of this.routeData.segments) {
-          if (seg.toFloor) {
-            const p1 = this._project(seg.from, seg.floor);
-            const p2 = this._project(seg.to, seg.toFloor);
-            root.appendChild(svgEl("line", {
-              x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1],
-              stroke: seg.kind === "elevator" ? "#1e74f5" : "#16a3b8",
-              "stroke-width": 8, "stroke-dasharray": "12 8",
-            }));
-          }
-        }
+      const b1 = this.data.floors["1"].bounds;
+      const b2 = this.data.floors["2"].bounds;
+      const corners = [
+        ...rectCorners(b1).map(p => this._project(p, 1)),
+        ...rectCorners(b2).map(p => this._project(p, 2)),
+      ];
+      const xs = corners.map(p => p[0]);
+      const ys = corners.map(p => p[1]);
+      const reserveRight = !portrait && document.body.classList.contains("has-result") ? 460 : 0;
+      this.baseBox = {
+        x: Math.min(...xs) - 70,
+        y: Math.min(...ys) - 110,
+        w: Math.max(...xs) - Math.min(...xs) + 140 + reserveRight,
+        h: Math.max(...ys) - Math.min(...ys) + 185,
+      };
+      this._drawFloor(1, root, fsScale);
+      this._drawFloor(2, root, fsScale);
+
+      // Subtle transfer bridge between lift/travelator icons when route spans floors
+      const seg = this.routeData?.status === "ROUTE_AVAILABLE"
+        ? this.routeData.segments.find(s => s.toFloor)
+        : null;
+      const midX = portrait ? (b1[0] + b1[2]) / 2 : b1[2] + 70;
+      const midY = portrait ? b1[3] + 70 : (b1[1] + b1[3]) / 2;
+      if (portrait) {
+        root.appendChild(svgEl("line", { x1: b1[0] + 40, y1: midY, x2: b1[2] - 40, y2: midY, stroke: "#cbd5e1", "stroke-width": 3, "stroke-dasharray": "14 10" }));
+      } else {
+        root.appendChild(svgEl("line", { x1: midX, y1: b1[1] + 40, x2: midX, y2: b1[3] - 40, stroke: "#cbd5e1", "stroke-width": 3, "stroke-dasharray": "14 10" }));
       }
-      this._drawFloor(2, root);
+      if (seg) {
+        const label = seg.kind === "elevator" ? "Лифт: 1 ↔ 2" : "Траволатор: 1 ↔ 2";
+        this._drawPill(root, [midX, midY], label, seg.kind === "elevator" ? "#1e74f5" : "#0b2239", "#ffffff", Math.round(20 * fsScale));
+      }
     } else {
       const fb = this.data.floors[String(this.floorMode)].bounds;
-      this.baseBox = { x: fb[0] - 85, y: fb[1] - 85, w: fb[2] - fb[0] + 170, h: fb[3] - fb[1] + 205 };
-      this._drawFloor(this.floorMode, root);
+      this.baseBox = { x: fb[0] - 80, y: fb[1] - 85, w: fb[2] - fb[0] + 160, h: fb[3] - fb[1] + 185 };
+      this._drawFloor(this.floorMode, root, fsScale);
     }
 
     this.svg.setAttribute("aria-label", this.floorMode === "both" ? "План отделов обоих этажей" : `План отделов · ${this.floorMode} этаж`);

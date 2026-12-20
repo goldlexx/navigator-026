@@ -3,6 +3,7 @@
 const STOP=new Set('для в на из к под по от с со и у о за'.split(' '));
 const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]+/g,' ').trim();
 const tokens=s=>norm(s).split(' ').filter(x=>x&&!STOP.has(x));
+const normDimToken=t=>t.replace(/^м(\d)/,'m$1').replace(/(\d)х(\d)/g,'$1x$2');
 const inflect=s=>s.length>=5?s.replace(/(?:иями|ами|ями|ого|ему|ыми|ими|ая|яя|ое|ее|ые|ие|ов|ев|ам|ям|ах|ях|ом|ем|ой|ей|ы|и|а|я|у|ю|ь)$/,''):s;
 const layout=s=>s.replace(/[a-z\[\];',.]/g,c=>('фисвуапршолдьтщзйкыегмцчняхъжэбю'['abcdefghijklmnopqrstuvwxyz[];\',.'.indexOf(c)]||c));
 function dist(a,b){let d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=0;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]!==b[j-1]));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1)}return d[a.length][b.length]}
@@ -32,7 +33,26 @@ const buyerClarifications = {
  'эмаль для радиаторов':['e7d972330cdb50'], 'колер для краски':['1af39446dbc948'],
  'потолочный карниз':['49f62f255c8be6'], 'гардеробная система':['subgroup-14-1415'],
  'стеллаж для хранения':['e41039518123ff'], 'коробки для вещей':['a5cd87f1fe0ea9'],
- 'полочка для вещей':['9c7871e2a54c01'], 'фартук для кухни':['24176aff43f248']
+ 'полочка для вещей':['9c7871e2a54c01'], 'фартук для кухни':['24176aff43f248'],
+ 'жидкие гвозди':['5701f17a83d20c','subgroup-11-1135'],
+ 'клей монтажный':['5701f17a83d20c','subgroup-11-1135'],
+ 'монтажный клей':['5701f17a83d20c','subgroup-11-1135'],
+ 'стрейч':['subgroup-11-1135','subgroup-1-105'],
+ 'стретч':['subgroup-11-1135','subgroup-1-105'],
+ 'стрейч пленка':['subgroup-11-1135','subgroup-1-105'],
+ 'стретч пленка':['subgroup-11-1135','subgroup-1-105'],
+ 'эппс':['c0e2b4ef7e5d3a'],
+ 'фум':['b51384bba7279c'],
+ 'фум лента':['b51384bba7279c'],
+ 'ротбанд':['cd7128a092c8f2'],
+ 'бетоноконтакт':['subgroup-1-110'],
+ 'бетонконтакт':['subgroup-1-110'],
+ 'циркулярка':['8db2b1f95657ec','subgroup-4-425'],
+ 'перф':['99feadb807ed98'],
+ 'spc':['3c76dc1341e353'],
+ 'подрозетник':['783b31405fd348'],
+ 'ввг':['subgroup-3-310'],
+ 'пвс':['subgroup-3-310']
 };
 const kkey=(a,f)=>'K:'+a+':'+f, pkey=z=>'P:'+z;
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
@@ -154,19 +174,43 @@ function create(categories,exact={},skuSubgroups={},mapIndex={},periphery=null,e
  let catalogIndex=null;
  const dynamicById=new Map(),titleCache=new Map(),hasOfficialSku=Object.keys(skuSubgroups).length>0;
  function productMatches(query,dept=null,subgroup=null,allowShort=false){
-   const q=tokens(query);
-   if(!q.length||(!allowShort&&q.some(x=>x.length<3)))return [];
+   const rawQ=tokens(query);
+   const hasLong=rawQ.some(x=>x.length>=3);
+   if(!rawQ.length||(!allowShort&&!hasLong))return [];
+   const q=rawQ.map(normDimToken);
    const key=q.join(' ')+'|'+String(dept)+'|'+String(subgroup)+'|'+allowShort;
    if(titleCache.has(key))return titleCache.get(key);
    if(!catalogIndex){
      catalogIndex={terms:new Map(),entries:[]};
      for(const [sku,e] of Object.entries(exact)){
-       const words=tokens(e[0]);const row={sku,e,words};const i=catalogIndex.entries.push(row)-1;
+       const words=tokens(e[0]).map(normDimToken);const row={sku,e,words};const i=catalogIndex.entries.push(row)-1;
        for(const w of new Set(words)){if(!catalogIndex.terms.has(w))catalogIndex.terms.set(w,[]);catalogIndex.terms.get(w).push(i)}
      }
    }
-   let sets=q.map(t=>{let set=new Set();for(const [w,ii] of catalogIndex.terms)if(t.length<3?t===w:word(t,w,false)>0)for(const i of ii)set.add(i);return set}).sort((a,b)=>a.size-b.size);
-   let ranked=[];for(const i of sets[0]){if(!sets.every(s=>s.has(i)))continue;let r=catalogIndex.entries[i];if(dept!==null&&r.e[1]!==dept)continue;if(subgroup!==null&&skuSubgroups[r.sku]!==subgroup)continue;let score=match(q,r.words,false);/* Broad newly confirmed zones improve address coverage, not semantic relevance. Retain the prior aisle tie-breaker. */if(score>0)ranked.push({r,score:score+(r.e[2].some(([a])=>typeof a==='number'||(r.e[1]===5&&a==='C'))?0.12:0)});}
+   const isDimLike=t=>/\d/.test(t)||t.length===2;
+   let sets=q.map(t=>{
+     let set=new Set();
+     const short=t.length<3;
+     const numOnly=/^\d+(?:\.\d+)?$/.test(t);
+     for(const [w,ii] of catalogIndex.terms){
+       let hit=false;
+       if(!short) hit=word(t,w,false)>0 || (t.includes('x')&&w.includes(t));
+       else if(numOnly){
+         hit=w===t || w.startsWith(t+'мм') || w.startsWith(t+'м') || w.startsWith(t+'см') || w.startsWith(t+'л') || w.startsWith(t+'x') || w.startsWith(t+'х') || w==='d'+t || w==='д'+t || w==='m'+t || w==='м'+t;
+       } else if(isDimLike(t)){
+         hit=w===t || w.startsWith(t);
+       } else {
+         hit=w===t;
+       }
+       if(hit)for(const i of ii)set.add(i);
+     }
+     return set;
+   }).sort((a,b)=>a.size-b.size);
+   if(!sets[0].size){
+     if(titleCache.size>=8)titleCache.delete(titleCache.keys().next().value);
+     titleCache.set(key,[]);return [];
+   }
+   let ranked=[];for(const i of sets[0]){if(!sets.every(s=>s.has(i)))continue;let r=catalogIndex.entries[i];if(dept!==null&&r.e[1]!==dept)continue;if(subgroup!==null&&skuSubgroups[r.sku]!==subgroup)continue;let score=match(q,r.words,false);if(score<=0)score=q.length*3;/* Broad newly confirmed zones improve address coverage, not semantic relevance. Retain the prior aisle tie-breaker. */ranked.push({r,score:score+(r.e[2].some(([a])=>typeof a==='number'||(r.e[1]===5&&a==='C'))?0.12:0)});}
    ranked.sort((a,b)=>b.score-a.score||a.r.sku.localeCompare(b.r.sku));
    // Bounded cache, no network/LLM; title fallback is not used for every keystroke.
    if(titleCache.size>=8)titleCache.delete(titleCache.keys().next().value);
@@ -226,7 +270,8 @@ function create(categories,exact={},skuSubgroups={},mapIndex={},periphery=null,e
   }
   if(!best)continue;
   const c=x.c;const generic=/прочие|другие|аксессуары|комплектующие/.test(norm(c.label));
-  out.push({category:c,full:bestFull,score:best+0.12*Math.log1p(c.count)-(generic?0.7:0)});
+  const unlocatedPenalty=(!c.located&&!c.peripheryLocated&&!c.expoLocated)?2.2:0;
+  out.push({category:c,full:bestFull,score:best+0.12*Math.log1p(c.count)-(generic?0.7:0)-unlocatedPenalty});
   }
   return out.sort((a,b)=>b.score-a.score||a.category.label.localeCompare(b.category.label,'ru')||a.category.dept-b.category.dept);
  }
@@ -292,9 +337,15 @@ function create(categories,exact={},skuSubgroups={},mapIndex={},periphery=null,e
     if(ids.length)return buyerResult(ids,limit,'layout',aq,[],alt);
    }
    out=ranked(alt,false);if(out.length)corrected=alt;
-   else if(buyerLexicon){
-    const ids=buyerPrefix.get(aq)||buyerMorph(aq);
-    if(ids.length)return buyerResult(ids,limit,'layout',aq,[],alt);
+   else{
+    out=ranked(alt,true);
+    if(out.length)corrected=out[0].category.label;
+    else if(buyerLexicon){
+     const ids=buyerPrefix.get(aq)||buyerMorph(aq);
+     if(ids.length)return buyerResult(ids,limit,'layout',aq,[],alt);
+     const t=buyerTypo(aq);
+     if(t)return buyerResult(t.ids,limit,'layout_typo',t.term,[],t.term);
+    }
    }
   }
   if(!out.length&&norm(raw).length>=3){
@@ -308,6 +359,19 @@ function create(categories,exact={},skuSubgroups={},mapIndex={},periphery=null,e
     if(t)return buyerResult(t.ids,limit,'typo',t.term,[],t.term);
    }
    out=ranked(corrected||raw,true);if(out.length)corrected=out[0].category.label;
+   if(!out.length){
+    // Relax multi-word dimension/brand modifiers (e.g. "плитка 60х60", "осб 9", "смеситель grohe")
+    // strictly to verified catalog categories — never invent fake SKUs.
+    const allT=tokens(raw);
+    const cyr=allT.filter(t=>t.length>=3&&!/\d/.test(t)&&/[а-я]/.test(t));
+    if(cyr.length&&cyr.length<allT.length){
+     const cq=cyr.join(' ');
+     const rel=exactBuyer(cq);
+     if(rel.length)return buyerResult(rel,limit,'relaxed',cq,[],cq);
+     const rOut=ranked(cq,false);
+     if(rOut.length){out=rOut;corrected=cq;}
+    }
+   }
   }
   if(!out.length){
    const parts=tokens(raw);
@@ -327,5 +391,5 @@ function create(categories,exact={},skuSubgroups={},mapIndex={},periphery=null,e
  function listSubgroups(dept=null){return groupIndex.map(x=>x.c).filter(c=>dept===null||c.dept===dept)}
  return {search,select,findProducts,findCatalogGroups,listSubgroups,getPeripheryAreas}
 }
-return {create,norm,tokens,chooseNavigation,chooseGroupNavigation}
+return {create,norm,tokens,dist,layout,chooseNavigation,chooseGroupNavigation}
 });
