@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b2239">
+  <title>Демонстрация · Лемана ПРО 026 · Навигатор магазина</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./keyboard.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body class="nav-v9">
+  <main id="stage" class="v9-stage" aria-label="Интерактивная карта магазина Лемана ПРО 026">
+    <img id="floor-image" class="v9-static-fallback" src="./plan/1.svg" alt="План первого этажа магазина" hidden>
+    <div id="map-3d-host" class="v9-map-host"></div>
+    <svg id="map-svg-v9" class="v9-map-svg" role="img" aria-label="Схема отделов магазина" hidden></svg>
+  </main>
+
+  <div class="v9-top-left">
+    <div class="v9-search-capsule" role="search">
+      <a class="v9-brand" href="./" aria-label="Лемана ПРО 026 — на главную">Лемана ПРО 026</a>
+      <span class="v9-brand-slash" aria-hidden="true"></span>
+      <div class="v9-search-field">
+        <svg class="v9-search-ico" aria-hidden="true"><use href="./icons.svg#search"/></svg>
+        <input id="query" type="text" aria-label="Поиск товара или артикула" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" placeholder="Товар или артикул" autocomplete="off" maxlength="120">
+        <button id="clear" class="v9-icon-btn v9-clear-btn" type="button" aria-label="Очистить поиск" hidden><svg aria-hidden="true"><use href="./icons.svg#close"/></svg></button>
+        <button id="toggle-keyboard" class="v9-icon-btn v9-kbd-btn" type="button" aria-label="Экранная клавиатура" title="Экранная клавиатура" aria-controls="keyboard" aria-expanded="false"><svg aria-hidden="true"><use href="./icons.svg#keyboard"/></svg></button>
+      </div>
+    </div>
+
+    <section id="keyboard" class="v9-keyboard" aria-label="Экранная клавиатура" hidden></section>
+    <div id="suggestions" class="v9-suggestions" role="listbox" aria-label="Подсказки" hidden></div>
+    <p id="search-status" class="v9-search-status" role="status" hidden></p>
+    <span id="catalog-date" class="sr-only" role="status">Загружаем каталог…</span>
+  </div>
+
+  <div class="v9-top-right">
+    <span class="demo-label">Демонстрационная версия</span>
+    <div class="v9-floor-switcher" role="group" aria-label="Выбор этажа">
+      <button type="button" data-floor="1" aria-pressed="true">1 этаж</button>
+      <button type="button" data-floor="2" aria-pressed="false">2 этаж</button>
+    </div>
+  </div>
+
+  <aside id="result" class="v9-result-card" aria-live="polite" hidden></aside>
+
+  <div id="webgl-notice" class="v9-fallback-pill" role="status" hidden>Схема 2D</div>
+
+  <div class="v9-bottom-right" role="group" aria-label="Управление картой">
+    <button id="zoom-in" class="v9-ctrl-btn" type="button" aria-label="Увеличить" title="Увеличить"><svg aria-hidden="true"><use href="./icons.svg#plus"/></svg></button>
+    <button id="zoom-out" class="v9-ctrl-btn" type="button" aria-label="Уменьшить" title="Уменьшить"><svg aria-hidden="true"><use href="./icons.svg#minus"/></svg></button>
+    <button id="map-reset" class="v9-ctrl-btn" type="button" aria-label="Общий вид" title="Общий вид"><svg aria-hidden="true"><use href="./icons.svg#compass"/></svg></button>
+    <button id="toggle-split" class="v9-ctrl-btn" type="button" aria-label="Оба этажа" aria-pressed="false" title="Оба этажа"><svg aria-hidden="true"><use href="./icons.svg#layers"/></svg></button>
+  </div>
+
+  <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="photo-dialog-title">
+    <div class="photo-dialog-head">
+      <h2 id="photo-dialog-title">Указатель аллеи</h2>
+      <button type="button" id="photo-dialog-close" class="v9-icon-btn" aria-label="Закрыть фото"><svg aria-hidden="true"><use href="./icons.svg#close"/></svg></button>
+    </div>
+    <div id="photo-dialog-body" class="photo-dialog-body"></div>
+  </dialog>
+</body>
+</html>
