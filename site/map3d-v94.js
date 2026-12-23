@@ -743,7 +743,7 @@ export class StoreMap3DV94 {
     this.cameraPerspective = new THREE.PerspectiveCamera(36, 1.6, 0.5, 570);
     this.cameraSplit = new THREE.PerspectiveCamera(36, 1.6, 0.5, 570);
     this.camera = this.cameraPerspective;
-    this.controls = new MapControls(this.camera, this.renderer.domElement);
+    this.controls = new MapControls(this.camera, this.host);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
@@ -895,6 +895,52 @@ export class StoreMap3DV94 {
 
   _bindEvents() {
     const dom = this.renderer.domElement;
+    // Canvas and POI labels are siblings. MapControls must see both contacts,
+    // even when one starts over a label. Keep native label taps and canvas picks.
+    const contacts = new Map();
+    let gesture = false, previousAngle = null;
+    const touchAngle = () => {
+      const [a, b] = contacts.values();
+      return Math.hypot(b.x - a.x, b.y - a.y) > 16 ? Math.atan2(b.y - a.y, b.x - a.x) : null;
+    };
+    this._inputAbort = new AbortController();
+    const opts = { signal: this._inputAbort.signal };
+    this.host.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch") {
+        if (!contacts.size) gesture = false;
+        contacts.set(e.pointerId, {x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY});
+        if (contacts.size > 1) gesture = true;
+        previousAngle = contacts.size === 2 ? touchAngle() : null;
+      } else {
+        gesture = false;
+      }
+      // MapControls captures the first pointer to its surface. Keep the actual
+      // hit element as capture target so mouse/touch clicks still reach labels.
+      if (e.target !== this.host) e.target.setPointerCapture(e.pointerId);
+    }, opts);
+    this.host.addEventListener("pointermove", e => {
+      const p = contacts.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX; p.y = e.clientY;
+      if (Math.hypot(p.x - p.ox, p.y - p.oy) > 7) gesture = true;
+      if (gesture) this._manualTouchView = true;
+      if (contacts.size !== 2) return;
+      const angle = touchAngle();
+      if (previousAngle !== null && angle !== null) {
+        const d = angle - previousAngle;
+        this.rotateBy(-Math.atan2(Math.sin(d), Math.cos(d)));
+      }
+      previousAngle = angle;
+    }, opts);
+    const release = e => {
+      contacts.delete(e.pointerId);
+      previousAngle = contacts.size === 2 ? touchAngle() : null;
+    };
+    this.host.addEventListener("pointerup", release, opts);
+    this.host.addEventListener("pointercancel", release, opts);
+    this.host.addEventListener("click", e => {
+      if (gesture && e.detail !== 0) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, { ...opts, capture: true });
     dom.addEventListener("pointerdown", e => {
       this._pointerDown = { x: e.clientX, y: e.clientY };
     });
@@ -925,7 +971,7 @@ export class StoreMap3DV94 {
       }
     });
     dom.addEventListener("pointerup", e => {
-      if (!this.active || !this.mounted) return;
+      if (!this.active || !this.mounted || gesture) return;
       if (Math.hypot(e.clientX - this._pointerDown.x, e.clientY - this._pointerDown.y) > 7) return;
       const hitInfo = this._paneAtClient(e.clientX, e.clientY);
       if (!hitInfo) return;
@@ -994,6 +1040,12 @@ export class StoreMap3DV94 {
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return;
     const changed = w !== this._viewWidth || h !== this._viewHeight;
+    // Mobile browser chrome changes layout height without changing floors.
+    // Update projection/buffers but do not discard the user's camera framing.
+    const viewportHeight = window.innerHeight;
+    const keepTouchFrame = this._manualTouchView && w === this._viewWidth &&
+      h - this._viewHeight === viewportHeight - this._windowHeight;
+    this._windowHeight = viewportHeight;
     this._viewWidth = w;
     this._viewHeight = h;
     this.camera.aspect = w / h;
@@ -1014,7 +1066,7 @@ export class StoreMap3DV94 {
       this._splitPanes = this._computeSplitPanes();
       this._updateSplitBridgeUI();
     }
-    if (changed && reframe && this.active) {
+    if (changed && reframe && this.active && !keepTouchFrame) {
       this._applyCameraGoal(this._goalCameraForMode(this.floorMode), false);
     }
     this._invalidate();
@@ -1666,7 +1718,8 @@ export class StoreMap3DV94 {
       const px = toWorldX(pt[0]);
       const pz = toWorldZ(pt[1]);
       const fl = dest.floor;
-      this._routeLabel(fl, pt, route.precision === "department" ? "Подход к отделу" : "Конец маршрута");
+      this._routeLabel(fl, pt, route.precision === "approximate-consultation" ? "Ориентир консультации" :
+          route.precision === "department" ? "Подход к отделу" : "Конец маршрута");
 
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(1.0, 1.85, 36),
@@ -1866,6 +1919,7 @@ export class StoreMap3DV94 {
       this.camera.zoom = 1;
       animate = false;
     }
+    this._manualTouchView = false;
     this.floorMode = next;
     if (next !== "both") this.activeFloor = next;
 
@@ -1935,6 +1989,7 @@ export class StoreMap3DV94 {
   }
 
   reset(animate = true) {
+    this._manualTouchView = false;
     this.camera.zoom = 1;
     this.camera.updateProjectionMatrix();
     this._applyCameraGoal(this._goalCameraForMode(this.floorMode), animate);
@@ -2263,6 +2318,7 @@ export class StoreMap3DV94 {
     document.removeEventListener("visibilitychange", this._onMotionChange);
     this._resizeObserver.disconnect();
     this._timer.dispose();
+    this._inputAbort.abort();
     this.controls.dispose();
     disposeSubtree(this.scene);
     [this._gridTex, this._shadowTex, this._aoTex, this._haloTex, this._routeTex, this._beltTex, this._hatchTex].forEach(t => t.dispose());

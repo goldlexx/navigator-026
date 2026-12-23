@@ -62,12 +62,25 @@ with tempfile.TemporaryDirectory() as host:
    page.locator('#route-start').wait_for(state='visible');assert page.locator('#route-start').input_value()=='right_entrance_f2'
    assert 'Учебная точка' in page.locator('#result').inner_text()
    # Project service routes to its linked department; restored podium is on floor 1.
+   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-7-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:1','Столярные изделия',1,'1-2-1')]:
+    page.locator('#restart-session').click()
+    page.locator('#services-menu > summary').click()
+    page.locator('#project-group > summary').click()
+    assert page.locator('#project-group button').all_inner_texts()==['Кухни','Ванные','Хранение','Столярные изделия']
+    page.locator(f'#project-group button[data-service="{sid}"]').click()
+    page.locator('#route-start').wait_for(state='visible')
+    assert label in page.locator('#result').inner_text() and 'Точка примерная' in page.locator('#result').inner_text()
+    assert page.locator(f'.v9-floor-switcher button[data-floor="{floor}"]').get_attribute('aria-pressed')=='true'
+    assert page.get_by_text('Ориентир консультации',exact=True).filter(visible=True).count()>0
+    if not mode:
+     assert page.locator(f'.map3d-label[data-dept-key="{zone}"]').evaluate("e => e.classList.contains('is-selected')")
+    if floor==2:
+     page.locator('#route-transfer').click()
+     assert page.locator('.v9-floor-switcher button[data-floor="1"]').get_attribute('aria-pressed')=='true'
+     page.locator('#route-transfer').click()
+     assert page.locator('.v9-floor-switcher button[data-floor="2"]').get_attribute('aria-pressed')=='true'
    page.locator('#restart-session').click()
-   page.locator('#services-menu summary').click()
-   page.locator('#service-list button').filter(has_text='Проектирование и установка кухонь').click()
-   page.locator('#route-start').wait_for(state='visible');assert 'Кухни' in page.locator('#result').inner_text()
-   page.locator('#restart-session').click()
-   page.locator('#services-menu summary').click()
+   page.locator('#services-menu > summary').click()
    page.locator('#service-list button').filter(has_text='Сезонный подиум').click()
    page.locator('#route-start').wait_for(state='visible');assert '1 этаж' in page.locator('#result').inner_text()
    page.locator('#restart-session').click()

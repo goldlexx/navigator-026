@@ -3,12 +3,12 @@ async function getJSON(path) {
   if (!response.ok) { const error = new Error("Данные навигации недоступны"); error.status = response.status; throw error; }
   return response.json();
 }
-export const getNavigation = () => getJSON("./navigation.json");
+export const getNavigation = () => getJSON("./navigation.json?v=974-projects-1");
 export const getSigns = async () => ({ signs: {} });
 let cachedRoutes, importedRoutes;
 export function catalogChanged(data) { importedRoutes = data.mode === "import" ? data.routes : null; }
 export async function getRoute(params) {
-  const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json"));
+  const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json?v=974-projects-1"));
   const keys = ["service","department","floor","aisle","start","stepFree"];
   const values = keys.map(k => params.get(k) || "");
   const exact = routes[JSON.stringify(values)];

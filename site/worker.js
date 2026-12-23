@@ -30,11 +30,11 @@ function sameJSON(a, b) {
 
 async function getAuthorizedRoutes() {
   if (authorizedRoutes) return authorizedRoutes;
-  const response = await fetch("./version.json", {signal: AbortSignal.timeout(3800)});
+  const response = await fetch("./version.json?v=974-projects-1", {signal: AbortSignal.timeout(3800)});
   if (!response.ok) throw Error("Не удалось проверить версию маршрутов");
   const v = await response.json();
   if (v.planVersion !== PUBLIC_PLAN || !/^[a-f0-9]{64}$/.test(v.routeSha256)) throw Error("Несовместимая версия плана");
-  const routeResponse = await fetch("./routes.json", {signal: AbortSignal.timeout(15000)});
+  const routeResponse = await fetch("./routes.json?v=974-projects-1", {signal: AbortSignal.timeout(15000)});
   if (!routeResponse.ok) throw Error("Не удалось проверить маршруты плана");
   const buf = await routeResponse.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", buf);
@@ -47,7 +47,7 @@ async function getAuthorizedRoutes() {
 async function update() {
   const ticket = operation;
   if (imported) return;
-  const response = await fetch("./version.json", { signal: AbortSignal.timeout(3800) });
+  const response = await fetch("./version.json?v=974-projects-1", { signal: AbortSignal.timeout(3800) });
   if (!response.ok) throw new Error("Версия каталога недоступна");
   const version = await response.json();
   if (version.id === generation) {
@@ -55,7 +55,7 @@ async function update() {
     disconnected = false;
     return;
   }
-  const snapshot = await fetch("./catalog.json", { signal: AbortSignal.timeout(15000) });
+  const snapshot = await fetch("./catalog.json?v=974-projects-1", { signal: AbortSignal.timeout(15000) });
   if (!snapshot.ok) throw new Error("Каталог обновляется");
   const content = await snapshot.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", content);

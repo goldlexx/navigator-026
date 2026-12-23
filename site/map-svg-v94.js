@@ -423,6 +423,7 @@ export class StoreMapSvgV94 {
       if (route.destination?.floor === floor && route.destination.approach) {
         const [x, y] = route.destination.approach;
         this._drawPill(g, this._project([x, y - 28], floor),
+          route.precision === "approximate-consultation" ? "Ориентир консультации" :
           route.precision === "department" ? "Подход к отделу" : "Конец маршрута",
           "#1653b3", "#ffffff", fsRoute);
       }

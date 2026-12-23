@@ -16,13 +16,13 @@ def fingerprint(x):
 assert fingerprint(n['floors'])=='2af0fb760c99217634e4c6ac6058e63e31dbd640408c20f3083c7d5483a98951', 'Public geometry changed'
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
 assert fingerprint(d['exact'])=='65d030d4b8be0e3cb3ba87c86eb20993896351d36a7d024def016b82580d5672', 'SKU names, departments, or conditional addresses changed'
-assert len(r)==864 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
+assert len(r)==896 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
 assert len(d['mapIndex']['locations'])==64
 starts={x['id']:x for x in n['starts']}
 assert len(starts)==4
 services={x['id']:x for x in n['services']}
-assert len(services)==20 and services['podium:1']['floor']==1 and 'podium:2' not in services
+assert len(services)==22 and services['podium:1']['floor']==1 and 'podium:2' not in services
 for sid in ['service_kitchen_design:2','service_bath_design:2']: assert services[sid]['deptLink']['floor']==2 and not services[sid]['infoOnly']
 assert all(f"{x['deptLink']['dept']}:{x['deptLink']['floor']}" in n['departmentDestinations'] for x in services.values() if 'deptLink' in x)
 def key(q):return json.dumps(q,ensure_ascii=False,separators=(',',':'))
@@ -144,9 +144,23 @@ for raw,route in r.items():
   z=n['zoneByAisle'][f'{floor}:{dep}:{aisle}'];zd,b=zones[fl][z];assert zd==int(dep) and z==dest['zone'] and 0<rect_dist(cur,b)<=30
   anchors=distinct[(zd,fl)];assert anchors.setdefault(aisle,tuple(cur))==tuple(cur)
  checked+=1
+projects={s['id']:s for s in services.values() if s.get('project')}
+legacy={k:v for k,v in r.items() if json.loads(k)[0] not in projects}
+assert len(legacy)==864 and fingerprint(legacy)=='878749562d2cc962990d4775a5f8a9bdb0adeb7fa135cd1071037c82069a660e', 'Previous public routes changed'
+assert len(projects)==4
+assert len({(s['floor'],tuple(s['approach'])) for s in projects.values()})==4
+for sid,srv in projects.items():
+ fl=srv['floor'];p=srv['approach'];zone=srv['projectPoint']['zone'];dep,rect=zones[fl][zone]
+ assert dep==srv['deptLink']['dept'] and 0<rect_dist(p,rect)<=30
+ assert any(on_segment(p,a,b) for a,b in corridors[fl])
+ for st in starts:
+  for step in ('true','false'):
+   route=r[key([sid,'','','',st,step])];dest=route['destination']
+   assert route['scope']=='service' and route['precision']=='approximate-consultation'
+   assert dest['service']==sid and dest['department']==dep and dest['zone']==zone and dest['approximate'] and near(p,dest['approach'])
 assert all(len(points)==len(set(points.values())) for points in distinct.values())
 assert sum(map(len,distinct.values()))==64 and samples==64*len(starts)*2
 assert all(key(['',dep,fl,aisle,st,step]) in r for k in public['sampleKeys'] for dep,fl,aisle in [k.split(':')] for st in starts for step in ('true','false'))
 assert all(key(['',k.split(':')[0],k.split(':')[1],'',st,step]) in r for k in n['departmentDestinations'] for st in starts for step in ('true','false'))
 assert all(key([sid,'','','',st,step]) in r for sid,service in services.items() if not service['infoOnly'] and not service.get('deptLink') for st in starts for step in ('true','false'))
-print(f'PASS: exact V9.3 geometry (22 zones, 28 passages, both SVGs); 152 SKU; {checked} start-to-end routes, {walks} clear walking segments, {trans} portal transfers; {samples} sample aisle combinations; 20 services; {detour} non-centerline legs lie fully inside the public corridor.')
+print(f'PASS: exact V9.3 geometry (22 zones, 28 passages, both SVGs); 152 SKU; {checked} start-to-end routes, {walks} clear walking segments, {trans} portal transfers; {samples} sample aisle combinations; 22 services; {detour} non-centerline legs lie fully inside the public corridor.')

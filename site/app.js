@@ -1,6 +1,6 @@
-import { StoreMap3DV94 } from "./map3d-v94.js";
-import { StoreMapSvgV94 } from "./map-svg-v94.js";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=974-projects-1";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-projects-1";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-projects-1";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -27,7 +27,7 @@ new ResizeObserver(() => {
   map3d?.onLayoutChanged?.();
 }).observe(panel);
 
-const worker = new Worker("./worker.js");
+const worker = new Worker("./worker.js?v=974-projects-1");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -250,7 +250,9 @@ function init3d() {
 function syncTargetToRenderer(animate = false) {
   if (!navigation) return;
   let targetDept = null;
-  if (selected?.feature) {
+  if (selected?.project && selected.deptLink) {
+    targetDept = { ...selected.deptLink, zone: selected.zone, approximate: true };
+  } else if (selected?.feature) {
     targetDept = { service: selected.service, feature: selected.feature, floor: selected.floor };
   } else if (selected?.service && !selected.infoOnly) {
     targetDept = { service: selected.service, feature: selected.feature, floor: selected.floor };
@@ -365,7 +367,7 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
   updateRouteControlsInCard();
   const floorAtRequest = floorMode;
   const params = new URLSearchParams({ version: navigation.version, start: startPoint, stepFree: String(stepFree) });
-  if (target.service && !target.deptLink) {
+  if (target.service && (!target.deptLink || target.project)) {
     params.set("service", target.service);
   } else {
     params.set("department", deptTarget.dept);
@@ -633,7 +635,7 @@ function renderMinimalResultCard({
   }
   if (consultation) {
     const details = el("details", "", "v9-places-details");
-    details.append(el("summary", consultation.name), el("p", consultation.note, "v9-card-note"));
+    details.append(el("summary", consultation.menuLabel || consultation.name), el("p", consultation.note, "v9-card-note"));
     const button = el("button", "Маршрут к отделу консультации", "v9-transfer-btn");
     button.type = "button";
     button.onclick = () => {
@@ -762,18 +764,20 @@ function showService(service) {
       dept,
       deptName: deptObj?.name || "",
       floor,
-      zone: primaryZone?.id || null,
+      zone: service.projectPoint?.zone || primaryZone?.id || null,
+      project: service.project === true,
       deptLink: { dept, floor },
     };
     renderMinimalResultCard({
-      title: service.name,
+      title: service.menuLabel || service.name,
       deptName: deptObj?.name || "Сервисы магазина",
       floor,
       note: service.note,
       service: true,
     });
+    if (selected.project) setFloorMode(floor);
     syncTargetToRenderer(false);
-    fetchDepartmentRoute(selected, true);
+    fetchDepartmentRoute(selected, !selected.project);
     return;
   }
 
@@ -790,8 +794,7 @@ function showService(service) {
 }
 
 function projectServices() {
-  const projectIds = new Set(["service_kitchen_design:2", "service_bath_design:2"]);
-  return (navigation?.services || []).filter(service => projectIds.has(service.id) && service.deptLink);
+  return (navigation?.services || []).filter(service => service.project && service.deptLink);
 }
 
 function setProjectLayer(enabled) {
@@ -799,36 +802,41 @@ function setProjectLayer(enabled) {
   const targets = enabled ? projectServices().map(service => service.deptLink) : [];
   map3d?.setProjectDepartments?.(targets);
   svgV9.setProjectDepartments?.(targets);
-  get("project-toggle")?.setAttribute("aria-pressed", String(enabled));
+  const group = get("project-group");
+  if (group && group.open !== enabled) group.open = enabled;
 }
 
 function populateServiceMenu() {
   const list = get("service-list");
   list.replaceChildren();
   const projects = projectServices();
-  if (projects.length) {
-    const toggle = el("button", "Проектные отделы", "v9-transfer-btn");
-    toggle.type = "button";
-    toggle.id = "project-toggle";
-    toggle.setAttribute("aria-pressed", String(projectsVisible));
-    toggle.onclick = () => {
-      setProjectLayer(!projectsVisible);
-      if (projectsVisible) setFloorMode(projects[0].deptLink.floor);
-    };
-    list.append(toggle);
-  }
-  const services = [...projects, ...navigation.services.filter(service => service.feature && !service.infoOnly)];
-  for (const service of services) {
-    const button = el("button", service.floor ? `${service.name} · ${service.floor} этаж` : service.name, "v9-transfer-btn");
+  const serviceButton = (service, isProject) => {
+    const label = isProject ? service.menuLabel || service.name : service.floor ? `${service.name} · ${service.floor} этаж` : service.name;
+    const button = el("button", label, "v9-transfer-btn");
     button.type = "button";
+    button.dataset.service = service.id;
     button.onclick = () => {
+      setProjectLayer(false);
       get("services-menu").open = false;
       showService(service);
       panel.querySelector(".v9-card-close")?.focus({ preventScroll: true });
     };
-    list.append(button);
+    return button;
+  };
+  if (projects.length) {
+    const group = el("details");
+    group.id = "project-group";
+    group.open = projectsVisible;
+    const summary = el("summary", "Проектные отделы");
+    const items = el("div", "", "v9-project-items");
+    group.append(summary, items);
+    for (const service of projects) items.append(serviceButton(service, true));
+    group.ontoggle = () => setProjectLayer(group.open);
+    list.append(group);
   }
-  get("services-menu").hidden = !services.length;
+  const services = navigation.services.filter(service => service.feature && !service.infoOnly && !service.project);
+  for (const service of services) list.append(serviceButton(service, false));
+  get("services-menu").hidden = !projects.length && !services.length;
 }
 
 function destinationSet(item) {
@@ -1076,10 +1084,14 @@ function render(result) {
   showChoices(6);
 }
 
+function choiceLabel(item) {
+  return (item.serviceIntent && item.project && item.menuLabel) || item.label || item.name;
+}
+
 function showChoices(limit) {
   list.replaceChildren();
   for (const [index, item] of choices.slice(0, limit).entries()) {
-    const option = el("button", item.label || item.name, "option");
+    const option = el("button", choiceLabel(item), "option");
     option.type = "button";
     option.id = "option-" + index;
     option.tabIndex = -1;
@@ -1116,7 +1128,7 @@ function choose(index) {
     query.focus();
     return;
   }
-  query.value = item.label || item.name;
+  query.value = choiceLabel(item);
   clear.hidden = false;
   show(item);
   query.focus({ preventScroll: true });

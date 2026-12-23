@@ -17,3 +17,12 @@ for(const q of ['ламинат','дрель','краска','дверь','ли�
  const res=e.search(q,200); console.log(q,JSON.stringify(res).slice(0,200)); assert((res.items||[res]).length>0 || res.departmentIds?.length>0);
 }
 console.log('Verified exact SKUs:',count);
+// Short menu captions must not turn a department/product search into a service query.
+for (const [q,dept] of [['кухни',15],['хранение',14],['столярные изделия',2]]) {
+ const r=e.search(q,200);assert(r.items?.length>0);assert(r.items.every(x=>x.dept===dept&&!x.serviceIntent),q);
+}
+for(const q of ['ванные','ванна'])assert(!(e.search(q,200).items||[]).some(x=>x.serviceIntent),q);
+for (const [q,id] of [['проект кухни','service_kitchen_design:2'],['проект ванной','service_bath_design:2'],['проект хранения','service_storage_design:2'],['проект столярных изделий','service_joinery_design:1']]) {
+ const r=e.search(q,200);assert(r.items?.some(x=>x.serviceIntent&&x.id===id),q);
+}
+console.log('PASS: product department queries preserved and four explicit consultation queries resolve');

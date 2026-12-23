@@ -10,7 +10,7 @@ for line in (root/'site.sha256').read_text().splitlines():
  manifest[name]=sha
 actual={str(p.relative_to(root)) for p in (root/'site').rglob('*') if p.is_file()}
 assert actual==set(manifest) and not any(p.is_symlink() for p in (root/'site').rglob('*'))
-allow={'.github/workflows/pages.yml','.gitignore','README.md','site.sha256','docs/legacy-demo-products.csv','docs/project-register-public.csv','docs/research-summary.md','scripts/check-publication.py','scripts/generate-routes.py','scripts/route-points.json','scripts/serve.py','tests/test-browser.py','tests/test-search.cjs','tests/test-static.py'}|actual
+allow={'.github/workflows/pages.yml','.gitignore','README.md','site.sha256','docs/legacy-demo-products.csv','docs/project-register-public.csv','docs/research-summary.md','scripts/check-publication.py','scripts/generate-routes.py','scripts/route-points.json','scripts/serve.py','tests/test-browser.py','tests/test-gestures.py','tests/test-search.cjs','tests/test-static.py'}|actual
 tracked=set(subprocess.check_output(['git','ls-files','-z'],cwd=root).decode().strip('\0').split('\0'))
 extra=set(subprocess.check_output(['git','ls-files','--others','--exclude-standard','-z'],cwd=root).decode().strip('\0').split('\0'))-{''}
 assert (tracked|extra)==allow,(tracked|extra)-allow
