@@ -1,6 +1,1 @@
-{
-  "id": "demo-f1c12670f19e1876",
-  "date": "2000-01-01T00:00:00Z",
-  "sha256": "f1c12670f19e187609240c656bf3831cec345d979d0356326aa4f6cd77cab6de",
-  "planVersion": "synthetic-v1"
-}
+{"id":"demo-61e2b2d5f99a44f0","date":"2000-01-01T00:00:00Z","sha256":"61e2b2d5f99a44f003ed99b561140ef1092cd0eac2191ceefa512dea7023eafd","planVersion":"public-demo-v94-v2","routeSha256":"a93c263f84218e72a1e40ffbecad09640a5e120ee822719d994a687a9efc0f68"}

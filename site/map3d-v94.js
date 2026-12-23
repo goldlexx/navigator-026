@@ -4,8 +4,8 @@ import { RoomEnvironment } from "./vendor/three/addons/environments/RoomEnvironm
 import { RoundedBoxGeometry } from "./vendor/three/addons/geometries/RoundedBoxGeometry.js";
 import * as BufferGeometryUtils from "./vendor/three/addons/utils/BufferGeometryUtils.js";
 
-const ORIGIN_X = 650.0;
-const ORIGIN_Z = 470.0;
+const ORIGIN_X = 1715.0;
+const ORIGIN_Z = 1035.0;
 const SCALE = 0.05;
 const SLAB_DEPTH = 1.72;
 const FLOOR_GAP_Y = 0; // Concept B: Adaptive Split-Viewport renders floors separately with zero stilts
@@ -26,16 +26,6 @@ const ACTIVE_PRESET_NAME = (() => {
   } catch { return "b"; }
 })();
 const ACTIVE_PRESET = VISUAL_PRESETS[ACTIVE_PRESET_NAME];
-const DEPARTMENT_COLORS = new Map([
-  ...[1, 2, 4, 10].map(id => [id, 0xebe4da]),
-  ...[3, 13].map(id => [id, 0xe7eaf0]),
-  ...[5, 6].map(id => [id, 0xe9e1d7]),
-  ...[7, 8].map(id => [id, 0xe0edf2]),
-  [9, 0xe2ecdf],
-  ...[11, 12].map(id => [id, 0xeee4ec]),
-  ...[14, 15].map(id => [id, 0xe9e8dc]),
-]);
-
 // Refined airy-yet-contrasty architectural studio palette
 const PALETTE = {
   bg: ACTIVE_PRESET.bg,
@@ -794,16 +784,6 @@ export class StoreMap3DV94 {
       roughness: 0.38,
       metalness: 0.02,
     });
-    this._deptColorMats = new Map();
-    if (ACTIVE_PRESET_NAME === "b") {
-      for (const color of new Set(DEPARTMENT_COLORS.values())) {
-        const material = this._deptMatBase.clone();
-        material.color.setHex(color);
-        material.roughness = 0.68;
-        material.userData.shared = true;
-        this._deptColorMats.set(color, material);
-      }
-    }
     this._deptMatHover = new THREE.MeshStandardMaterial({
       color: PALETTE.deptHover,
       roughness: 0.36,
@@ -1163,7 +1143,7 @@ export class StoreMap3DV94 {
 
           const mesh = new THREE.Mesh(
             new RoundedBoxGeometry(w, DEPT_HEIGHT, d, 3, rad),
-            this._deptColorMats.get(DEPARTMENT_COLORS.get(dept.dept)) || this._deptMatBase
+            this._deptMatBase
           );
           mesh.position.set(cx, DEPT_HEIGHT / 2 + 0.03, cz);
           mesh.castShadow = true;
@@ -1488,7 +1468,7 @@ export class StoreMap3DV94 {
         div.type = "button";
         div.onclick = () => this.onSelectService?.(`customer_service:${fl}`);
         div.className = "map3d-label label-service-v9";
-        div.append(createServiceIcon("service"), document.createTextNode(feats.customer_service.label));
+        div.append(createServiceIcon("service"), document.createTextNode("ЦОК"));
         div.title = feats.customer_service.label;
         div.setAttribute("aria-label", feats.customer_service.label);
         this.labelsLayer.appendChild(div);
@@ -1537,7 +1517,7 @@ export class StoreMap3DV94 {
           ? this._deptMatProject
           : isHovered || this.projectDepartments.size
           ? this._deptMatHover
-          : this._deptColorMats.get(DEPARTMENT_COLORS.get(entry.dept)) || this._deptMatBase;
+          : this._deptMatBase;
 
       for (const mesh of entry.meshes) {
         mesh.material = mat;
@@ -1785,7 +1765,7 @@ export class StoreMap3DV94 {
     // Exact 8-corner perspective framing. In Split-Viewport ("both"), use the union
     // bounds of Floor 1 and Floor 2 so both floors render at strictly identical scale
     // with zero clipping of Floor 1's deeper checkout/entrance front.
-    const f1b = this.data?.floors?.["1"]?.bounds || [0, 0, 1300, 940];
+    const f1b = this.data?.floors?.["1"]?.bounds || [1120, 540, 2310, 1565];
     const f2b = this.data?.floors?.["2"]?.bounds || f1b;
     const [bl, bt, br, bb] = mode === "both"
       ? [
@@ -1810,8 +1790,8 @@ export class StoreMap3DV94 {
       ? pane.width / Math.max(1, pane.height)
       : w / h;
 
-    const dir = ACTIVE_PRESET_NAME === "b"
-      ? new THREE.Vector3(-0.18, 0.80, 0.57).normalize()
+    const dir = compact
+      ? new THREE.Vector3(-0.22, 0.72, 0.66).normalize()
       : new THREE.Vector3(-0.29, 0.62, 0.73).normalize();
     const worldUp = new THREE.Vector3(0, 1, 0);
     const right = new THREE.Vector3().crossVectors(worldUp, dir).normalize();
@@ -1835,7 +1815,9 @@ export class StoreMap3DV94 {
       padY = 1.24;
     }
 
-    const target = new THREE.Vector3(cx, 0.4, cz);
+    const fullOverview = !compact && mode !== "both" && !document.body.classList.contains("has-result") &&
+      this.host.clientHeight === document.documentElement.clientHeight;
+    const target = new THREE.Vector3(cx + (fullOverview ? 0.4 : 0), 0.4, cz - (fullOverview ? 0.8 : 0));
 
     let dist = 10;
     const rel = new THREE.Vector3();
@@ -2286,7 +2268,6 @@ export class StoreMap3DV94 {
     [this._gridTex, this._shadowTex, this._aoTex, this._haloTex, this._routeTex, this._beltTex, this._hatchTex].forEach(t => t.dispose());
     this._routeOcclusionMask.dispose();
     [this._deptMatBase, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._aoMat].forEach(m => m.dispose());
-    this._deptColorMats.forEach(m => m.dispose());
     this._deptMatProject.dispose();
     this._envTarget?.dispose();
     this.renderer.dispose();

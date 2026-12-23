@@ -33,9 +33,9 @@
   </div>
 
   <div class="v9-top-right">
-    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog">Демонстрационная версия V9.7.4</button>
+    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog" aria-label="Демонстрационная версия V9.7.4"><span class="wide-caption">Демонстрационная версия V9.7.4</span><span class="compact-caption" aria-hidden="true">Демо</span></button>
     <details id="services-menu" class="v9-services" hidden>
-      <summary>Услуги и консультации</summary>
+      <summary aria-label="Услуги и консультации"><span class="wide-caption">Услуги и консультации</span><span class="compact-caption" aria-hidden="true">Услуги</span></summary>
       <div id="service-list" class="v9-service-menu"></div>
     </details>
     <div class="v9-floor-switcher" role="group" aria-label="Выбор этажа">
@@ -77,7 +77,7 @@
   </dialog>
   <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-dialog-title">
     <h2 id="catalog-dialog-title">Демонстрационный каталог</h2>
-    <p>План, товары и маршруты вымышлены. Не используйте для реального магазина. Допустим только совместимый синтетический экспорт V9.7.4 (synthetic-v1); файл остаётся в памяти вкладки.</p>
+    <p>Историческая публичная схема, демонстрационный каталог и условные номера аллей. Маршрут ведёт к учебной точке на схеме, а не к фактическому месту выкладки. Не используйте для реальной навигации. Допустим только совместимый экспорт V9.7.4 (public-demo-v94-v2); файл остаётся в памяти вкладки.</p>
     <label for="catalog-file">Файл тестового каталога</label>
     <input id="catalog-file" type="file" accept=".json,application/json">
     <p id="catalog-mode" role="status">Демонстрационный каталог</p>

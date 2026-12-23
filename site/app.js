@@ -428,6 +428,9 @@ function updateRouteControlsInCard() {
   if (route.precision === "department" && Number.isInteger(route.requestedAisle)) {
     box.append(el("p", `Маршрут до отдела. Товар: аллея ${route.requestedAisle}.`, "v9-route-precision"));
   }
+  if (route.precision === "sample-aisle") {
+    box.append(el("p", `Демо-аллея ${route.destination.aisle}. Учебная точка, не место выкладки.`, "v9-route-precision"));
+  }
   const instructions = route.instructions || [];
   if (instructions.length && !route.alreadyNear) {
     const displayedFloor = floorMode === "both" ? route.floors[0] : floorMode;
@@ -1210,7 +1213,11 @@ worker.onmessage = async ({ data }) => {
       aisleSigns = data.signs || {};
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
-      get("catalog-open").textContent = data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4";
+      const catalogButton = get("catalog-open");
+      const catalogCaption = data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4";
+      catalogButton.setAttribute("aria-label", catalogCaption);
+      catalogButton.querySelector(".wide-caption").textContent = catalogCaption;
+      catalogButton.querySelector(".compact-caption").textContent = data.mode === "import" ? "Из файла" : "Демо";
     }
     if (!navigation || navigation.planVersion !== data.planVersion) {
       ++sceneTicket;

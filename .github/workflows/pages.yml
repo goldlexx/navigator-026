@@ -25,6 +25,11 @@ jobs:
           sha256sum --strict --check site.sha256
           diff -u <(cut -d ' ' -f 3- site.sha256 | sort) <(find site -type f | sort)
           test -z "$(find site -type l -print -quit)"
+      - name: Verify route geometry and search regressions
+        run: |
+          python3 scripts/generate-routes.py
+          python3 tests/test-static.py
+          node tests/test-search.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

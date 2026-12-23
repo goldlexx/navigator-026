@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as host:
  errors=[]; bad=[]; outside=[]
  with sync_playwright() as pw:
   browser=pw.chromium.launch(executable_path=sys.argv[1] if len(sys.argv)>1 else None,headless=True,args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader','--disable-dev-shm-usage','--no-proxy-server'])
-  for viewport,mode in [({'width':1280,'height':900},'?fallback=1'),({'width':1280,'height':900},''),({'width':390,'height':844},'?fallback=1')]:
+  for viewport,mode in [({'width':1280,'height':900},'?fallback=1'),({'width':1280,'height':900},''),({'width':390,'height':844},'?fallback=1'),({'width':390,'height':844},'')]:
    page=browser.new_page(viewport=viewport)
    page.on('pageerror',lambda e: (errors.append(str(e)),print('PAGE ERROR',e.stack,flush=True)))
    page.on('response', lambda r: bad.append((r.status,r.url)) if r.status>=400 else None)
@@ -41,7 +41,35 @@ with tempfile.TemporaryDirectory() as host:
     if target.count():target.first.click()
    page.wait_for_selector('#route-start',state='visible',timeout=8000)
    assert page.locator('#result').get_by_text('Шаги маршрута',exact=True).is_visible()
-   if page.locator('#route-transfer').is_visible():page.locator('#route-transfer').click()
+   assert 'Учебная точка' in page.locator('#result').inner_text()
+   assert page.locator('#route-transfer').is_visible()
+   page.locator('#step-free').check()
+   page.locator('.v9-transition-badge').filter(has_text='только лифт').wait_for()
+   page.locator('#route-transfer').click()
+   assert page.locator('.v9-floor-switcher button[data-floor="2"]').get_attribute('aria-pressed')=='true'
+   assert 'Учебная точка' in page.locator('#result').inner_text()
+   page.locator('#map-reset').click()
+   assert 'Учебная точка' in page.locator('#result').inner_text()
+   if not mode:
+    page.locator('#toggle-view').click();page.locator('#map-svg-v9').wait_for(state='visible')
+    assert 'Учебная точка' in page.locator('#result').inner_text()
+    page.locator('#toggle-view').click();page.locator('canvas.map3d-canvas').wait_for(state='visible')
+   if viewport['width']>=820:
+    page.locator('#toggle-split').click()
+    assert page.locator('#toggle-split').get_attribute('aria-pressed')=='true'
+    page.locator('#toggle-split').click()
+   page.locator('#route-start').select_option('right_entrance_f2')
+   page.locator('#route-start').wait_for(state='visible');assert page.locator('#route-start').input_value()=='right_entrance_f2'
+   assert 'Учебная точка' in page.locator('#result').inner_text()
+   # Project service routes to its linked department; restored podium is on floor 1.
+   page.locator('#restart-session').click()
+   page.locator('#services-menu summary').click()
+   page.locator('#service-list button').filter(has_text='Проектирование и установка кухонь').click()
+   page.locator('#route-start').wait_for(state='visible');assert 'Кухни' in page.locator('#result').inner_text()
+   page.locator('#restart-session').click()
+   page.locator('#services-menu summary').click()
+   page.locator('#service-list button').filter(has_text='Сезонный подиум').click()
+   page.locator('#route-start').wait_for(state='visible');assert '1 этаж' in page.locator('#result').inner_text()
    page.locator('#restart-session').click()
    assert query.input_value()==''
    page.locator('#result').wait_for(state="hidden",timeout=5000)
@@ -54,8 +82,14 @@ with tempfile.TemporaryDirectory() as host:
    # Verify valid synthetic import survives normal search and can be reverted.
    d=json.loads((root/'site/catalog.json').read_text())
    routes=json.loads((root/'site/routes.json').read_text())
+   old_pack={'format':'Navigator026Catalog-1','planVersion':'synthetic-v1','catalog':d,'routes':routes}
+   page.locator('#catalog-file').set_input_files({'name':'old-synthetic.json','mimeType':'application/json','buffer':json.dumps(old_pack,ensure_ascii=False).encode()})
+   page.locator('#catalog-mode').filter(has_text='Нужен').wait_for()
    d['exact']['99009999']=['Демо тест импорта',1,[]]
-   pack={'format':'Navigator026Catalog-1','planVersion':'synthetic-v1','catalog':d,'routes':routes}
+   pack={'format':'Navigator026Catalog-1','planVersion':'public-demo-v94-v2','catalog':d,'routes':routes}
+   wrong=json.loads(json.dumps(pack));first=next(iter(wrong['routes'].values()));first['destination']['approach']=[0,0]
+   page.locator('#catalog-file').set_input_files({'name':'bad-route.json','mimeType':'application/json','buffer':json.dumps(wrong,ensure_ascii=False).encode()})
+   page.locator('#catalog-mode').filter(has_text='Маршрут').wait_for()
    page.locator('#catalog-file').set_input_files({'name':'demo-test.json','mimeType':'application/json','buffer':json.dumps(pack,ensure_ascii=False).encode()})
    page.wait_for_function("document.getElementById('catalog-mode').textContent.includes('Загруженный')")
    page.locator('#catalog-close').click()
@@ -77,4 +111,4 @@ with tempfile.TemporaryDirectory() as host:
  assert not bad,bad
  assert not outside,outside
  server.shutdown()
- print('PASS: 3 browser scenarios, no runtime errors, missing resources or outside requests')
+ print('PASS: 4 browser scenarios, no runtime errors, missing resources or outside requests')

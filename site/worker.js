@@ -14,6 +14,35 @@ let initialized = false;
 let disconnected = false;
 let imported = false;
 let operation = 0;
+const PUBLIC_PLAN = "public-demo-v94-v2";
+let authorizedRoutes;
+
+// Only bundled, verified public-plan polylines may be rendered on this plan.
+// Array order (especially route vertices and walking legs) matters; object key order does not.
+function sameJSON(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object" ||
+      Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && sameJSON(a[key], b[key]));
+}
+
+async function getAuthorizedRoutes() {
+  if (authorizedRoutes) return authorizedRoutes;
+  const response = await fetch("./version.json", {signal: AbortSignal.timeout(3800)});
+  if (!response.ok) throw Error("Не удалось проверить версию маршрутов");
+  const v = await response.json();
+  if (v.planVersion !== PUBLIC_PLAN || !/^[a-f0-9]{64}$/.test(v.routeSha256)) throw Error("Несовместимая версия плана");
+  const routeResponse = await fetch("./routes.json", {signal: AbortSignal.timeout(15000)});
+  if (!routeResponse.ok) throw Error("Не удалось проверить маршруты плана");
+  const buf = await routeResponse.arrayBuffer();
+  const sum = await crypto.subtle.digest("SHA-256", buf);
+  const hex = Array.from(new Uint8Array(sum), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hex !== v.routeSha256) throw Error("Таблица маршрутов обновляется. Повторите импорт");
+  authorizedRoutes = JSON.parse(new TextDecoder().decode(buf));
+  return authorizedRoutes;
+}
 
 async function update() {
   const ticket = operation;
@@ -87,14 +116,17 @@ async function importDemo(file) {
     if (!file || file.size > 32000000) throw Error("Размер файла превышает 32 МБ");
     const pack = JSON.parse(await file.text());
     const d = pack.catalog;
-    if (pack.format !== "Navigator026Catalog-1" || pack.planVersion !== "synthetic-v1" ||
+    if (pack.format !== "Navigator026Catalog-1" || pack.planVersion !== PUBLIC_PLAN ||
         !Array.isArray(d?.categories) || !d.exact || !d.mapIndex?.departments || !d.mapIndex.locations ||
-        !pack.routes || !Object.keys(d.exact).length) throw Error("Нужен синтетический экспорт V9.7.4 (synthetic-v1)");
+        !pack.routes || !Object.keys(d.exact).length) throw Error("Нужен совместимый демонстрационный экспорт V9.7.4 (public-demo-v94-v2)");
+    const checkedRoutes = await getAuthorizedRoutes();
+    if (ticket !== operation) return;
+    if (!sameJSON(checkedRoutes, pack.routes)) throw Error("Маршруты файла не соответствуют геометрии публичного плана");
     const next = NavigatorSearchV95.create(d.categories,d.exact,d.subgroups,d.mapIndex,d.periphery,d.expo,d.lexicon,d.lexiconV95 || null,cachedServices,d.searchFamilyBySku || null,d.familiesBySku || null);
     next.setServices(cachedServices,directionZones);
     if (ticket !== operation) return;
     imported = true; engine = next; generation = "import-" + ticket; initialized = true; disconnected = false;
-    postMessage({type:"ready",date:null,planVersion:"synthetic-v1",generation,mode:"import",map:d.mapIndex,routes:pack.routes,signs:{}});
+    postMessage({type:"ready",date:null,planVersion:PUBLIC_PLAN,generation,mode:"import",map:d.mapIndex,routes:checkedRoutes,signs:{}});
   } catch (error) {
     if (ticket === operation) postMessage({type:"catalog-error",message:error instanceof SyntaxError ? "Файл не удалось прочитать" : error.message});
   }

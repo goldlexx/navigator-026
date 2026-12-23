@@ -397,7 +397,7 @@ export class StoreMapSvgV94 {
     }
     if (feats.customer_service?.labelPoint) {
       const p = feats.customer_service.labelPoint;
-      this._drawPill(g, this._project([p[0], p[1] + 10], floor), feats.customer_service.label,
+      this._drawPill(g, this._project([p[0], p[1] + 10], floor), "ЦОК",
         isServiceSelected("customer_service") ? "#ffda25" : "var(--teal)", serviceText("customer_service"), fsSvc, () => selectSvc("customer_service"),
         "Центр обслуживания клиентов, 1 этаж");
     }
