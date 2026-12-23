@@ -748,7 +748,9 @@ export class StoreMap3DV94 {
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
     this.controls.screenSpacePanning = false;
-    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    // Paired touch uses one anchored transform; never combine OrbitControls'
+    // per-pointer dolly/pan damping with a second independent twist handler.
+    this.controls.touches.TWO = null;
     this.controls.minAzimuthAngle = -Math.PI / 3;
     this.controls.maxAzimuthAngle = Math.PI / 6;
     this.controls.minZoom = 0.7;
@@ -898,10 +900,52 @@ export class StoreMap3DV94 {
     // Canvas and POI labels are siblings. MapControls must see both contacts,
     // even when one starts over a label. Keep native label taps and canvas picks.
     const contacts = new Map();
-    let gesture = false, previousAngle = null;
-    const touchAngle = () => {
-      const [a, b] = contacts.values();
-      return Math.hypot(b.x - a.x, b.y - a.y) > 16 ? Math.atan2(b.y - a.y, b.x - a.x) : null;
+    let gesture = false, pair = null, frame = 0;
+    const measure = () => {
+      const [a,b] = contacts.values();
+      return { x:(a.x+b.x)/2, y:(a.y+b.y)/2,
+        span:Math.hypot(b.x-a.x,b.y-a.y), angle:Math.atan2(b.y-a.y,b.x-a.x) };
+    };
+    const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+    const ground = (m, pane) => {
+      const rect = dom.getBoundingClientRect();
+      const ndc = new THREE.Vector2((m.x-rect.left-pane.left)*2/pane.width-1,
+        1-(m.y-rect.top-pane.top)*2/pane.height);
+      const cam = this.camera, oldAspect = cam.aspect;
+      if (cam.isPerspectiveCamera) cam.aspect = pane.width/pane.height;
+      cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+      ray.setFromCamera(ndc, cam);
+      if (cam.isPerspectiveCamera) cam.aspect = oldAspect;
+      cam.updateProjectionMatrix();
+      return ray.ray.intersectPlane(plane,new THREE.Vector3());
+    };
+    const startPair = () => {
+      if (contacts.size !== 2) return null;
+      const m = measure(), hit = this._paneAtClient(m.x,m.y);
+      if (!hit || m.span < 12) return null;
+      const anchor = ground(m,hit.pane);
+      if (!anchor) return null;
+      return { ...m, anchor, pane:hit.pane, target:this.controls.target.clone(),
+        offset:this.camera.position.clone().sub(this.controls.target), zoom:this.camera.zoom };
+    };
+    const applyPair = () => {
+      frame=0;
+      if (!pair || contacts.size!==2) return;
+      const m=measure(), cam=this.camera, controls=this.controls, factor=m.span/pair.span;
+      if (factor < .05) return;
+      const delta=Math.atan2(Math.sin(m.angle-pair.angle),Math.cos(m.angle-pair.angle));
+      // Ignore the angular wobble of a normal pinch. Beyond this band rotation is continuous.
+      const turn=Math.sign(delta)*Math.max(0,Math.abs(delta)-Math.PI/30);
+      const phi=Math.atan2(pair.offset.x,pair.offset.z);
+      const angle=THREE.MathUtils.clamp(phi-turn,controls.minAzimuthAngle,controls.maxAzimuthAngle);
+      const offset=pair.offset.clone().applyAxisAngle(cam.up,angle-phi);
+      if (cam.isOrthographicCamera) cam.zoom=THREE.MathUtils.clamp(pair.zoom*factor,controls.minZoom,controls.maxZoom);
+      else offset.setLength(THREE.MathUtils.clamp(offset.length()/factor,controls.minDistance,controls.maxDistance));
+      controls.target.copy(pair.target); cam.position.copy(pair.target).add(offset);
+      cam.lookAt(controls.target); cam.updateProjectionMatrix();
+      const at=ground(m,pair.pane);
+      if (at) { const shift=pair.anchor.clone().sub(at); cam.position.add(shift); controls.target.add(shift); }
+      this._boundPan(); controls.update(); this._invalidate();
     };
     this._inputAbort = new AbortController();
     const opts = { signal: this._inputAbort.signal };
@@ -910,7 +954,10 @@ export class StoreMap3DV94 {
         if (!contacts.size) gesture = false;
         contacts.set(e.pointerId, {x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY});
         if (contacts.size > 1) gesture = true;
-        previousAngle = contacts.size === 2 ? touchAngle() : null;
+        this.controls.enableDamping = false;
+        this._camGoalPos = this._camGoalTarget = null;
+        this._routeMotionUntil = 0;
+        pair = startPair();
       } else {
         gesture = false;
       }
@@ -925,17 +972,17 @@ export class StoreMap3DV94 {
       if (Math.hypot(p.x - p.ox, p.y - p.oy) > 7) gesture = true;
       if (gesture) this._manualTouchView = true;
       if (contacts.size !== 2) return;
-      const angle = touchAngle();
-      if (previousAngle !== null && angle !== null) {
-        const d = angle - previousAngle;
-        this.rotateBy(-Math.atan2(Math.sin(d), Math.cos(d)));
-      }
-      previousAngle = angle;
+      if (!pair) pair=startPair();
+      if (pair && !frame) frame=requestAnimationFrame(applyPair);
     }, opts);
     const release = e => {
+      if (!contacts.has(e.pointerId)) return;
+      if(frame){ cancelAnimationFrame(frame); applyPair(); }
       contacts.delete(e.pointerId);
-      previousAngle = contacts.size === 2 ? touchAngle() : null;
+      pair=startPair();
+      if (!contacts.size) this.controls.enableDamping=true;
     };
+    this._inputAbort.signal.addEventListener("abort",()=>cancelAnimationFrame(frame),{once:true});
     this.host.addEventListener("pointerup", release, opts);
     this.host.addEventListener("pointercancel", release, opts);
     this.host.addEventListener("click", e => {
@@ -1529,10 +1576,11 @@ export class StoreMap3DV94 {
           floor: fl,
           kind: "service",
           service: `customer_service:${fl}`,
-          wx: toWorldX(feats.customer_service.labelPoint[0] + 14),
+          wx: toWorldX(feats.customer_service.labelPoint[0]),
           wy: 3.1,
-          wz: toWorldZ(feats.customer_service.labelPoint[1] + 20),
-          priority: 66,
+          wz: toWorldZ(feats.customer_service.labelPoint[1]),
+          priority: 130,
+          centered: true,
         });
       }
 
@@ -2116,7 +2164,7 @@ export class StoreMap3DV94 {
       const bw = (width || 80) * baseScale;
       const bh = (height || 26) * baseScale;
       const placed = placedByPane[fl];
-      const tryOffsets = item.kind === "floor-badge"
+      const tryOffsets = item.centered || item.kind === "floor-badge"
         ? [[0, 0]]
         : (item.primary || item.kind === "service" || item.essential ? offsets : [[0, 0], [0, -14], [0, 14], [-18, 0], [18, 0]]);
       let rect;

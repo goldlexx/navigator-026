@@ -159,19 +159,26 @@ def center_y(z):
 tile=zones[2,6][0];bath=zones[2,7][0]
 assert tile['rect'][2]==bath['rect'][2] and tile['rect'][3]<=bath['rect'][1]
 p_bath=[dept_approach(7,2)[0],(tile['rect'][3]+bath['rect'][1])/2]
-# On the public demonstration geometry "Двери" is explicitly labelled only upstairs.
-# The owner describes the first-floor consultation; use a first-floor joinery polygon
-# on the indicated side as an approximation, never declare that a door display exists there.
-joinery=min(zones[1,2],key=lambda z:distance_to_rect([(tile['rect'][0]+tile['rect'][2])/2,center_y(tile)],z['rect']))
-p_joinery=[dept_approach(2,1)[0],center_y(joinery)]
+# The existing public tile approach lies on the shared aisle opposite the
+# second-floor door display. Reuse its exact, tested walking traces; it is
+# an approximate consultation landmark, not an asserted staff-desk location.
+door_dep=next(d for d in floors['2']['departments'] if d['dept']==2)
+assert door_dep['shortName']=='Двери' and len(door_dep['zones'])==1
+joinery=door_dep['zones'][0];p_joinery=dept_approach(6,2)
+assert tile['rect'][2]<p_joinery[0]<joinery['rect'][0]
+assert max(tile['rect'][1],joinery['rect'][1])<=p_joinery[1]<=min(tile['rect'][3],joinery['rect'][3])
+# Remove the superseded service when rebuilding from an older public fixture.
+old_joinery='service_joinery_design:1'
+nav['services']=[s for s in nav['services'] if s['id']!=old_joinery]
+services.pop(old_joinery,None)
 projects=[
  ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Ориентир — отдел «Кухни», ближе к аллее 86. Точное положение аллеи и места консультации на схеме не подтверждено.'),
  ('service_bath_design:2','Ванные',7,2,bath['id'],p_bath,'Ориентир — граница отделов плитки и сантехники.'),
  ('service_storage_design:2','Хранение',14,2,nav['directionZones']['2:14'],dept_approach(14,2),'Ориентир — отдел «Хранение» на втором этаже.'),
- ('service_joinery_design:1','Столярные изделия',2,1,joinery['id'],p_joinery,'Ориентир — двери со стороны плитки, первый этаж. Точная выкладка дверей на этом этаже схемой не подтверждена.')]
+ ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Ориентир — второй этаж, у зоны «Двери» со стороны отдела плитки.')]
 for sid,label,dep,fl,zone,approach,landmark in projects:
  if sid not in services:
-  name,alias={'service_storage_design:2':('Проектная консультация по хранению','проект хранения'),'service_joinery_design:1':('Проектная консультация по столярным изделиям','проект столярных изделий')}[sid]
+  name,alias={'service_storage_design:2':('Проектная консультация по хранению','проект хранения'),'service_joinery_design:2':('Проектная консультация по столярным изделиям','проект столярных изделий')}[sid]
   services[sid]={'id':sid,'name':name,'aliases':[alias],'deptLink':{'dept':dep,'floor':fl},'floor':fl,'feature':None,'infoOnly':False}
   nav['services'].append(services[sid])
  svc=services[sid];note=landmark+' Точка примерная; маршрут заканчивается в проходе.'
@@ -180,7 +187,9 @@ for sid,label,dep,fl,zone,approach,landmark in projects:
  for start in starts:
   for step in ['false','true']:
    k=[sid,'','','',start,step]
-   r=copy.deepcopy(ref[f'{dep}:{fl}::{start}:{step}'])
+   approach_dep=6 if sid=='service_joinery_design:2' else dep
+   r=copy.deepcopy(ref[f'{approach_dep}:{fl}::{start}:{step}'])
+   r['destination']['department']=dep # the shared aisle serves doors, not the tile department
    extend(r,approach);r=hydrate(r,k,zone);r['precision']='approximate-consultation'
    r['destination'].update(zone=zone,departmentName=names[fl,dep],approximate=True,service=sid)
    t=f'{label}, {fl} этаж. {note}';r['instructions'][-1]=t;r['stepsByFloor'][str(fl)][-1]=t

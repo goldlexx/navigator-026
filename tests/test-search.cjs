@@ -22,7 +22,7 @@ for (const [q,dept] of [['кухни',15],['хранение',14],['столяр
  const r=e.search(q,200);assert(r.items?.length>0);assert(r.items.every(x=>x.dept===dept&&!x.serviceIntent),q);
 }
 for(const q of ['ванные','ванна'])assert(!(e.search(q,200).items||[]).some(x=>x.serviceIntent),q);
-for (const [q,id] of [['проект кухни','service_kitchen_design:2'],['проект ванной','service_bath_design:2'],['проект хранения','service_storage_design:2'],['проект столярных изделий','service_joinery_design:1']]) {
+for (const [q,id] of [['проект кухни','service_kitchen_design:2'],['проект ванной','service_bath_design:2'],['проект хранения','service_storage_design:2'],['проект столярных изделий','service_joinery_design:2']]) {
  const r=e.search(q,200);assert(r.items?.some(x=>x.serviceIntent&&x.id===id),q);
 }
 console.log('PASS: product department queries preserved and four explicit consultation queries resolve');

@@ -27,6 +27,64 @@ def run():
             return math.dist(a["cameraPos"],a["cameraTarget"]),a
         def screen():
             return page.evaluate("() => [visualViewport.scale,scrollX,scrollY,document.querySelector('#result').hidden]")
+        # The old test checked distance only. Check the floor feature originally
+        # under an off-axis pinch, including alternating pointer updates and wobble.
+        anchorJs="""async ([cx,cy,xyz])=>{
+          const T=await import('./vendor/three/three.module.js'), v=window.__nav3d;
+          const r=document.querySelector('canvas').getBoundingClientRect();
+          let p={left:0,top:0,width:r.width,height:r.height};
+          if(v.floorMode==='both') p=Object.values(v.splitPanes).find(p=>cx>=r.x+p.left&&cx<=r.x+p.left+p.width&&cy>=r.y+p.top&&cy<=r.y+p.top+p.height);
+          const cam=new T.PerspectiveCamera(36,p.width/p.height,.5,570);
+          cam.position.fromArray(v.cameraPos);cam.lookAt(new T.Vector3(...v.cameraTarget));cam.updateMatrixWorld(true);
+          if(xyz){const q=new T.Vector3(...xyz).project(cam);return [r.x+p.left+(1+q.x)*p.width/2,r.y+p.top+(1-q.y)*p.height/2]}
+          const ray=new T.Raycaster();ray.setFromCamera(new T.Vector2((cx-r.x-p.left)*2/p.width-1,1-(cy-r.y-p.top)*2/p.height),cam);
+          return ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3()).toArray();
+        }"""
+        cx,cy=page.evaluate("""()=>{const r=document.querySelector('canvas').getBoundingClientRect();return [Math.round(r.x+r.width*.65),Math.round(r.y+r.height*.54)]}""")
+        _,base=state()
+        xyz=page.evaluate(anchorJs,[cx,cy,None]);errors_px=[]
+        touch("touchStart",[(1,cx-25,cy),(2,cx+25,cy)])
+        for k in range(1,9):
+            wobble=1 if k%2 else -1
+            touch("touchMove",[(1,cx-25-3*k,cy-wobble),(2,cx+25+3*k,cy+wobble)])
+            _,a=state()
+            projected=page.evaluate(anchorJs,[cx,cy,xyz])
+            errors_px.append(round(math.dist(projected,[cx,cy]),2))
+        touch("touchEnd",[])
+        page.wait_for_timeout(450)
+        tail=math.dist(page.evaluate(anchorJs,[cx,cy,xyz]),[cx,cy])
+        print(json.dumps({"offAxisPinchDriftPx":errors_px,"settledDriftPx":round(tail,2)}),flush=True)
+        assert max(errors_px+[tail])<2.0, "stationary pinch midpoint must hold chosen ground landmark within 2 CSS px"
+        # Mouse and touch share a camera but must not share a pending transform.
+        beforewheel,_=state();page.mouse.move(cx,cy);page.mouse.wheel(0,-120)
+        afterwheel,_=state();assert afterwheel<beforewheel*.99
+        # Independent native pointer events, not one perfectly synchronized batch.
+        xyz=page.evaluate(anchorJs,[cx,cy,None]);asym=[]
+        touch("touchStart",[(1,cx-30,cy),(2,cx+30,cy)])
+        for k in range(1,5):
+            for left,right in [(30+4*k,30+4*(k-1)),(30+4*k,30+4*k)]:
+                touch("touchMove",[(1,cx-left,cy),(2,cx+right,cy)])
+                state();projected=page.evaluate(anchorJs,[cx,cy,xyz])
+                asym.append(math.dist(projected,[cx+(right-left)/2,cy]))
+        assert max(asym)<2, "staggered pointer updates broke midpoint anchoring"
+        # End only the right finger; move the survivor, then land a new second finger.
+        d0,p0=state();touch("touchEnd",[(2,cx+46,cy)]);d1,p1=state()
+        assert math.dist(p0["cameraTarget"],p1["cameraTarget"])<.05 and abs(d1-d0)<.1
+        touch("touchMove",[(1,cx-40,cy+4)]);d2,p2=state()
+        touch("touchStart",[(3,cx+40,cy+4)]);d3,p3=state()
+        assert math.dist(p2["cameraTarget"],p3["cameraTarget"])<.05 and abs(d2-d3)<.1
+        ref=page.evaluate(anchorJs,[cx,cy+4,None])
+        touch("touchMove",[(1,cx-44,cy+4),(3,cx+44,cy+4)]);state()
+        transition=math.dist(page.evaluate(anchorJs,[cx,cy+4,ref]),[cx,cy+4])
+        assert transition<2
+        print(json.dumps({"twoOneTwoDriftPx":round(transition,2)}),flush=True)
+        # Native CDP handles cancellation of both contacts and subsequent input.
+        cancelled,_=state();touch("touchCancel",[])
+        touch("touchStart",[(1,cx,cy)]);touch("touchMove",[(1,cx+12,cy)])
+        touch("touchEnd",[]);aftercancel,post=state()
+        assert abs(cancelled-aftercancel)/cancelled<.025 and screen()==[1,0,0,True]
+        print(json.dumps({"staggeredMaxPx":round(max(asym),2),"wheelDistance":[beforewheel,afterwheel],"zoomAfterCancelPan":[cancelled,aftercancel]}),flush=True)
+        page.reload();page.wait_for_function("window.__nav3d?.visibleLabels > 0 && window.__nav3d?.active")
         x,y,direction=page.evaluate("""() => {
           for (const el of document.querySelectorAll('.map3d-label')) {
             let r=el.getBoundingClientRect(), x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
@@ -71,6 +129,15 @@ def run():
         w=width();touch("touchStart",[(1,145,420),(2,240,420)])
         for k in range(1,9):touch("touchMove",[(1,145-3*k,420),(2,240+3*k,420)])
         touch("touchEnd",[]);report["svgWidthBeforeAfter"]=[w,width()]
+        def svgpt(x,y,world=None):
+            return svg.evaluate("""(el,[x,y,p])=>{let m=el.getScreenCTM();let q=p?new DOMPoint(...p).matrixTransform(m):new DOMPoint(x,y).matrixTransform(m.inverse());return [q.x,q.y]}""",[x,y,world])
+        anchor=svgpt(cx,cy);drift2=[]
+        touch("touchStart",[(1,cx-24,cy),(2,cx+24,cy)])
+        for k in range(1,6):
+            touch("touchMove",[(1,cx-24-3*k,cy),(2,cx+24+3*k,cy)])
+            drift2.append(math.dist(svgpt(cx,cy,anchor),[cx,cy]))
+        touch("touchEnd",[]);report["svgMaxAnchorDriftPx"]=round(max(drift2),2)
+        assert max(drift2)<1, "2D pinch must preserve off-centre anchor"
         fallback_screen=screen()
         page.reload();page.wait_for_function("window.__nav3d?.visibleLabels > 0 && window.__nav3d?.active")
         tap=page.evaluate("""() => {

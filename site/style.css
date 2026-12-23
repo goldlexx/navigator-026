@@ -1671,7 +1671,7 @@ body.has-result .v9-stage { right: calc(var(--side-panel) + 12px); }
   gap: clamp(3px, .4vw, 7px);
   overscroll-behavior: contain;
 }
-.v9-service-menu button, #project-group > summary {
+.v9-service-menu button, .v9-service-group > summary {
   box-sizing: border-box;
   width: 100%;
   min-height: clamp(44px, 3.5vw, 58px);
@@ -1681,7 +1681,7 @@ body.has-result .v9-stage { right: calc(var(--side-panel) + 12px); }
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-#project-group > summary {
+.v9-service-group > summary {
   display: list-item;
   cursor: pointer;
   align-content: center;
@@ -1698,4 +1698,26 @@ body.has-result .v9-stage { right: calc(var(--side-panel) + 12px); }
   .v9-result-card :is(.v9-transfer-btn,.v9-secondary-route-btn,.v9-place-chip,.v9-sign-photo,.v9-chip-toggle,select) {
     font-size: 14px; min-height: 44px;
   }
+}
+
+/* Open disclosures must own hit-testing even above a previously open result. */
+.v9-top-right:has(.v9-services[open]) { z-index: 31; }
+.v9-service-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scroll-padding: 6px;
+}
+.v9-service-menu > * { flex: 0 0 auto; }
+.v9-service-group > summary { padding-inline: .8em; background: #eef4f7; }
+.v9-service-group[open] > summary { background: #dcecef; }
+.v9-service-menu > button { justify-content: center; text-align: center; }
+@media (max-width: 820px), (max-aspect-ratio: 1/1) {
+  .v9-service-menu { max-height: min(72dvh, calc(100dvh - 142px - env(safe-area-inset-bottom, 0px))); }
+}
+@media (orientation: landscape) and (max-height: 530px) and (min-width: 480px) and (max-width: 960px) {
+  .v9-service-menu { max-height: calc(100dvh - 70px - env(safe-area-inset-bottom, 0px)); }
 }

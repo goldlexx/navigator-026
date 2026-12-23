@@ -1,6 +1,6 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=974-projects-1";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-projects-1";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-projects-1";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=974-mobile-2";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-mobile-2";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-mobile-2";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -27,7 +27,7 @@ new ResizeObserver(() => {
   map3d?.onLayoutChanged?.();
 }).observe(panel);
 
-const worker = new Worker("./worker.js?v=974-projects-1");
+const worker = new Worker("./worker.js?v=974-mobile-2");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -823,21 +823,76 @@ function populateServiceMenu() {
     };
     return button;
   };
-  if (projects.length) {
-    const group = el("details");
-    group.id = "project-group";
-    group.open = projectsVisible;
-    const summary = el("summary", "Проектные отделы");
+  const appendGroup = (id, name, entries, project = false) => {
+    const group = el("details", "", "v9-service-group");
+    group.id = id;
+    group.open = project && projectsVisible;
     const items = el("div", "", "v9-project-items");
-    group.append(summary, items);
-    for (const service of projects) items.append(serviceButton(service, true));
-    group.ontoggle = () => setProjectLayer(group.open);
+    group.append(el("summary", name), items);
+    for (const service of entries) items.append(serviceButton(service, project));
+    group.ontoggle = () => {
+      if (project) setProjectLayer(group.open);
+      if (!group.open) return;
+      for (const sibling of list.querySelectorAll("details[open]")) {
+        if (sibling !== group) sibling.open = false;
+      }
+      requestAnimationFrame(() => revealDisclosure(list, group));
+    };
     list.append(group);
-  }
+  };
+  if (projects.length) appendGroup("project-group", "Проектные отделы", projects, true);
   const services = navigation.services.filter(service => service.feature && !service.infoOnly && !service.project);
-  for (const service of services) list.append(serviceButton(service, false));
+  const groups = new Map();
+  for (const service of services) {
+    if (!groups.has(service.feature)) groups.set(service.feature, []);
+    groups.get(service.feature).push(service);
+  }
+  for (const [feature, entries] of groups) {
+    if (entries.length > 1) appendGroup("services-" + feature, entries[0].name, entries);
+    else list.append(serviceButton(entries[0], false));
+  }
   get("services-menu").hidden = !projects.length && !services.length;
 }
+
+// Scroll just the active surface, never the map or the document. For a long
+// list keep its summary and first choices in view; the rest scroll normally.
+function revealDisclosure(scroller, details) {
+  if (!details.open || !scroller.contains(details) || !scroller.clientHeight) return;
+  const frame = scroller.getBoundingClientRect();
+  const box = details.getBoundingClientRect();
+  const top = frame.top + 6, bottom = frame.bottom - 6;
+  if (box.top < top || box.height > bottom - top) scroller.scrollTop += box.top - top;
+  else if (box.bottom > bottom) scroller.scrollTop += box.bottom - bottom;
+}
+panel.addEventListener("toggle", event => {
+  const details = event.target;
+  if (details instanceof HTMLDetailsElement && details.open) {
+    requestAnimationFrame(() => revealDisclosure(panel, details));
+  }
+}, true);
+const servicesMenu = get("services-menu");
+servicesMenu.addEventListener("toggle", () => {
+  const buttons = get("service-list");
+  if (servicesMenu.open) {
+    closeChoices();
+    touchKeyboard.hide();
+    buttons.scrollTop = 0;
+  } else {
+    for (const child of buttons.querySelectorAll("details[open]")) child.open = false;
+  }
+});
+document.addEventListener("pointerdown", e => {
+  if (servicesMenu.open && !servicesMenu.contains(e.target)) servicesMenu.open = false;
+});
+servicesMenu.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  const parent = e.target.closest("details[open]");
+  const closing = parent && servicesMenu.contains(parent) ? parent : servicesMenu;
+  closing.open = false;
+  closing.querySelector(":scope > summary")?.focus({ preventScroll: true });
+  e.preventDefault();
+  e.stopPropagation();
+});
 
 function destinationSet(item) {
   const deptName = mapData.departments[item.dept] || item.department || "";

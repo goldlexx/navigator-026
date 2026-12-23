@@ -147,6 +147,20 @@ for raw,route in r.items():
 projects={s['id']:s for s in services.values() if s.get('project')}
 legacy={k:v for k,v in r.items() if json.loads(k)[0] not in projects}
 assert len(legacy)==864 and fingerprint(legacy)=='878749562d2cc962990d4775a5f8a9bdb0adeb7fa135cd1071037c82069a660e', 'Previous public routes changed'
+# New destination must be the doors-facing side of the existing tile passage on F2.
+assert 'service_joinery_design:1' not in services
+other_routes={k:route for k,route in r.items() if not json.loads(k)[0].startswith('service_joinery_design:')}
+assert len(other_routes)==888 and fingerprint(other_routes)=='7131d31aa47ac2c17c349a7b3455cc670c4031bdf823eb817d2a5cf215d0e238'
+join=services['service_joinery_design:2'];anchor=join['approach']
+assert join['deptLink']=={'dept':2,'floor':2} and join['projectPoint']['zone']=='2-2-1'
+doors=zones[2]['2-2-1'][1];tiles=zones[2]['2-6-1'][1]
+assert tiles[2]<anchor[0]<doors[0] and max(doors[1],tiles[1])<=anchor[1]<=min(doors[3],tiles[3])
+for st in starts:
+ for step in ('true','false'):
+  j=r[key(['service_joinery_design:2','','','',st,step])]
+  shared=r[key(['','6','2','',st,step])]
+  assert j['segments']==shared['segments'] and j['destination']['department']==2
+  assert 'второй этаж' in j['instructions'][-1] and j['stepsByFloor']['2'][-1]==j['instructions'][-1]
 assert len(projects)==4
 assert len({(s['floor'],tuple(s['approach'])) for s in projects.values()})==4
 for sid,srv in projects.items():

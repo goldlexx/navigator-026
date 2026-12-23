@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as host:
    page.locator('#route-start').wait_for(state='visible');assert page.locator('#route-start').input_value()=='right_entrance_f2'
    assert 'Учебная точка' in page.locator('#result').inner_text()
    # Project service routes to its linked department; restored podium is on floor 1.
-   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-7-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:1','Столярные изделия',1,'1-2-1')]:
+   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-7-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:2','Столярные изделия',2,'2-2-1')]:
     page.locator('#restart-session').click()
     page.locator('#services-menu > summary').click()
     page.locator('#project-group > summary').click()

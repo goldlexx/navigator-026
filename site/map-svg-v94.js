@@ -397,7 +397,7 @@ export class StoreMapSvgV94 {
     }
     if (feats.customer_service?.labelPoint) {
       const p = feats.customer_service.labelPoint;
-      this._drawPill(g, this._project([p[0], p[1] + 10], floor), "ЦОК",
+      this._drawPill(g, this._project(p, floor), "ЦОК",
         isServiceSelected("customer_service") ? "#ffda25" : "var(--teal)", serviceText("customer_service"), fsSvc, () => selectSvc("customer_service"),
         "Центр обслуживания клиентов, 1 этаж");
     }
@@ -506,6 +506,12 @@ export class StoreMapSvgV94 {
       const [a, b] = this.pointers.values();
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
+    let pinch = null;
+    const midpoint = () => {
+      const [a,b] = this.pointers.values();
+      return new DOMPoint((a.x+b.x)/2,(a.y+b.y)/2);
+    };
+    const svgPoint = pt => pt.matrixTransform(this.svg.getScreenCTM().inverse());
     const position = e => ({ x: e.clientX, y: e.clientY });
     const beginDrag = ({ x, y }) => {
       this.dragging = { x, y, panX: this.pan.x, panY: this.pan.y };
@@ -519,7 +525,7 @@ export class StoreMapSvgV94 {
         beginDrag(position(e));
       } else if (this.pointers.size === 2) {
         moved = true;
-        this.pinchDist = distance();
+        pinch = {distance:distance(),zoom:this.zoom,anchor:svgPoint(midpoint())};
       }
     });
     this.svg.addEventListener("pointermove", e => {
@@ -527,8 +533,13 @@ export class StoreMapSvgV94 {
       this.pointers.set(e.pointerId, position(e));
       if (this.pointers.size >= 2) {
         const d = distance();
-        if (this.pinchDist > 10) this.zoomBy(d / this.pinchDist);
-        this.pinchDist = d;
+        if (pinch && pinch.distance>10 && d>5) {
+          this.zoom = Math.max(.7,Math.min(4,pinch.zoom*d/pinch.distance));
+          this._applyViewBox();
+          const under = svgPoint(midpoint());
+          this.pan.x += under.x-pinch.anchor.x; this.pan.y += under.y-pinch.anchor.y;
+          this._applyViewBox();
+        }
       } else if (this.dragging) {
         const dx = e.clientX - this.dragging.x;
         const dy = e.clientY - this.dragging.y;
@@ -545,7 +556,7 @@ export class StoreMapSvgV94 {
     });
     const end = e => {
       this.pointers.delete(e.pointerId);
-      this.pinchDist = 0;
+      pinch = null;
       if (this.pointers.size === 1) beginDrag(this.pointers.values().next().value);
       if (!this.pointers.size) {
         this.dragging = null;
