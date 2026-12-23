@@ -51,7 +51,7 @@ const touchKeyboard = (() => {
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? input.value.length;
     const next = input.value.slice(0, start) + txt + input.value.slice(end);
-    input.value = next.slice(0, 180);
+    input.value = next.slice(0, input.maxLength);
     const pos = Math.min(input.value.length, start + txt.length);
     input.focus({preventScroll: true});
     input.setSelectionRange(pos, pos);
@@ -86,6 +86,7 @@ const touchKeyboard = (() => {
     else if (key.act === 'mode') {
       mode = key.target;
       render();
+      container.querySelector(".kb-key")?.focus({ preventScroll: true });
     } else if (key.act === 'submit') {
       hide();
       onSubmit?.();
@@ -105,7 +106,7 @@ const touchKeyboard = (() => {
     closeBtn.type = 'button';
     closeBtn.className = 'kb-close';
     closeBtn.textContent = 'Скрыть ✕';
-    closeBtn.addEventListener('click', hide);
+    closeBtn.addEventListener('click', () => { hide(); input.focus(); });
     header.append(title, closeBtn);
     container.append(header);
 
@@ -122,6 +123,7 @@ const touchKeyboard = (() => {
         btn.className = 'kb-key' + (key.accent ? ' kb-key-accent' : key.act ? ' kb-key-fn' : '');
         if (key.wide) btn.style.flexGrow = String(key.wide);
         btn.textContent = key.label;
+        if (key.act === 'back') btn.setAttribute('aria-label', 'Удалить символ');
         btn.addEventListener('mousedown', event => event.preventDefault());
         btn.addEventListener('click', () => triggerKey(key));
         rEl.append(btn);
@@ -165,6 +167,10 @@ const touchKeyboard = (() => {
     },
     show,
     hide,
+    reset() {
+      mode = 'ru';
+      hide();
+    },
     toggle,
     isOpen,
   };

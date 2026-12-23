@@ -1,85 +1,103 @@
-importScripts("./search.js", "./buyer-search.js");
+importScripts(
+  "./vendor/minisearch/minisearch.umd.js",
+  "./snowball-ru.js",
+  "./query-parser.js",
+  "./search-v95.js"
+);
 
-const PLAN = "demo-v94";
-let current;
-let generation = 0;
-const demo = fetch("./catalog.json").then(response => {
-  if (!response.ok) throw new Error("Демонстрационный каталог недоступен");
-  return response.json();
-});
+let engine;
+let generation;
+let refreshing;
+let cachedServices = [];
+let directionZones = {};
+let initialized = false;
+let disconnected = false;
+let imported = false;
+let operation = 0;
 
-function publish(state) {
-  current = state;
-  postMessage({
-    type: "ready", planVersion: PLAN, mode: state.mode,
-    map: state.map, routes: state.routes, signs: state.signs,
-  });
-}
-
-function demoSearch(query, items) {
-  const q = NavigatorSearch.norm(query);
-  const sku = String(query).replace(/[\s\-‐‑–]/g, "");
-  if (/^\d+$/.test(sku)) {
-    const item = items.find(entry => entry.sku === sku);
-    return item ? { ...item, type: "exact" } : { type: "exact-not-found" };
+async function update() {
+  const ticket = operation;
+  if (imported) return;
+  const response = await fetch("./version.json", { signal: AbortSignal.timeout(3800) });
+  if (!response.ok) throw new Error("Версия каталога недоступна");
+  const version = await response.json();
+  if (version.id === generation) {
+    postMessage({ type: "online", date: version.date, generation: version.id });
+    disconnected = false;
+    return;
   }
-  const tokens = q.split(/\s+/).filter(Boolean);
-  const match = text => tokens.every(part => NavigatorSearch.norm(text).includes(part));
-  const candidates = [
-    ...items.filter(item => match(item.name)),
-    ...items.filter(item => match([item.name, ...item.terms].join(" "))),
-  ];
-  return { type: "suggestions", items: [...new Set(candidates)] };
+  const snapshot = await fetch("./catalog.json", { signal: AbortSignal.timeout(15000) });
+  if (!snapshot.ok) throw new Error("Каталог обновляется");
+  const content = await snapshot.arrayBuffer();
+  const sum = await crypto.subtle.digest("SHA-256", content);
+  const hex = Array.from(new Uint8Array(sum), byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hex !== version.sha256) throw new Error("Проверка каталога не прошла");
+  const data = JSON.parse(new TextDecoder().decode(content));
+  if (ticket !== operation || imported) return;
+  engine = NavigatorSearchV95.create(
+    data.categories,
+    data.exact,
+    data.subgroups,
+    data.mapIndex,
+    data.periphery,
+    data.expo,
+    data.lexicon,
+    data.lexiconV95 || null,
+    cachedServices,
+    data.searchFamilyBySku || null,
+    data.familiesBySku || null
+  );
+  engine.setServices(cachedServices, directionZones);
+  generation = version.id;
+  initialized = true;
+  disconnected = false;
+  postMessage({ type: "ready", date: version.date, planVersion: version.planVersion, generation: version.id, mode: "demo", signs: {}, map: data.mapIndex });
 }
 
-async function changeCatalog(message) {
-  const ticket = ++generation;
-  try {
-    if (message.type !== "import") {
-      const data = await demo;
-      if (ticket === generation) publish({ ...data, mode: "demo" });
-      return;
-    }
-    const file = message.file;
-    if (!file || file.size > 32_000_000) throw new Error("Размер файла превышает 32 МБ");
-    const pack = JSON.parse(await file.text());
-    if (pack.format !== "Navigator026Catalog-1" || pack.planVersion !== PLAN ||
-        !Array.isArray(pack.catalog?.categories) || !pack.catalog.exact || !pack.catalog.mapIndex?.departments ||
-        !pack.catalog.mapIndex.locations || !pack.routes || !pack.zoneByAisle || !pack.signs ||
-        Object.keys(pack.catalog.exact).length < 1) {
-      throw new Error("Нужен совместимый файл экспорта Navigator 026 V9.4");
-    }
-    const d = pack.catalog;
-    const engine = NavigatorSearch.create(d.categories, d.exact, d.subgroups, d.mapIndex,
-      d.periphery, d.expo, d.lexicon);
-    if (ticket !== generation) return;
-    publish({
-      mode: "import", engine, routes: pack.routes,
-      map: { ...d.mapIndex, zoneByAisle: pack.zoneByAisle },
-      signs: Object.fromEntries(Object.entries(pack.signs).map(([key, item]) =>
-        [key, { officialName: typeof item.officialName === "string" ? item.officialName.slice(0, 160) : "" }])),
-    });
-  } catch (error) {
-    if (ticket === generation && message.type === "import") postMessage({
-      type: "catalog-error", message: error instanceof SyntaxError
-        ? "Файл не удалось прочитать. Выберите экспорт Navigator 026 V9.4."
-        : error.message,
-    });
-    else if (ticket === generation) postMessage({type: "offline", initialized: Boolean(current)});
+function refresh() {
+  if (!refreshing) {
+    refreshing = update().catch(() => {
+      if (!disconnected) postMessage({ type: "offline", initialized });
+      disconnected = true;
+    }).finally(() => { refreshing = null; });
   }
 }
 
 onmessage = ({ data }) => {
-  if (data.type === "refresh" && current) return;
-  if (["import", "clear-import", "refresh"].includes(data.type)) return changeCatalog(data);
-  if (data.type !== "search" || !current) return;
-  const { engine, map, items } = current;
-  try {
-    const result = engine ? BuyerSearch.run(engine, data.query, map.departments) : demoSearch(data.query, items);
-    postMessage({type: "result", id: data.id, result});
-  } catch {
-    postMessage({type: "catalog-error", message: "Структура каталога повреждена. Откройте свежий экспорт."});
+  if (data.type === "import") { importDemo(data.file); return; }
+  if (data.type === "clear-import") {
+    operation++; imported = false; generation = undefined; engine = undefined; initialized = false;
+    Promise.resolve(refreshing).then(refresh); return;
   }
+  if (data.type === "refresh") return refresh();
+  if (data.type === "services") {
+    cachedServices = Array.isArray(data.services) ? data.services : [];
+    directionZones = data.directionZones || {};
+    if (engine) engine.setServices(cachedServices, directionZones);
+    return;
+  }
+  if (!engine) return;
+  const result = engine.search(data.query, 200);
+  postMessage({ type: "result", id: data.id, result });
 };
 
-changeCatalog({ type: "refresh" });
+async function importDemo(file) {
+  const ticket = ++operation;
+  try {
+    if (!file || file.size > 32000000) throw Error("Размер файла превышает 32 МБ");
+    const pack = JSON.parse(await file.text());
+    const d = pack.catalog;
+    if (pack.format !== "Navigator026Catalog-1" || pack.planVersion !== "synthetic-v1" ||
+        !Array.isArray(d?.categories) || !d.exact || !d.mapIndex?.departments || !d.mapIndex.locations ||
+        !pack.routes || !Object.keys(d.exact).length) throw Error("Нужен синтетический экспорт V9.7.4 (synthetic-v1)");
+    const next = NavigatorSearchV95.create(d.categories,d.exact,d.subgroups,d.mapIndex,d.periphery,d.expo,d.lexicon,d.lexiconV95 || null,cachedServices,d.searchFamilyBySku || null,d.familiesBySku || null);
+    next.setServices(cachedServices,directionZones);
+    if (ticket !== operation) return;
+    imported = true; engine = next; generation = "import-" + ticket; initialized = true; disconnected = false;
+    postMessage({type:"ready",date:null,planVersion:"synthetic-v1",generation,mode:"import",map:d.mapIndex,routes:pack.routes,signs:{}});
+  } catch (error) {
+    if (ticket === operation) postMessage({type:"catalog-error",message:error instanceof SyntaxError ? "Файл не удалось прочитать" : error.message});
+  }
+}
+refresh();
+setInterval(refresh, 45000);

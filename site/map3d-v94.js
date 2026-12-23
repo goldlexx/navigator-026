@@ -4,8 +4,8 @@ import { RoomEnvironment } from "./vendor/three/addons/environments/RoomEnvironm
 import { RoundedBoxGeometry } from "./vendor/three/addons/geometries/RoundedBoxGeometry.js";
 import * as BufferGeometryUtils from "./vendor/three/addons/utils/BufferGeometryUtils.js";
 
-const ORIGIN_X = 1715.0;
-const ORIGIN_Z = 1035.0;
+const ORIGIN_X = 650.0;
+const ORIGIN_Z = 470.0;
 const SCALE = 0.05;
 const SLAB_DEPTH = 1.72;
 const FLOOR_GAP_Y = 0; // Concept B: Adaptive Split-Viewport renders floors separately with zero stilts
@@ -26,6 +26,15 @@ const ACTIVE_PRESET_NAME = (() => {
   } catch { return "b"; }
 })();
 const ACTIVE_PRESET = VISUAL_PRESETS[ACTIVE_PRESET_NAME];
+const DEPARTMENT_COLORS = new Map([
+  ...[1, 2, 4, 10].map(id => [id, 0xebe4da]),
+  ...[3, 13].map(id => [id, 0xe7eaf0]),
+  ...[5, 6].map(id => [id, 0xe9e1d7]),
+  ...[7, 8].map(id => [id, 0xe0edf2]),
+  [9, 0xe2ecdf],
+  ...[11, 12].map(id => [id, 0xeee4ec]),
+  ...[14, 15].map(id => [id, 0xe9e8dc]),
+]);
 
 // Refined airy-yet-contrasty architectural studio palette
 const PALETTE = {
@@ -627,9 +636,11 @@ function createServiceIcon(name) {
 }
 
 export class StoreMap3DV94 {
-  constructor(host, { onContextLost, onSelectDepartment, onSelectFloor, onSelectService } = {}) {
+  constructor(host, { onContextLost, onContextRestored, onSelectTransition, onSelectDepartment, onSelectFloor, onSelectService } = {}) {
     this.host = host;
     this.onContextLost = onContextLost;
+    this.onContextRestored = onContextRestored;
+    this.onSelectTransition = onSelectTransition;
     this.onSelectDepartment = onSelectDepartment;
     this.onSelectFloor = onSelectFloor;
     this.onSelectService = onSelectService;
@@ -643,6 +654,7 @@ export class StoreMap3DV94 {
     this.data = null;
     this.departments = {};
     this.selectedDept = null;
+    this.projectDepartments = new Set();
     this.hoveredKey = null;
     this.routeData = null;
 
@@ -691,7 +703,7 @@ export class StoreMap3DV94 {
     this.renderer.domElement.className = "map3d-canvas";
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute("role", "img");
-    this.renderer.domElement.setAttribute("aria-label", "Интерактивная объёмная карта отделов магазина Лемана ПРО 026");
+    this.renderer.domElement.setAttribute("aria-label", "Интерактивная объёмная карта отделов магазина Демо · Навигатор");
     this.host.insertBefore(this.renderer.domElement, this.labelsLayer);
 
     this.renderer.domElement.addEventListener("webglcontextlost", event => {
@@ -700,20 +712,18 @@ export class StoreMap3DV94 {
       window.__nav3dContextLost = true;
       this.onContextLost?.();
     });
+    this.renderer.domElement.addEventListener("webglcontextrestored", () => {
+      window.__nav3dContextLost = false;
+      this._setEnvironment();
+      this.renderer.shadowMap.needsUpdate = true;
+      this.onContextRestored?.();
+    });
 
     // Studio Scene & Sculptural Architectural Lighting
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(PALETTE.bg);
 
-    if (!this.isSoftwareRenderer) {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const roomEnv = new RoomEnvironment();
-      this._envTarget = pmrem.fromScene(roomEnv, 0.04);
-      this.scene.environment = this._envTarget.texture;
-      this.scene.environmentIntensity = 0.34;
-      roomEnv.dispose();
-      pmrem.dispose();
-    }
+    this._setEnvironment();
 
     const hemi = new THREE.HemisphereLight(0xffffff, 0xc3d0e0, this.isSoftwareRenderer ? ACTIVE_PRESET.hemiSW : 0.92);
     this.scene.add(hemi);
@@ -748,16 +758,21 @@ export class StoreMap3DV94 {
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
     this.controls.screenSpacePanning = false;
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    this.controls.minAzimuthAngle = -Math.PI / 3;
+    this.controls.maxAzimuthAngle = Math.PI / 6;
     this.controls.minZoom = 0.7;
     this.controls.maxZoom = 4;
     this.controls.minDistance = 20;
     this.controls.maxDistance = 460;
     this.controls.addEventListener("change", () => this._invalidate());
-    this.controls.maxPolarAngle = Math.PI * 0.45;
+    this.controls.maxPolarAngle = Math.PI / 3;
     this.controls.minPolarAngle = 0.25;
     this.controls.addEventListener("start", () => {
       this._camGoalPos = null;
       this._camGoalTarget = null;
+      this._routeMotionUntil = 0;
+      this._floorFade?.cancel();
     });
 
     // Shared procedural textures
@@ -779,11 +794,24 @@ export class StoreMap3DV94 {
       roughness: 0.38,
       metalness: 0.02,
     });
+    this._deptColorMats = new Map();
+    if (ACTIVE_PRESET_NAME === "b") {
+      for (const color of new Set(DEPARTMENT_COLORS.values())) {
+        const material = this._deptMatBase.clone();
+        material.color.setHex(color);
+        material.roughness = 0.68;
+        material.userData.shared = true;
+        this._deptColorMats.set(color, material);
+      }
+    }
     this._deptMatHover = new THREE.MeshStandardMaterial({
       color: PALETTE.deptHover,
       roughness: 0.36,
       metalness: 0.02,
     });
+    this._deptMatProject = this._deptMatBase.clone();
+    this._deptMatProject.color.setHex(0xb4e3e3);
+    this._deptMatProject.userData.shared = true;
     this._deptMatActive = new THREE.MeshStandardMaterial({
       color: PALETTE.deptActive,
       emissive: PALETTE.deptActiveEmissive,
@@ -832,6 +860,7 @@ export class StoreMap3DV94 {
     this.worldGroup.add(this.routeGroups[1], this.routeGroups[2]);
     this.splitDividerEl = document.getElementById("split-divider");
     this.splitBridgeEl = document.getElementById("split-bridge");
+    if (this.splitBridgeEl) this.splitBridgeEl.onclick = () => this.onSelectTransition?.();
     this._splitPanes = null;
 
     this.floorTargetsY = { 1: 0, 2: 0 };
@@ -849,6 +878,18 @@ export class StoreMap3DV94 {
     this._onMotionChange = () => this._invalidate();
     this.reducedMotion.addEventListener("change", this._onMotionChange);
     document.addEventListener("visibilitychange", this._onMotionChange);
+  }
+
+  _setEnvironment() {
+    if (this.isSoftwareRenderer) return;
+    this._envTarget?.dispose();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this._envTarget = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this._envTarget.texture;
+    this.scene.environmentIntensity = 0.34;
+    roomEnv.dispose();
+    pmrem.dispose();
   }
 
   _paneAtClient(clientX, clientY) {
@@ -952,11 +993,29 @@ export class StoreMap3DV94 {
     this._invalidate();
   }
 
+  _boundPan() {
+    const first = this.data.floors[String(this.floorMode === "both" ? 1 : this.floorMode)].bounds;
+    const second = this.floorMode === "both" ? this.data.floors["2"].bounds : first;
+    const target = this.controls.target;
+    const dx = THREE.MathUtils.clamp(target.x, toWorldX(Math.min(first[0], second[0])),
+      toWorldX(Math.max(first[2], second[2]))) - target.x;
+    const dz = THREE.MathUtils.clamp(target.z, toWorldZ(Math.min(first[1], second[1])),
+      toWorldZ(Math.max(first[3], second[3]))) - target.z;
+    if (!dx && !dz) return false;
+    target.x += dx;
+    target.z += dz;
+    this.camera.position.x += dx;
+    this.camera.position.z += dz;
+    return true;
+  }
+
   _resize(reframe = true) {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return;
-    const previousAspect = this.camera.aspect;
+    const changed = w !== this._viewWidth || h !== this._viewHeight;
+    this._viewWidth = w;
+    this._viewHeight = h;
     this.camera.aspect = w / h;
     if (this.camera.isOrthographicCamera) {
       const halfHeight = Math.max(56, 38 / this.camera.aspect);
@@ -971,8 +1030,12 @@ export class StoreMap3DV94 {
       Math.sqrt(pixelBudget / (w * h)));
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    if (reframe && this.active && Math.abs(previousAspect - this.camera.aspect) > 0.01 && w <= 820) {
-      this._applyCameraGoal(this._goalCameraForMode(this.floorMode), true);
+    if (changed && this.floorMode === "both") {
+      this._splitPanes = this._computeSplitPanes();
+      this._updateSplitBridgeUI();
+    }
+    if (changed && reframe && this.active) {
+      this._applyCameraGoal(this._goalCameraForMode(this.floorMode), false);
     }
     this._invalidate();
   }
@@ -1100,7 +1163,7 @@ export class StoreMap3DV94 {
 
           const mesh = new THREE.Mesh(
             new RoundedBoxGeometry(w, DEPT_HEIGHT, d, 3, rad),
-            this._deptMatBase
+            this._deptColorMats.get(DEPARTMENT_COLORS.get(dept.dept)) || this._deptMatBase
           );
           mesh.position.set(cx, DEPT_HEIGHT / 2 + 0.03, cz);
           mesh.castShadow = true;
@@ -1417,7 +1480,7 @@ export class StoreMap3DV94 {
           wx: toWorldX(feats.info_desk.center[0] + 10),
           wy: 2.25,
           wz: toWorldZ(feats.info_desk.center[1] - 32),
-          priority: 63,
+          priority: 124,
         });
       }
       if (feats.customer_service?.labelPoint) {
@@ -1425,7 +1488,7 @@ export class StoreMap3DV94 {
         div.type = "button";
         div.onclick = () => this.onSelectService?.(`customer_service:${fl}`);
         div.className = "map3d-label label-service-v9";
-        div.append(createServiceIcon("service"), document.createTextNode("ЦОК"));
+        div.append(createServiceIcon("service"), document.createTextNode(feats.customer_service.label));
         div.title = feats.customer_service.label;
         div.setAttribute("aria-label", feats.customer_service.label);
         this.labelsLayer.appendChild(div);
@@ -1465,13 +1528,16 @@ export class StoreMap3DV94 {
     for (const [key, entry] of this.deptMeshes.entries()) {
       const isSelected = this.selectedDept?.zone === key;
       const isHovered = this.hoveredKey === key;
+      const project = this.projectDepartments.has(`${entry.floor}:${entry.dept}`);
       entry.targetLift = isSelected ? DEPT_ACTIVE_LIFT : isHovered ? 0.16 : 0;
 
       const mat = isSelected
         ? (this.selectedDept.approximate ? this._deptMatApprox : this._deptMatActive)
-        : isHovered
+        : project
+          ? this._deptMatProject
+          : isHovered || this.projectDepartments.size
           ? this._deptMatHover
-          : this._deptMatBase;
+          : this._deptColorMats.get(DEPARTMENT_COLORS.get(entry.dept)) || this._deptMatBase;
 
       for (const mesh of entry.meshes) {
         mesh.material = mat;
@@ -1501,10 +1567,18 @@ export class StoreMap3DV94 {
         (item.feature && this.selectedDept?.feature === item.feature && this.selectedDept?.floor === item.floor)
       );
       item.el.classList.toggle("is-selected", isSelected);
+      const department = item.zone && this.deptMeshes.get(item.zone);
+      item.el.classList.toggle("is-project", Boolean(department &&
+        this.projectDepartments.has(`${department.floor}:${department.dept}`)));
     }
   }
 
   _clearRoute() {
+    this.labelItems = this.labelItems.filter(item => {
+      if (item.kind !== "route") return true;
+      item.el.remove();
+      return false;
+    });
     for (const fl of [1, 2]) {
       disposeSubtree(this.routeGroups[fl]);
       this.routeGroups[fl].clear();
@@ -1514,10 +1588,32 @@ export class StoreMap3DV94 {
     if (this.markerMeshes.liftCabin) this.markerMeshes.liftCabin.mesh.visible = false;
   }
 
+  _routeLabel(floor, [x, z], text) {
+    const el = document.createElement("div");
+    el.className = "map3d-label label-entrance-v9";
+    el.textContent = text;
+    this.labelsLayer.appendChild(el);
+    this.labelItems.push({
+      el, floor, kind: "route", essential: true, priority: 122,
+      wx: toWorldX(x), wy: 3.5, wz: toWorldZ(z),
+    });
+  }
+
   _buildRoute() {
     this._clearRoute();
+    this._updateSplitBridgeUI();
     const route = this.routeData;
     if (!route || route.status !== "ROUTE_AVAILABLE") return;
+    const start = this.data.starts.find(item => item.id === route.start);
+    if (start) {
+      this._routeLabel(start.floor, [start.x, start.y],
+        start.id === "info_desk" ? "Старт от инфостойки" : "Старт маршрута");
+    }
+    const transition = route.segments.find(segment => segment.toFloor);
+    if (transition) {
+      this._routeLabel(transition.toFloor, transition.to,
+        transition.toFloor > transition.floor ? "Вы подниметесь здесь" : "Вы спуститесь здесь");
+    }
 
     const shadowMat = new THREE.MeshBasicMaterial({
       color: 0x0c203e,
@@ -1590,6 +1686,7 @@ export class StoreMap3DV94 {
       const px = toWorldX(pt[0]);
       const pz = toWorldZ(pt[1]);
       const fl = dest.floor;
+      this._routeLabel(fl, pt, route.precision === "department" ? "Подход к отделу" : "Конец маршрута");
 
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(1.0, 1.85, 36),
@@ -1613,20 +1710,14 @@ export class StoreMap3DV94 {
       this.routeGroups[fl].add(pin);
       this.markerMeshes.approachPin = pin;
     }
-    this._updateSplitBridgeUI();
   }
 
   _computeSplitPanes() {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return null;
-    const compact = w <= 820;
-    const cardEl = document.getElementById("result");
-    const hasCard = !compact && cardEl && !cardEl.hidden;
-    const reserveRight = hasCard ? Math.min(350, cardEl.offsetWidth + 28) : 0;
-    const reserveTop = compact ? 0 : 76;
-    const availW = Math.max(200, w - reserveRight);
-    const availH = Math.max(200, h - reserveTop);
+    const availW = w;
+    const availH = h;
     const portrait = availH >= availW;
 
     if (portrait) {
@@ -1634,20 +1725,20 @@ export class StoreMap3DV94 {
       // Top: Floor 2, Bottom: Floor 1
       return {
         orientation: "stacked",
-        2: { left: 0, top: reserveTop, width: availW, height: ph },
-        1: { left: 0, top: reserveTop + ph, width: availW, height: ph },
-        divider: { left: 16, top: reserveTop + ph, width: availW - 32, height: 1 },
-        bridge: { left: availW / 2, top: reserveTop + ph },
+        2: { left: 0, top: 0, width: availW, height: ph },
+        1: { left: 0, top: ph, width: availW, height: ph },
+        divider: { left: 16, top: ph, width: availW - 32, height: 1 },
+        bridge: { left: availW / 2, top: ph },
       };
     }
     const pw = availW / 2;
     // Left: Floor 1, Right: Floor 2
     return {
       orientation: "side-by-side",
-      1: { left: 0, top: reserveTop, width: pw, height: availH },
-      2: { left: pw, top: reserveTop, width: pw, height: availH },
-      divider: { left: pw, top: reserveTop + 14, width: 1, height: availH - 28 },
-      bridge: { left: pw, top: reserveTop + availH * 0.14 },
+      1: { left: 0, top: 0, width: pw, height: availH },
+      2: { left: pw, top: 0, width: pw, height: availH },
+      divider: { left: pw, top: 14, width: 1, height: availH - 28 },
+      bridge: { left: pw, top: availH * 0.14 },
     };
   }
 
@@ -1675,11 +1766,12 @@ export class StoreMap3DV94 {
       this.splitBridgeEl.className = "v9-split-bridge" + (isLift ? " is-lift" : "");
       this.splitBridgeEl.style.left = `${Math.round(p.bridge.left)}px`;
       this.splitBridgeEl.style.top = `${Math.round(p.bridge.top)}px`;
-      this.splitBridgeEl.replaceChildren(
-        createServiceIcon(isLift ? "lift" : "travelator"),
-        document.createTextNode(isLift ? "Лифт · 1 ↔ 2 эт." : "Траволатор · 1 ↔ 2 эт.")
-      );
-      this.splitBridgeEl.onclick = () => this.onSelectService?.(`${isLift ? "elevator" : "travelators"}:${transition.toFloor}`);
+      const label = isLift ? "Лифт · 1 ↔ 2 эт." : "Траволатор · 1 ↔ 2 эт.";
+      if (this.splitBridgeEl.textContent !== label) {
+        this.splitBridgeEl.replaceChildren(
+          createServiceIcon(isLift ? "lift" : "travelator"), document.createTextNode(label)
+        );
+      }
     } else {
       this.splitBridgeEl.hidden = true;
     }
@@ -1693,7 +1785,7 @@ export class StoreMap3DV94 {
     // Exact 8-corner perspective framing. In Split-Viewport ("both"), use the union
     // bounds of Floor 1 and Floor 2 so both floors render at strictly identical scale
     // with zero clipping of Floor 1's deeper checkout/entrance front.
-    const f1b = this.data?.floors?.["1"]?.bounds || [1120, 540, 2310, 1565];
+    const f1b = this.data?.floors?.["1"]?.bounds || [0, 0, 1300, 940];
     const f2b = this.data?.floors?.["2"]?.bounds || f1b;
     const [bl, bt, br, bb] = mode === "both"
       ? [
@@ -1718,8 +1810,8 @@ export class StoreMap3DV94 {
       ? pane.width / Math.max(1, pane.height)
       : w / h;
 
-    const dir = compact
-      ? new THREE.Vector3(-0.22, 0.72, 0.66).normalize()
+    const dir = ACTIVE_PRESET_NAME === "b"
+      ? new THREE.Vector3(-0.18, 0.80, 0.57).normalize()
       : new THREE.Vector3(-0.29, 0.62, 0.73).normalize();
     const worldUp = new THREE.Vector3(0, 1, 0);
     const right = new THREE.Vector3().crossVectors(worldUp, dir).normalize();
@@ -1743,19 +1835,7 @@ export class StoreMap3DV94 {
       padY = 1.24;
     }
 
-    const targetX = cx + (this.selectedDept && !compact && mode !== "both" ? 9.0 : 0.4);
-    let targetZ = cz;
-    if (mode === "both") {
-      targetZ = cz + 0.2;
-    } else if (compact) {
-      // Camera looks toward -Z; positive targetZ shifts the store UP to clear bottom controls
-      // and eliminate excess empty space above the slab on portrait screens.
-      targetZ = cz + (w <= 480 ? 3.2 : 2.2);
-    } else {
-      // Slight north shift keeps the slab comfortably below the top floating search bar.
-      targetZ = cz - 0.8;
-    }
-    const target = new THREE.Vector3(targetX, 0.4, targetZ);
+    const target = new THREE.Vector3(cx, 0.4, cz);
 
     let dist = 10;
     const rel = new THREE.Vector3();
@@ -1795,6 +1875,7 @@ export class StoreMap3DV94 {
 
   setFloorMode(mode, animate = true) {
     const next = mode === "both" ? "both" : Number(mode) === 2 ? 2 : 1;
+    const fade = animate && next !== this.floorMode && !this.reducedMotion.matches;
     const nextCamera = next === "both" ? this.cameraSplit : this.cameraPerspective;
     if (this.camera !== nextCamera) {
       this.camera = nextCamera;
@@ -1817,9 +1898,10 @@ export class StoreMap3DV94 {
 
     this._resize(false);
     this._buildRoute();
-    this._updateSplitBridgeUI();
     this._applyCameraGoal(this._goalCameraForMode(next), animate);
     this.renderer.shadowMap.needsUpdate = true;
+    this._floorFade?.cancel();
+    if (fade) this._floorFade = this.host.animate([{ opacity: 0.65 }, { opacity: 1 }], 280);
     this._publishDiag();
   }
 
@@ -1839,7 +1921,13 @@ export class StoreMap3DV94 {
     this._publishDiag();
   }
 
+  setProjectDepartments(targets) {
+    this.projectDepartments = new Set(targets.map(({ dept, floor }) => `${floor}:${dept}`));
+    this._updateDeptVisuals();
+  }
+
   setRoute(route) {
+    if (this.routeData !== route) this._routeMotionUntil = route ? performance.now() + 600 : 0;
     this.routeData = route || null;
     this._buildRoute();
     this._invalidate();
@@ -1861,12 +1949,7 @@ export class StoreMap3DV94 {
   }
 
   onLayoutChanged() {
-    if (this.floorMode === "both") {
-      this._splitPanes = this._computeSplitPanes();
-      this._updateSplitBridgeUI();
-      this._applyCameraGoal(this._goalCameraForMode("both"), false);
-    }
-    this._invalidate();
+    this._resize();
   }
 
   reset(animate = true) {
@@ -1934,8 +2017,6 @@ export class StoreMap3DV94 {
       ? (w <= 820 ? 0.72 : (w <= 1400 ? 0.80 : 0.88))
       : (w <= 480 ? 0.80 : (w <= 820 ? 0.88 : THREE.MathUtils.clamp(88 / Math.max(40, camDist), 0.88, 1.04)));
 
-    const cardEl = document.getElementById("result");
-    const cardRect = w > 820 && cardEl && !cardEl.hidden ? cardEl.getBoundingClientRect() : null;
     const split = this.floorMode === "both" && this._splitPanes;
 
     const placedByPane = { 1: [], 2: [] };
@@ -2000,7 +2081,7 @@ export class StoreMap3DV94 {
       const placed = placedByPane[fl];
       const tryOffsets = item.kind === "floor-badge"
         ? [[0, 0]]
-        : (item.primary || item.kind === "service" ? offsets : [[0, 0], [0, -14], [0, 14], [-18, 0], [18, 0]]);
+        : (item.primary || item.kind === "service" || item.essential ? offsets : [[0, 0], [0, -14], [0, 14], [-18, 0], [18, 0]]);
       let rect;
       let fx = sx;
       let fy = sy;
@@ -2010,16 +2091,13 @@ export class StoreMap3DV94 {
         const candidate = [fx - bw / 2 - 2, fy - bh / 2 - 2, fx + bw / 2 + 2, fy + bh / 2 + 2];
         const outside = candidate[0] < pane.left + 2 || candidate[2] > pane.left + pane.width - 2 ||
           candidate[1] < pane.top + 2 || candidate[3] > pane.top + pane.height - 2;
-        const covered = !split && cardRect && candidate[0] < cardRect.right && candidate[2] > cardRect.left &&
-          candidate[1] < cardRect.bottom && candidate[3] > cardRect.top;
-        if (!outside && !covered && !placed.some(r => candidate[0] < r[2] && candidate[2] > r[0] &&
+        if (!outside && !placed.some(r => candidate[0] < r[2] && candidate[2] > r[0] &&
           candidate[1] < r[3] && candidate[3] > r[1])) {
           rect = candidate;
           break;
         }
       }
-      // Always guarantee primary departments stay visible even in extreme narrow viewports
-      if (!rect && item.kind === "dept" && item.primary) {
+      if (!rect && (item.essential || item.service?.startsWith("info_desk:"))) {
         fx = THREE.MathUtils.clamp(sx, pane.left + bw / 2 + 4, pane.left + pane.width - bw / 2 - 4);
         fy = THREE.MathUtils.clamp(sy, pane.top + bh / 2 + 4, pane.top + pane.height - bh / 2 - 4);
         rect = [fx - bw / 2 - 2, fy - bh / 2 - 2, fx + bw / 2 + 2, fy + bh / 2 + 2];
@@ -2091,8 +2169,7 @@ export class StoreMap3DV94 {
       }
     }
 
-    const animateRoute = !this.reducedMotion.matches &&
-      (this.routeGroups[1].children.length > 0 || this.routeGroups[2].children.length > 0);
+    const animateRoute = !this.reducedMotion.matches && timestamp < this._routeMotionUntil;
     if (animateRoute) {
       this._routeTex.offset.x -= dt * 0.72;
       if (this.markerMeshes.approachPin) {
@@ -2107,12 +2184,10 @@ export class StoreMap3DV94 {
     }
 
     const cameraMoved = this.controls.update(dt);
+    const panCorrected = this._boundPan();
+    if (panCorrected) this.controls.update();
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
-    if (this.floorMode === "both") {
-      this._splitPanes = this._computeSplitPanes();
-      this._updateSplitBridgeUI();
-    }
     if (this.floorMode === "both" && this._splitPanes) {
       this.renderer.setScissorTest(true);
       this.renderer.setClearColor(PALETTE.bg, 1);
@@ -2147,7 +2222,7 @@ export class StoreMap3DV94 {
       this.renderer.setViewport(0, 0, w, h);
       this.renderer.render(this.scene, this.camera);
     }
-    const labelsDirty = this._labelsDirty || cameraMoved || animatingLift;
+    const labelsDirty = this._labelsDirty || cameraMoved || panCorrected || animatingLift;
     if (labelsDirty) this._updateLabels();
     this._labelsDirty = false;
     this._renderedFrames += 1;
@@ -2193,6 +2268,7 @@ export class StoreMap3DV94 {
       software: this.isSoftwareRenderer,
       cameraPos: this.camera.position.toArray().map(v => Number(v.toFixed(2))),
       highlightedDept: this.selectedDept,
+      cameraTarget: this.controls.target.toArray().map(v => Number(v.toFixed(2))),
       visibleLabels: this._visibleLabels,
       overlappingLabels: this._overlappingLabels,
       splitPanes: this._splitPanes,
@@ -2210,6 +2286,8 @@ export class StoreMap3DV94 {
     [this._gridTex, this._shadowTex, this._aoTex, this._haloTex, this._routeTex, this._beltTex, this._hatchTex].forEach(t => t.dispose());
     this._routeOcclusionMask.dispose();
     [this._deptMatBase, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._aoMat].forEach(m => m.dispose());
+    this._deptColorMats.forEach(m => m.dispose());
+    this._deptMatProject.dispose();
     this._envTarget?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

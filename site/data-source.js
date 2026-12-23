@@ -1,24 +1,22 @@
 async function getJSON(path) {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error("Данные навигации недоступны");
+  const response = await fetch(path, {signal: AbortSignal.timeout(3800)});
+  if (!response.ok) { const error = new Error("Данные навигации недоступны"); error.status = response.status; throw error; }
   return response.json();
 }
-
 export const getNavigation = () => getJSON("./navigation.json");
 export const getSigns = async () => ({ signs: {} });
-const demoRoutes = getJSON("./routes.json").catch(() => ({}));
-let importedRoutes;
-
-export function catalogChanged(data) {
-  importedRoutes = data.mode === "import" ? data.routes : null;
-}
-
+let cachedRoutes, importedRoutes;
+export function catalogChanged(data) { importedRoutes = data.mode === "import" ? data.routes : null; }
 export async function getRoute(params) {
-  const routes = importedRoutes || await demoRoutes;
-  const service = params.get("service");
-  const parts = service ? ["service", "start", "stepFree"] : ["department", "floor", "aisle", "start", "stepFree"];
-  const key = parts.map(name => params.get(name) || "").join(":");
-  const fallback = parts.filter(name => name !== "aisle").map(name => params.get(name) || "");
-  if (!service) fallback.splice(2, 0, "");
-  return routes[key] || routes[fallback.join(":")] || { status: "NO_VERIFIED_ROUTE" };
+  const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json"));
+  const keys = ["service","department","floor","aisle","start","stepFree"];
+  const values = keys.map(k => params.get(k) || "");
+  const exact = routes[JSON.stringify(values)];
+  if (exact) return exact;
+  if (!values[0] && values[3]) {
+    const requestedAisle = Number(values[3]); values[3] = "";
+    const fallback = routes[JSON.stringify(values)];
+    if (fallback) return {...fallback, precision:"department", requestedAisle};
+  }
+  return {status:"ROUTE_UNAVAILABLE"};
 }

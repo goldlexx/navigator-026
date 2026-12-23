@@ -1,0 +1,25 @@
+sku,name,department,synthetic_mapping
+92000101,Штукатурка универсальная,1,demo-family-1-1
+92000102,Брус строганый,2,department-only; no aisle asserted
+92000103,Розетка накладная,3,demo-family-3-0
+92000104,Сверло по дереву,4,department-only; no aisle asserted
+92000108,Фитинг для водопровода,8,demo-family-8-1
+92000109,Лейка садовая,9,department-only; no aisle asserted
+92000110,Крепёж мебельный,10,department-only; no aisle asserted
+92000111,Краска интерьерная,11,demo-family-11-0
+92000114,Контейнер для хранения,14,demo-family-14-1
+92000202,Дверь межкомнатная,2,demo-family-2-0
+92000205,Ламинат светлый дуб,5,demo-family-5-0
+92000206,Плитка керамическая,6,demo-family-6-1
+92000207,Унитаз напольный,7,department-only; no aisle asserted
+92000212,Штора однотонная,12,demo-family-12-0
+92000213,Светильник потолочный,13,demo-family-13-0
+92000214,Полка для хранения,14,department-only; no aisle asserted
+92000215,Фасад кухонный,15,department-only; no aisle asserted
+92000005,Кран шаровой,8,department-only; no aisle asserted
+92000006,Кран для полива,9,department-only; no aisle asserted
+92000007,Смеситель для раковины,7,demo-family-7-0
+92000001,Короб для хранения на двух этажах,14,department-only; no aisle asserted
+92000002,Кухня выставочная,15,department-only; no aisle asserted
+92000003,Светильник на периферии,13,demo-family-13-0
+92000004,Набор для подиума,11,department-only; no aisle asserted

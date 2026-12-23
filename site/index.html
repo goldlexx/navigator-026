@@ -2,11 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
-
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b2239">
-  <title>Демонстрация · Лемана ПРО 026 · Навигатор магазина</title>
+  <title>Navigator 026 V9.7.4 · Демонстрация</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./keyboard.js"></script>
@@ -15,17 +13,9 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body class="nav-v9">
-  <main id="stage" class="v9-stage" aria-label="Интерактивная карта магазина Лемана ПРО 026">
-    <img id="floor-image" class="v9-static-fallback" src="./plan/1.svg" alt="План первого этажа магазина" hidden>
-    <div id="map-3d-host" class="v9-map-host"></div>
-    <svg id="map-svg-v9" class="v9-map-svg" role="img" aria-label="Схема отделов магазина" hidden></svg>
-    <div id="split-divider" class="v9-split-divider" aria-hidden="true" hidden></div>
-    <button id="split-bridge" class="v9-split-bridge" type="button" hidden></button>
-  </main>
-
   <div class="v9-top-left">
     <div class="v9-search-capsule" role="search">
-      <a class="v9-brand" href="./" aria-label="Лемана ПРО 026 — на главную">Лемана ПРО 026</a>
+      <span class="v9-brand">Navigator 026</span>
       <span class="v9-brand-slash" aria-hidden="true"></span>
       <div class="v9-search-field">
         <svg class="v9-search-ico" aria-hidden="true"><use href="./icons.svg#search"/></svg>
@@ -43,7 +33,11 @@
   </div>
 
   <div class="v9-top-right">
-    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog">Демонстрационная версия</button>
+    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog">Демонстрационная версия V9.7.4</button>
+    <details id="services-menu" class="v9-services" hidden>
+      <summary>Услуги и консультации</summary>
+      <div id="service-list" class="v9-service-menu"></div>
+    </details>
     <div class="v9-floor-switcher" role="group" aria-label="Выбор этажа">
       <button type="button" data-floor="1" aria-pressed="true">1 этаж</button>
       <button type="button" data-floor="2" aria-pressed="false">2 этаж</button>
@@ -52,14 +46,27 @@
 
   <aside id="result" class="v9-result-card" aria-live="polite" hidden></aside>
 
-  <div id="webgl-notice" class="v9-fallback-pill" role="status" hidden>Схема 2D</div>
+  <div class="v9-map-status">
+    <span id="webgl-notice" role="status">Загружаем план…</span>
+    <button id="retry-plan" class="v9-transfer-btn" type="button" hidden>Повторить загрузку плана</button>
+  </div>
 
   <div class="v9-bottom-right" role="group" aria-label="Управление картой">
-    <button id="zoom-in" class="v9-ctrl-btn" type="button" aria-label="Увеличить" title="Увеличить"><svg aria-hidden="true"><use href="./icons.svg#plus"/></svg></button>
-    <button id="zoom-out" class="v9-ctrl-btn" type="button" aria-label="Уменьшить" title="Уменьшить"><svg aria-hidden="true"><use href="./icons.svg#minus"/></svg></button>
-    <button id="map-reset" class="v9-ctrl-btn" type="button" aria-label="Общий вид" title="Общий вид"><svg aria-hidden="true"><use href="./icons.svg#compass"/></svg></button>
-    <button id="toggle-split" class="v9-ctrl-btn" type="button" aria-label="Оба этажа" aria-pressed="false" title="Оба этажа"><svg aria-hidden="true"><use href="./icons.svg#layers"/></svg></button>
+    <button id="zoom-in" class="v9-ctrl-btn" type="button" aria-label="Увеличить" title="Увеличить" disabled><svg aria-hidden="true"><use href="./icons.svg#plus"/></svg></button>
+    <button id="zoom-out" class="v9-ctrl-btn" type="button" aria-label="Уменьшить" title="Уменьшить" disabled><svg aria-hidden="true"><use href="./icons.svg#minus"/></svg></button>
+    <button id="map-reset" class="v9-ctrl-btn v9-ctrl-text" type="button" disabled>Общий вид</button>
+    <button id="toggle-split" class="v9-ctrl-btn v9-ctrl-text" type="button" aria-pressed="false" disabled>Оба этажа</button>
+    <button id="toggle-view" class="v9-ctrl-btn" type="button" disabled>2D</button>
+    <button id="restart-session" class="v9-ctrl-btn v9-ctrl-text" type="button">Начать заново</button>
   </div>
+
+  <main id="stage" class="v9-stage" aria-label="Интерактивная карта магазина Navigator 026">
+    <img id="floor-image" class="v9-static-fallback" src="./plan/1.svg" alt="План первого этажа магазина" hidden>
+    <div id="map-3d-host" class="v9-map-host"></div>
+    <svg id="map-svg-v9" class="v9-map-svg" role="group" aria-label="Схема отделов магазина" hidden></svg>
+    <div id="split-divider" class="v9-split-divider" aria-hidden="true" hidden></div>
+    <button id="split-bridge" class="v9-split-bridge" type="button" hidden></button>
+  </main>
 
   <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="photo-dialog-title">
     <div class="photo-dialog-head">
@@ -68,11 +75,10 @@
     </div>
     <div id="photo-dialog-body" class="photo-dialog-body"></div>
   </dialog>
-
   <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-dialog-title">
-    <h2 id="catalog-dialog-title">Каталог для тестирования</h2>
-    <p>Откройте файл экспорта Navigator 026 V9.4. Он обрабатывается локально в этой вкладке.</p>
-    <label for="catalog-file">Файл каталога</label>
+    <h2 id="catalog-dialog-title">Демонстрационный каталог</h2>
+    <p>План, товары и маршруты вымышлены. Не используйте для реального магазина. Допустим только совместимый синтетический экспорт V9.7.4 (synthetic-v1); файл остаётся в памяти вкладки.</p>
+    <label for="catalog-file">Файл тестового каталога</label>
     <input id="catalog-file" type="file" accept=".json,application/json">
     <p id="catalog-mode" role="status">Демонстрационный каталог</p>
     <button id="catalog-clear" type="button" hidden>Очистить и вернуться к демонстрации</button>

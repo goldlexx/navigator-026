@@ -1,0 +1,2219 @@
+/* Systemic, offline, local-first search engine for Navigator 026 V9.5.
+   Powered by MiniSearch (MIT), pure-JS Russian Snowball stemmer (BSD-3-Clause),
+   compact offline pymorphy3 irregular lemmaMap, structured attribute parser,
+   and verified construction domain dictionary.
+   Usable identically in Browser Web Worker and Node.js. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    const MiniSearch = require("./vendor/minisearch/minisearch.cjs");
+    const SnowballRu = require("./snowball-ru.js");
+    const QueryParser = require("./query-parser.js");
+    module.exports = factory(MiniSearch, SnowballRu, QueryParser);
+  } else {
+    root.NavigatorSearchV95 = factory(root.MiniSearch, root.SnowballRu, root.NavigatorQueryParser);
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function (MiniSearch, SnowballRu, QueryParser) {
+  const { norm, tokens, cleanTitleForIndex, extractSpecs, skuMatchesConstraint, parseQuery } = QueryParser;
+
+  // Generic demonstration department aliases.
+  const DEPT_ALIASES = {
+    "стройматериалы": [1],
+    "строительные материалы": [1],
+    "столярные изделия": [2],
+    "двери": [2],
+    "окна и двери": [2],
+    "электротовары": [3],
+    "электрика": [3],
+    "инструменты": [4],
+    "инструмент": [4],
+    "напольные покрытия": [5],
+    "напольные": [5],
+    "плитка": [6],
+    "сантехника": [7],
+    "водоснабжение": [8],
+    "сад": [9],
+    "скобяные изделия": [10],
+    "скобяные": [10],
+    "краски": [11],
+    "декор": [12],
+    "освещение": [13],
+    "хранение": [14],
+    "товары для уборки": [14, 11],
+    "кухни": [15],
+  };
+
+  function dist(a, b) {
+    const al = a.length, bl = b.length;
+    if (al === 0) return bl;
+    if (bl === 0) return al;
+    const d = Array.from({ length: al + 1 }, (_, i) => [i]);
+    for (let j = 0; j <= bl; j++) d[0][j] = j;
+    for (let i = 1; i <= al; i++) {
+      for (let j = 1; j <= bl; j++) {
+        d[i][j] = Math.min(
+          d[i - 1][j] + 1,
+          d[i][j - 1] + 1,
+          d[i - 1][j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0)
+        );
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+          d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        }
+      }
+    }
+    return d[al][bl];
+  }
+
+  function fuzzyMaxFor(term) {
+    if (!term || /\d/.test(term)) return 0;
+    if (term.length >= 8) return 2;
+    if (term.length >= 4) return 1;
+    return 0;
+  }
+
+  function chooseNavigation(ordinary, periphery, expo, theoretical, shelf = {}) {
+    const special = l => ["PM", "SZ", "CC"].includes(l.aisle);
+    const asK = l => ({ kind: "K", key: `K:${l.aisle}:${l.floor}` });
+    const regular = ordinary
+      .filter(l => !special(l))
+      .map(asK)
+      .concat(
+        periphery.map(l => ({ kind: "P", key: `P:${l.zone}` })),
+        ordinary.filter(special).map(asK)
+      );
+    const withPositive = regular.find(l => shelf[l.key]?.hasPositive === true);
+    if (withPositive) return { ...withPositive, reason: "positive_shelf_quantity" };
+    const unknown = regular.find(l => shelf[l.key]?.allKnown !== true);
+    if (typeof theoretical === "number" && Number.isFinite(theoretical) && theoretical > 0 && unknown) {
+      return { ...unknown, reason: "positive_theoretical_stock" };
+    }
+    if (expo.length) return { kind: "expo", key: expo[0].key, reason: "expo_without_positive_retail_evidence" };
+    if (regular.length) return { ...regular[0], reason: "retail_address_only" };
+    return { kind: "none", key: null, reason: "no_customer_address" };
+  }
+
+  function chooseGroupNavigation(navs) {
+    const types = {}, keys = {};
+    for (const n of navs) {
+      if (n.kind !== "none") {
+        types[n.kind] = (types[n.kind] || 0) + 1;
+        keys[n.kind] ??= {};
+        keys[n.kind][n.key] = (keys[n.kind][n.key] || 0) + 1;
+      }
+    }
+    if (!Object.keys(types).length) return { kind: "none", key: null, reason: "no_customer_address", preferredCounts: {} };
+    const priority = { K: 3, P: 2, expo: 1 };
+    const kind = Object.keys(types).sort((a, b) => types[b] - types[a] || priority[b] - priority[a])[0];
+    const key = Object.keys(keys[kind]).sort((a, b) => keys[kind][b] - keys[kind][a] || (a < b ? -1 : a > b ? 1 : 0))[0];
+    return { kind, key, reason: "group_preferred_count", preferredCounts: types };
+  }
+
+  function create(categories, exact = {}, skuSubgroups = {}, mapIndex = {}, periphery = null, exposition = null, legacyLexicon = null, lexiconV95 = null, initialServices = [], searchFamilyBySku = null, familiesBySku = null) {
+    const departments = mapIndex.departments || {};
+    const lexData = lexiconV95 && lexiconV95.terms ? lexiconV95 : null;
+    const lemmaMap = lexData?.lemmaMap || {};
+    const abbreviations = lexData?.abbreviations || {};
+    const erpAbbrev = lexData?.erpAbbrev || {};
+    const brandTranslit = lexData?.brandTranslit || {};
+    const knownBrands = new Set(lexData?.brands || []);
+    const stemRu = SnowballRu.createNormalizer(lemmaMap);
+    const productForms = new Map([
+      ["электродрел", "дрел"], ["ступеньк", "ступен"], ["керамогранитн", "керамогран"], ["санузел", "санузл"],
+    ]);
+
+    const termCache = new Map();
+    const processTerm = rawTerm => {
+      const key = String(rawTerm || "");
+      if (termCache.has(key)) return termCache.get(key);
+      const t = key.toLowerCase().replace(/ё/g, "е");
+      let res = null;
+      if (t && !QueryParser.STOP_WORDS.has(t)) {
+        const expanded = Object.prototype.hasOwnProperty.call(abbreviations, t) ? abbreviations[t] : t;
+        const protectedRoot = expanded.match(/^расп[ыи]л/);
+        if (protectedRoot) {
+          res = protectedRoot[0];
+        } else if (/^[а-я]+$/.test(expanded) && expanded.length >= 3) {
+          const stem = stemRu(expanded);
+          res = stem === "пол" && expanded.startsWith("полив") ? "полив" : productForms.get(stem) || stem;
+        } else {
+          res = expanded.replace(/^м(\d)/, "m$1").replace(/(\d)х(\d)/g, "$1x$2");
+        }
+      }
+      if (termCache.size < 40000) termCache.set(key, res);
+      return res;
+    };
+
+    const stemPhrase = phrase => tokens(phrase).map(processTerm).filter(Boolean);
+    const stemKey = phrase => [...new Set(stemPhrase(phrase))].sort().join(" ");
+    const relation = /\s(?:для|под|над|с|со|без|к|от|на|по|в|во|д(?=\/))(?=\s|\/)/i;
+
+    const GENERIC_HEAD_STOP = new Set([
+      "белый", "белая", "белое", "белые", "черный", "черная", "черное", "черные",
+      "красный", "красная", "синий", "синяя", "зеленый", "зеленая", "серый", "серая",
+      "желтый", "коричневый", "золотой", "серебряный", "прозрачный", "матовый", "глянцевый",
+      "пластик", "пластиковый", "пластиковая", "металл", "металлический", "металлическая",
+      "дерево", "деревянный", "деревянная", "сталь", "стальной", "алюминий", "алюминиевый",
+      "дом", "дома", "комната", "комнаты", "ремонт", "ремонта", "работа", "работы",
+      "система", "системы", "набор", "комплект", "средство", "вода", "воды", "стена", "стены",
+      "пол", "пола", "потолок", "потолка", "улица", "улицы", "сад", "сада", "кухня", "кухни",
+      "ванна", "ванной", "обычный", "обычная", "маленький", "маленькая", "большой", "большая",
+      "универсальный", "универсальная", "ручной", "ручная", "декоративный", "декоративная",
+      "строительный", "строительная", "садовый", "садовая", "электрический", "электрическая",
+      "кухонный", "кухонная", "настенный", "настенная", "напольный", "напольная", "потолочный",
+      "длинный", "короткий", "широкий", "узкий", "высокий", "низкий", "новый", "старый",
+      "жидкий", "сухой", "горячий", "холодный", "теплый", "светлый", "темный", "покрытие", "покрытия",
+      "цвет", "цвета", "форма", "формы", "материал", "товар", "товары", "аксессуар", "аксессуары",
+    ]);
+
+    // Enrich categories with periphery/expo metadata if provided separately
+    let enrichedCats = categories;
+    if (periphery?.byGroup) {
+      enrichedCats = enrichedCats.map(c => ({ ...c, ...(periphery.byGroup[c.id] || {}) }));
+    }
+    if (exposition?.byGroup) {
+      enrichedCats = enrichedCats.map(c => ({ ...c, ...exposition.byGroup[c.id] }));
+    }
+
+    const byId = new Map(enrichedCats.map(c => [c.id, c]));
+    const subgroupByDeptCode = new Map();
+    for (const c of enrichedCats) {
+      if (c.kind === "subgroup" && Array.isArray(c.subgroups) && c.subgroups.length) {
+        subgroupByDeptCode.set(`${c.dept}:${c.subgroups[0]}`, c);
+      }
+    }
+
+    const stockTierBySku = exposition?.stockTierBySku || {};
+    const skuP = sku => periphery?.bySku?.[sku] || [];
+    const skuExpo = sku => exposition?.bySku?.[sku] || [];
+    const skuTier = sku => (Object.prototype.hasOwnProperty.call(stockTierBySku, sku) ? stockTierBySku[sku] : null);
+    const zoneMeta = (dept, aisle) => {
+      const l = mapIndex.locations?.[dept + ":" + aisle];
+      return l?.customerType
+        ? { customerType: l.customerType, access: l.access, label: l.label, guide: l.guide, precision: l.precision, ...(l.temporary ? { temporary: true } : {}) }
+        : {};
+    };
+    const navForSku = (sku, e) =>
+      exposition?.navigation?.[sku] ||
+      chooseNavigation(
+        e[2].map(a => ({ aisle: a[0], floor: a[1] })),
+        skuP(sku),
+        skuExpo(sku),
+        null,
+        {}
+      );
+    const makeProduct = (sku, e) => ({
+      sku,
+      name: e[0],
+      dept: e[1],
+      stockTier: skuTier(sku),
+      locations: e[2].map(a => ({ aisle: a[0], floor: a[1], ...zoneMeta(e[1], a[0]) })),
+      ...(periphery ? { peripheryLocations: skuP(sku) } : {}),
+      ...(exposition
+        ? {
+            expoLocations: skuExpo(sku).map(l =>
+              l.kind === "aisle"
+                ? { ...l, ...(mapIndex.locations?.[e[1] + ":" + l.aisle]?.customerType ? { ...zoneMeta(e[1], l.aisle), access: "sample_only" } : {}) }
+                : l
+            ),
+            navigation: navForSku(sku, e),
+          }
+        : {}),
+    });
+
+    const isGenericLabel = label => /прочие|другие|аксессуары|комплектующие/.test(norm(label));
+    const hasConfirmedK = c => (c.locations?.length || 0) + (c.otherLocations?.length || 0) > 0;
+    const hasAnyAddr = c => hasConfirmedK(c) || (c.peripheryLocations?.length || 0) > 0 || (c.expoLocations?.length || 0) > 0;
+    const catCount = c => c.count || 0;
+
+    // Build reverse dictionary index: categoryId -> attached synonym/slang terms
+    const dictExact = new Map();
+    const dictStem = new Map();
+    const dictPrefix = new Map();
+    const dictByLen = new Map();
+    const catDictTerms = new Map();
+    const putArr = (map, key, val) => {
+      if (!map.has(key)) map.set(key, []);
+      const a = map.get(key);
+      if (!a.includes(val)) a.push(val);
+    };
+
+    const addDictEntry = (rawTerm, entry) => {
+      const nt = norm(rawTerm);
+      if (!nt || !Array.isArray(entry?.ids)) return;
+      const ids = entry.ids.filter(id => byId.has(id) && (byId.get(id).count || 0) > 0);
+      if (!ids.length) return;
+      if (dictExact.has(nt)) {
+        const prev = dictExact.get(nt);
+        prev.ids = [...new Set([...prev.ids, ...ids])];
+        if (entry.serviceOverlap) prev.serviceOverlap = true;
+        if (entry.kind === "ambiguous" || entry.kind === "task") prev.kind = entry.kind;
+      } else {
+        dictExact.set(nt, {
+          ids,
+          kind: entry.kind || "synonym",
+          serviceOverlap: Boolean(entry.serviceOverlap),
+        });
+      }
+      const sk = stemKey(nt);
+      if (sk.length >= 2) {
+        for (const id of ids) putArr(dictStem, sk, id);
+      }
+      const minP = nt.includes(" ") ? 4 : 3;
+      for (let n = minP; n < nt.length; n++) {
+        const pref = nt.slice(0, n).trimEnd();
+        if (pref.length >= minP) {
+          for (const id of ids) putArr(dictPrefix, pref, id);
+        }
+      }
+      if (!nt.includes(" ") && nt.length >= 5) {
+        if (!dictByLen.has(nt.length)) dictByLen.set(nt.length, []);
+        dictByLen.get(nt.length).push(nt);
+      }
+      for (const id of ids) putArr(catDictTerms, id, nt);
+    };
+
+    if (legacyLexicon) {
+      for (const [term, entry] of Object.entries(legacyLexicon)) addDictEntry(term, entry);
+    }
+    if (lexData?.terms) {
+      for (const [term, entry] of Object.entries(lexData.terms)) addDictEntry(term, entry);
+    }
+    const floorTypes = new Set(["Наливной пол", "Тёплый пол", "Ламинат", "Линолеум", "Плитка напольная"]);
+    addDictEntry("пол", { kind: "broad", ids: enrichedCats.filter(c => c.kind === "family" && floorTypes.has(c.label)).map(c => c.id) });
+    const purposeAliases = new Map([
+      ["Межкомнатные двери", "дверь комнатная"],
+      ["Коврик декоративный", "коврик комнатный"],
+      ["Коврик для ванной", "коврик для санузла"],
+      ["Спот", "спот потолочный"],
+    ]);
+    const taskRules = [...dictExact].filter(([, entry]) => entry.kind === "task")
+      .map(([phrase, entry]) => ({ words: stemPhrase(phrase), ids: entry.ids }));
+
+    function taskCategories(parsed) {
+      if (parsed.constraints.length || parsed.isOutOfScope) return [];
+      const request = parsed.searchNorm.replace(/^(?:чем|чтобы|во что|на чем|что взять|что нужно)\s+/, "");
+      const words = stemPhrase(request);
+      const matched = taskRules.filter(rule => rule.words.length >= 2 &&
+        words[0] === rule.words[0] && words.length - rule.words.length <= 3 &&
+        words.filter((word, i) => words.indexOf(word) === i).filter(word => rule.words.includes(word)).length === rule.words.length);
+      if (!matched.length) return [];
+      const longest = Math.max(...matched.map(rule => rule.words.length));
+      return [...new Set(matched.filter(rule => rule.words.length === longest).flatMap(rule => rule.ids))]
+        .map(id => byId.get(id));
+    }
+
+    // Also build exact/stem direct lookup over category labels & aliases (fast tier check)
+    const catExactName = new Map();
+    const catStemName = new Map();
+    const catWordToIds = new Map();
+    const catWordByLen = new Map();
+    const baseFullSet = new Set();
+    const productPhrases = new Map();
+    for (const c of enrichedCats) {
+      if ((c.count || 0) <= 0) continue;
+      if (c.kind === "family") putArr(productPhrases, stemKey(c.label), c.id);
+      for (const p of [c.label, ...(c.aliases || [])]) {
+        const np = norm(p);
+        if (!np) continue;
+        putArr(catExactName, np, c.id);
+        if (c.kind !== "scoped_family") baseFullSet.add(np);
+        const sk = stemKey(np);
+        if (sk.length >= 2) putArr(catStemName, sk, c.id);
+        for (const w of tokens(np)) {
+          if (w.length >= 5) {
+            putArr(catWordToIds, w, c.id);
+            if (!catWordByLen.has(w.length)) catWordByLen.set(w.length, new Set());
+            catWordByLen.get(w.length).add(w);
+          }
+        }
+      }
+    }
+
+    function embeddedDirections(parsed) {
+      if (parsed.constraints.length || parsed.semanticTokens.length < 4) return [];
+      const found = new Set();
+      for (const clause of parsed.searchText.split(/[,;.!?]/)) {
+        const text = clause.trim().split(/(?:^|\s)(?:не|вместо|кроме|без)\s+/i, 1)[0];
+        const emphasis = text.match(/(?:^|\s)(?:именно|только)\s+([а-яё-]+)/i);
+        const words = tokens(text);
+        if (emphasis) {
+          for (const id of productPhrases.get(stemKey(emphasis[1])) || []) found.add(id);
+        }
+        const start = /^(?:какой|какая|какие|какое|обычный|обычная|обычные|обычное)$/.test(words[0]) ? 1 : 0;
+        for (const size of [2, 3, 4]) {
+          if (start + size > words.length) break;
+          const key = stemKey(words.slice(start, start + size).join(" "));
+          for (const id of productPhrases.get(key) || []) found.add(id);
+        }
+      }
+      const candidates = [...found].map(id => byId.get(id));
+      // More specific families subsume a shorter phrase using the same words.
+      return candidates.filter(c => !candidates.some(other => {
+        if (c.dept !== other.dept || c === other) return false;
+        const short = stemPhrase(c.label);
+        const long = stemPhrase(other.label);
+        return long.length > short.length && short.every(word => long.includes(word));
+      }));
+    }
+
+    // 1. MiniSearch Category Index (demo taxonomy)
+    const categoryMs = new MiniSearch({
+      fields: ["label", "aliases", "dictTerms", "parentLabel", "deptName"],
+      storeFields: ["id"],
+      tokenize: s => tokens(s),
+      processTerm,
+      searchOptions: {
+        boost: { label: 4.0, aliases: 3.0, dictTerms: 2.5, parentLabel: 1.0, deptName: 0.5 },
+        prefix: term => term.length >= 4,
+        fuzzy: 0,
+      },
+    });
+    categoryMs.addAll(
+      enrichedCats
+        .filter(c => (c.count || 0) > 0)
+        .map(c => ({
+          id: c.id,
+          label: c.label || "",
+          aliases: (c.aliases || []).join(" "),
+          dictTerms: (catDictTerms.get(c.id) || []).slice(0, 40).join(" "),
+          parentLabel: (c.parents || []).map(p => p.label || "").join(" "),
+          deptName: departments[c.dept] || c.department || "",
+        }))
+    );
+
+    // 2. MiniSearch SKU Index (demo SKUs)
+    const skuMs = new MiniSearch({
+      fields: ["title", "extra"],
+      storeFields: ["id"],
+      tokenize: s => tokens(s),
+      processTerm,
+      searchOptions: {
+        boost: { title: 3.0, extra: 1.6 },
+        prefix: term => term.length >= 4,
+        fuzzy: 0,
+      },
+    });
+    const skuDocs = [];
+    const hasErpAbbrev = Object.keys(erpAbbrev).length > 0;
+    const hasBrandTranslit = Object.keys(brandTranslit).length > 0;
+    const famMap = searchFamilyBySku && typeof searchFamilyBySku === "object" ? searchFamilyBySku : null;
+    const restoredFamilies = new Map();
+    const titleHeads = new Map();
+    const familySkus = new Map();
+    let trace;
+    function traceSearch(query, limit, record) {
+      trace = record;
+      try {
+        const result = search(query, limit);
+        record({ stage: "visible", tier: result.matchTier, top6: (result.items || [result]).slice(0, 6).map(item => item.id || item.sku) });
+        return result;
+      } finally {
+        trace = undefined;
+      }
+    }
+    const translit = new Map();
+    const addTranslit = word => {
+      if (!/^[а-я]{3,}$/.test(word)) return;
+      for (const key of QueryParser.translitKeys(word)) {
+        const existing = translit.get(key);
+        if (existing === undefined) translit.set(key, word);
+        else if (existing && processTerm(existing) !== processTerm(word)) translit.set(key, null);
+      }
+    };
+    for (const term of [...catExactName.keys(), ...dictExact.keys()]) tokens(term).forEach(addTranslit);
+    const skuFamilyIds = sku => [...(familiesBySku?.[sku] || []), ...(searchFamilyBySku?.[sku] ? [searchFamilyBySku[sku]] : [])];
+    for (const [sku, e] of Object.entries(exact)) {
+      const cleaned = QueryParser.fixMixedScript(cleanTitleForIndex(e[0]));
+      const subject = subjectOf(cleaned);
+      titleHeads.set(sku, subject);
+      tokens(cleaned).slice(0, 3).forEach(addTranslit);
+      for (const id of skuFamilyIds(sku)) {
+        if (!familySkus.has(id)) familySkus.set(id, []);
+        familySkus.get(id).push(sku);
+      }
+      let extra = "";
+      if (hasErpAbbrev || hasBrandTranslit || famMap) {
+        const parts = [];
+        if (hasErpAbbrev || hasBrandTranslit) {
+          const rawToks = cleaned.toLowerCase().replace(/ё/g, "е").split(/[^а-яa-z0-9]+/);
+          for (let i = 0; i < rawToks.length; i++) {
+            const w = rawToks[i];
+            if (!w || w.length < 2) continue;
+            if (hasErpAbbrev && Object.prototype.hasOwnProperty.call(erpAbbrev, w)) {
+              parts.push(erpAbbrev[w]);
+            }
+            if (hasBrandTranslit && Object.prototype.hasOwnProperty.call(brandTranslit, w)) {
+              const alts = brandTranslit[w];
+              for (let j = 0; j < alts.length; j++) parts.push(alts[j]);
+            }
+          }
+        }
+        if (famMap && Object.prototype.hasOwnProperty.call(famMap, sku)) {
+          const fObj = byId.get(famMap[sku]);
+          if (fObj && fObj.kind !== "subgroup" && fObj.dept === e[1] && fObj.subgroups?.includes(skuSubgroups[sku])) {
+            parts.push(fObj.label);
+            restoredFamilies.set(sku, fObj);
+          }
+        }
+        if (parts.length) extra = parts.join(" ");
+      }
+      skuDocs.push({
+        id: sku,
+        title: cleaned,
+        extra,
+      });
+    }
+    skuMs.addAll(skuDocs);
+
+    // 3. Confirmed service aliases (updated when navigation loads)
+    const serviceWords = phrase => phrase.split(" ").map(word => processTerm(word) || word);
+    let services = [];
+    let serviceAliasList = [];
+    let directionZones = {};
+    function setServices(list, zones = directionZones) {
+      services = Array.isArray(list) ? list : [];
+      directionZones = zones;
+      serviceAliasList = [];
+      for (const svc of services) {
+        const phrases = [svc.name, ...(svc.aliases || [])].map(norm).filter(Boolean);
+        for (const p of phrases) {
+          serviceAliasList.push({ svc, phrase: p, stem: stemKey(p), ordered: serviceWords(p) });
+        }
+      }
+    }
+
+    const STORE_SERVICE_ACTIONS = [
+      [/(?:^| )(?:вернуть|обменять) (?:купленн\S* |бракованн\S* )?(?:товар|покупк)/, "customer_service"],
+      [/(?:^| )обмен (?:купленн\S* |бракованн\S* )?(?:товар|покупк)/, "customer_service"],
+      [/(?:^| )(?:расплатиться|оплатить) (?:за )?(?:покупк|заказ|товар)/, "checkouts_bank"],
+      [/(?:^| )(?:забрать|получить) (?:свой |мой |интернет )?заказ/, "pickup"],
+      [/(?:заказ|онлайн).*(?:где|куда) (?:его )?(?:забрать|получить)(?: |$)/, "pickup"],
+      [/(?:^| )(?:отколеровать|заколеровать|колеровать) крас/, "service_tinting"],
+      [/(?:^| )(?:распилят|распилить|раскроят|раскроить) (?:деревянн\S* |мебельн\S* )?(?:дерев|доск|щит|полк|фанер)/, "service_woodcut"],
+      [/(?:^| )стекл\S* (?:\S+ ){0,5}(?:порезал\S*|разрезал\S*|разрезат\S*)(?: |$)/, "service_woodcut"],
+      [/(?:^| )(?:подшить|подшили|укоротить|укоротят) штор/, "service_curtains"],
+    ];
+    const SERVICE_LEAD_WORDS = new Set("мне можн найт иск расположен наход находся идт дойт где сто нуж оформ подойт как каков перв втор этаж подня спуст в на по до к с 1 2".split(" "));
+
+    function contextualServices(parsed) {
+      if (!parsed.serviceQuestion || /(?:автовокзал|аэропорт|госуслуг|соседнем\s+(?:магазин|супермаркет)|у\s+себя\s+дома|самому|почт[аы]\s+россии)/.test(parsed.normalized)) return [];
+      const question = parsed.normalized;
+      const floor = question.match(/(?:^| )на (первом|втором|[12]) этаже(?: |$)/);
+      const askedFloor = floor ? (/^(?:первом|1)$/.test(floor[1]) ? 1 : 2) : null;
+      const terms = serviceWords(parsed.intentNorm);
+      const choice = new Map();
+      const add = (svc, score) => {
+        if (askedFloor !== null && svc.floor !== askedFloor) return;
+        if (!choice.has(svc.id) || choice.get(svc.id).score < score) choice.set(svc.id, { svc, score });
+      };
+      for (const [pattern, prefix] of STORE_SERVICE_ACTIONS) {
+        if (!pattern.test(question)) continue;
+        for (const svc of services) if (svc.id.split(":")[0] === prefix) add(svc, 75);
+      }
+      for (const { svc, ordered } of serviceAliasList) {
+        if (!ordered.length) continue;
+        const index = terms.findIndex((_term, i) => ordered.every((term, j) => terms[i + j] === term));
+        if (index < 0) continue;
+        const shortLead = terms.slice(0, index).every(term => SERVICE_LEAD_WORDS.has(term));
+        if (ordered.length >= 2 || shortLead) add(svc, 50 + 10 * ordered.length - Math.min(index, 9));
+      }
+      const ranked = [...choice.values()].sort((a, b) => b.score - a.score);
+      return ranked.filter(x => x.score === ranked[0]?.score).map(({ svc, score }) => ({ ...svc, _svcScore: score, _svcVia: "onsite_question" }));
+    }
+    setServices(initialServices);
+
+    // Match services separated strictly into STRONG vs FUZZY tiers.
+    function matchServicesDetailed(parsed) {
+      if (!services.length || parsed.isSku) return { strong: [], fuzzy: [] };
+      if (parsed.hasProductModifier) return { strong: [], fuzzy: [] };
+
+      const candidates = [parsed.intentNorm];
+      if (parsed.layoutNorm && parsed.layoutNorm !== parsed.intentNorm) {
+        candidates.push(parsed.layoutNorm);
+      }
+
+      const strongMap = new Map();
+      const fuzzyMap = new Map();
+      const add = (map, svc, score, via) => {
+        const prev = map.get(svc.id);
+        if (!prev || score > prev.score) map.set(svc.id, { svc, score, via });
+      };
+
+      for (const intent of candidates) {
+        if (!intent) continue;
+        const intentStem = stemKey(intent);
+        const singleWord = !intent.includes(" ");
+        const isLayout = intent !== parsed.intentNorm;
+        const floorRequest = intent.match(/\s+на\s+([12]|первый|второй|первом|втором)\s+этаже?$/);
+
+        for (const { svc, phrase, stem } of serviceAliasList) {
+          if (intent === phrase) {
+            add(strongMap, svc, isLayout ? 95 : 100, isLayout ? "layout_exact" : "exact");
+          } else if (intentStem.length >= 4 && intentStem === stem && Math.abs(tokens(intent).length - tokens(phrase).length) === 0) {
+            // Systemic stem collision guard: short stems (<=4 chars, e.g. Snowball "расп" for BOTH "распыл" and "распил")
+            // must agree on unstemmed prefix up to min(a.len, b.len) - 1 so distinct root vowels never collide!
+            let stemSafe = intentStem.length >= 5;
+            if (!stemSafe) {
+              const it = tokens(intent);
+              const pt = tokens(phrase);
+              stemSafe = it.length === pt.length && it.every((w, i) => {
+                const pw = pt[i];
+                const minLen = Math.min(w.length, pw.length);
+                let lcp = 0;
+                while (lcp < minLen && w[lcp] === pw[lcp]) lcp++;
+                return lcp >= Math.max(3, minLen - 1);
+              });
+            }
+            if (stemSafe) {
+              add(strongMap, svc, isLayout ? 90 : 94, isLayout ? "layout_stem" : "stem");
+            }
+          } else if (singleWord && intent.length >= 4 && phrase.startsWith(intent) && !isLayout) {
+            // Prefix match like "касс" -> "касса" only as strong if >= 5 chars or exact alias start;
+            // short 4-char prefixes stay in fuzzy to prevent hijacking unrelated words!
+            if (intent.length >= 5) add(strongMap, svc, 82, "prefix");
+            else add(fuzzyMap, svc, 62, "short_prefix");
+          } else if (!isLayout && floorRequest &&
+              intent.slice(0, floorRequest.index) === phrase && svc.floor === (/^(?:1|перв)/.test(floorRequest[1]) ? 1 : 2)) {
+            add(strongMap, svc, 84, "onsite_location");
+          } else if (
+            singleWord &&
+            intent.length >= 4 &&
+            !phrase.includes(" ") &&
+            phrase.length >= 4 &&
+            Math.abs(intent.length - phrase.length) <= 1 &&
+            dist(intent, phrase) === 1
+          ) {
+            add(fuzzyMap, svc, 55, isLayout ? "layout_typo" : "typo");
+          }
+        }
+        // Only try layout swap if original produced NO strong service match
+        if (strongMap.size && !isLayout) break;
+      }
+
+      const sortSvc = m =>
+        [...m.values()]
+          .sort((a, b) => b.score - a.score || (a.svc.floor || 9) - (b.svc.floor || 9))
+          .map(x => ({ ...x.svc, _svcScore: x.score, _svcVia: x.via }));
+
+      return { strong: strongMap.size ? sortSvc(strongMap) : contextualServices(parsed), fuzzy: sortSvc(fuzzyMap) };
+    }
+
+    // Backwards-compatible helper for callers that only pass rawQuery + services list
+    function matchServices(rawQuery, svcList) {
+      if (svcList && svcList !== services) {
+        const tmp = create([], {}, {}, {}, null, null, null, lexData, svcList);
+        return tmp.matchServices(rawQuery);
+      }
+      const p = parseQuery(rawQuery, knownBrands);
+      const { strong, fuzzy } = matchServicesDetailed(p);
+      return strong.length ? strong : fuzzy;
+    }
+
+    // Multi-signal ranking score for a category/subgroup item.
+    function scoreCategory(c, relevance, isFull, isFamilyPreferred) {
+      const genericPenalty = isGenericLabel(c.label) ? 0.8 : 0;
+      const addrScore = hasConfirmedK(c)
+        ? 1.8
+        : hasAnyAddr(c)
+          ? 1.1
+          : -3.5; // Strong penalty: unlocated items never push out located ones in Top-6
+      const totalCount = catCount(c);
+      const inStockShare = typeof c.inStockShare === "number" ? c.inStockShare : null;
+      const inStockCount = typeof c.inStockCount === "number" ? c.inStockCount : null;
+      let stockScore = 0;
+      if (inStockShare !== null && totalCount > 0) {
+        if (inStockCount === 0) stockScore = -0.8;
+        else stockScore = 0.8 * inStockShare + 0.1 * Math.log1p(inStockCount);
+      }
+      const specScore = isFamilyPreferred
+        ? (c.kind === "subgroup" ? -0.55 : c.kind === "scoped_family" ? 0.1 : 0.45)
+        : (c.kind === "subgroup" ? 0.4 : 0.0);
+      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore - genericPenalty + (isFull ? 1.5 : 0);
+    }
+
+    function resolveDepartmentIds(term) {
+      if (Object.prototype.hasOwnProperty.call(DEPT_ALIASES, term)) {
+        return DEPT_ALIASES[term].filter(id => departments[id]);
+      }
+      const ts = stemKey(term);
+      return Object.entries(departments)
+        .filter(([, label]) => norm(label) === term || (ts.length >= 4 && stemKey(label) === ts))
+        .map(([id]) => Number(id));
+    }
+
+    // Display names for distinct uses attested by the title and its existing subgroup.
+    const titleDirections = new Map();
+
+    function dynamicGroupFromSkus(skuIds, queryLabel, maxGroups = 12, scoreBySku = null, subjectFamilies = null) {
+      const byParent = new Map();
+      const meaning = new Set(stemPhrase(queryLabel));
+      const evidence = new Map();
+      const scopeScore = id => {
+        if (evidence.has(id)) return evidence.get(id);
+        const c = byId.get(id);
+        const words = new Set(stemPhrase([c.label, ...(c.aliases || [])].join(" ")));
+        const score = [...meaning].filter(word => words.has(word)).length;
+        evidence.set(id, score);
+        return score;
+      };
+      for (const sku of skuIds) {
+        const e = exact[sku];
+        if (!e) continue;
+        const sub = skuSubgroups[sku];
+        const familyIds = skuFamilyIds(sku).filter(id =>
+          subjectFamilies ? subjectFamilies.has(id) : byId.get(id)?.kind === "family");
+        const familyId = familyIds.reduce((best, id) => !best || scopeScore(id) > scopeScore(best) ? id : best, null);
+        const parent = byId.get(familyId) || (!subjectFamilies && restoredFamilies.get(sku)) ||
+          subgroupByDeptCode.get(`${e[1]}:${sub}`);
+        if (!parent) continue;
+        if (!byParent.has(parent.id)) byParent.set(parent.id, { parent, rows: [] });
+        byParent.get(parent.id).rows.push({ sku, e, bm25: scoreBySku ? (scoreBySku.get(sku) || 0) : 0 });
+      }
+      const groups = [];
+      for (const { parent, rows } of byParent.values()) {
+        if (scoreBySku) rows.sort((a, b) => b.bm25 - a.bm25);
+        let located = 0, inStock = 0;
+        const counts = new Map(), pCounts = new Map(), eCounts = new Map(), navs = [];
+        for (const r of rows) {
+          if (r.e[2].length) located++;
+          if ((skuTier(r.sku) || 0) > 0) inStock++;
+          for (const [aisle, floor] of r.e[2]) {
+            const k = `${aisle}:${floor}`;
+            if (!counts.has(k)) counts.set(k, { aisle, floor, count: 0 });
+            counts.get(k).count++;
+          }
+          for (const pl of skuP(r.sku)) pCounts.set(pl.zone, (pCounts.get(pl.zone) || 0) + 1);
+          for (const ex of skuExpo(r.sku)) {
+            if (!eCounts.has(ex.key)) eCounts.set(ex.key, { ...ex, count: 0 });
+            eCounts.get(ex.key).count++;
+          }
+          navs.push(navForSku(r.sku, r.e));
+        }
+        const locs = [...counts.values()]
+          .sort((a, b) => b.count - a.count || String(a.aisle).localeCompare(String(b.aisle), undefined, { numeric: true }))
+          .map(l => ({ ...mapIndex.locations?.[`${parent.dept}:${l.aisle}`], ...l, share: located ? l.count / located : 0 }));
+        const visible = locs.filter(l => l.count >= 2 && (l.share >= 0.2 || l.count >= locs[0].count * 0.5));
+        const finalVis = visible.length ? visible : locs.slice(0, 1);
+        const primary = locs.length > 0 && locs[0].count >= 2 && locs[0].share >= 0.6 && (locs.length === 1 || locs[0].count > locs[1].count) && located / rows.length >= 0.5;
+        const id = `title:${parent.id}:${encodeURIComponent(norm(queryLabel))}`;
+        const direction = parent.kind === "subgroup" && titleDirections.get(`${parent.dept}:${parent.subgroups[0]}`);
+        const titleLabel = direction && rows.every(row => direction[0].test(row.e[0])) ? direction[1] : parent.label;
+        const c = {
+          kind: "catalog_match",
+          id,
+          categoryId: parent.id,
+          label: parent.dept === 2 && parent.label === "Брусок" ? "Деревянный брусок" : titleLabel,
+          matchedQuery: String(queryLabel).trim(),
+          dept: parent.dept,
+          department: parent.department,
+          parents: parent.parents,
+          subgroups: parent.subgroups,
+          count: rows.length,
+          located,
+          inStockCount: inStock,
+          inStockShare: rows.length ? +(inStock / rows.length).toFixed(4) : 0,
+          locations: finalVis,
+          otherLocations: locs.filter(l => !finalVis.includes(l)),
+          peripheryLocations: [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count),
+          expoLocations: [...eCounts.values()].sort((a, b) => b.count - a.count),
+          signLocations: [],
+          primary,
+          navigation: chooseGroupNavigation(navs),
+          skuIds: rows.map(r => r.sku),
+          sampleProducts: rows.slice(0, 3).map(r => makeProduct(r.sku, r.e)),
+        };
+        let rel;
+        if (scoreBySku) {
+          const topK = rows.slice(0, 3).reduce((acc, r) => acc + r.bm25, 0);
+          const best = rows[0]?.bm25 || 0;
+          rel = 4.0 + Math.log1p(best) * 2.2 + Math.log1p(topK) * 1.1;
+        } else {
+          rel = 5.0 + 0.55 * Math.log1p(rows.length);
+        }
+        const sc = scoreCategory(c, rel, false, false);
+        groups.push({ c, score: sc });
+      }
+      groups.sort((a, b) => b.score - a.score || b.c.count - a.c.count || a.c.label.localeCompare(b.c.label, "ru"));
+      if (trace) trace({ stage: "grouped", groups: groups.map(({ c, score }) => ({
+        key: c.categoryId, label: c.label, score, skuIds: c.skuIds,
+      })) });
+      dynamicById.clear();
+      for (const g of groups) dynamicById.set(g.c.id, g.c);
+      return groups.slice(0, maxGroups).map(g => g.c);
+    }
+
+    const dynamicById = new Map();
+    const skuConstraintIndex = new Map();
+
+    // Check SKU titles matching semantic tokens AND structured constraints.
+    function findSkusWithConstraints(semanticTokens, constraints, allowFuzzy = false, useOr = false, {
+      subject = null, subjectFamilies = null, expandFamilies = false, requireFamily = false,
+    } = {}) {
+      const qStr = semanticTokens.join(" ");
+      let candidates;
+      if (qStr.length >= 2) {
+        candidates = skuMs.search(qStr, {
+          prefix: term => term.length >= 4,
+          fuzzy: allowFuzzy ? term => fuzzyMaxFor(term) : false,
+          combineWith: useOr ? "OR" : "AND",
+        });
+        if (useOr && semanticTokens.length >= 2) {
+          const anchor = processTerm(leadingProductToken(semanticTokens));
+          const minHits = Math.max(2, Math.ceil(semanticTokens.length * 0.5));
+          candidates = candidates.filter(r => r.queryTerms.length >= minHits &&
+            (r.queryTerms.includes(anchor) || r.queryTerms.length >= 3)).slice(0, 1200);
+        }
+      } else if (constraints.length) {
+        const cStr = constraints.map(c => c.raw).join(" ");
+        candidates = skuMs.search(cStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" });
+      } else {
+        return { matched: [], semanticOnly: [], scoreMap: null };
+      }
+      if (subject) {
+        candidates = candidates.filter(row => requireFamily
+          ? skuFamilyIds(row.id).some(id => subjectFamilies.has(id))
+          : matchesSkuSubject(row.id, subject, subjectFamilies));
+        if (expandFamilies) {
+          const present = new Set(candidates.map(row => row.id));
+          const modifiers = semanticTokens.map(processTerm).filter(word => word && word !== subject);
+          for (const id of subjectFamilies) {
+            for (const sku of familySkus.get(id) || []) {
+              if (!present.has(sku) && (!modifiers.length ||
+                  modifiers.every(word => stemPhrase(exact[sku][0]).includes(word)))) {
+                candidates.push({ id: sku, score: 1 });
+              }
+              present.add(sku);
+            }
+          }
+        }
+      }
+      if (!candidates.length) return { matched: [], semanticOnly: [], scoreMap: null };
+
+      const scoreMap = new Map();
+      const semanticIds = [];
+      for (let i = 0; i < candidates.length; i++) {
+        semanticIds.push(candidates[i].id);
+        scoreMap.set(candidates[i].id, candidates[i].score);
+      }
+      if (!constraints.length) return { matched: semanticIds, semanticOnly: semanticIds, scoreMap };
+
+      const matched = [];
+      const maxCheck = Math.min(candidates.length, 4000);
+      for (let i = 0; i < maxCheck; i++) {
+        const sku = candidates[i].id;
+        const e = exact[sku];
+        if (!e) continue;
+        let specRow = skuConstraintIndex.get(sku);
+        if (!specRow) {
+          const rawLow = cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
+          const specs = extractSpecs(rawLow);
+          const specSet = new Set(specs.map(s => `${s.kind}:${s.key}`));
+          // In these ERP bolt titles, the first number of the DIN diameter×length pair is the thread.
+          if (/^болт\s+din\s*(?:931|933)\b/i.test(rawLow)) {
+            const pair = specs.find(spec => spec.kind === "dim" && spec.parts.length === 2);
+            if (pair) specSet.add("thread:m" + pair.parts[0]);
+          }
+          if (e[1] === 3 && /^(?:кабель|провод)(?:\s|$)/.test(rawLow)) {
+            const pair = specs.find(spec => spec.kind === "dim" && spec.parts.length === 2);
+            if (pair && /^\d+$/.test(pair.parts[0])) specSet.add("square_mm:" + pair.parts[1]);
+          }
+          specRow = { rawLow, specSet };
+          if (skuConstraintIndex.size >= 4096) skuConstraintIndex.delete(skuConstraintIndex.keys().next().value);
+          skuConstraintIndex.set(sku, specRow);
+        }
+        const { rawLow, specSet } = specRow;
+        const ok = constraints.every(c => skuMatchesConstraint(null, specSet, c, rawLow, brandTranslit));
+        if (ok) matched.push(sku);
+      }
+      return { matched, semanticOnly: semanticIds, scoreMap };
+    }
+
+    // Damerau adjacent-transposition repair for Russian typos (MiniSearch uses Levenshtein where swap=2)
+    function tokenExistsInIndex(tok) {
+      if (!tok) return false;
+      const st = processTerm(tok);
+      if (!st) return false;
+      if (dictExact.has(tok) || catExactName.has(tok)) return true;
+      if (categoryMs._index.has(st)) return true;
+      if (skuMs._index.has(st)) return true;
+      return false;
+    }
+
+    function repairTransposedTokens(tokList) {
+      let changed = false;
+      const repaired = tokList.map(w => {
+        if (!w || w.length < 5 || !/^[а-я]+$/.test(w)) return w;
+        if (tokenExistsInIndex(w)) return w;
+        let best = null;
+        let bestScore = 0;
+        for (let i = 0; i < w.length - 1; i++) {
+          if (w[i] === w[i + 1]) continue;
+          const cand = w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2);
+          const st = processTerm(cand);
+          if (!st) continue;
+          let sc = 0;
+          if (dictExact.has(cand) || catExactName.has(cand)) sc = 100000;
+          else if (categoryMs._index.has(st)) sc = 50000;
+          else if (skuMs._index.has(st)) sc = 1;
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = cand;
+          }
+        }
+        if (best) {
+          changed = true;
+          return best;
+        }
+        return w;
+      });
+      return { tokens: repaired, changed };
+    }
+
+    function leadingProductToken(words) {
+      const meaningful = words.filter(t => t.length >= 3 && !GENERIC_HEAD_STOP.has(t));
+      const clearlyAdjectival = /(?:овый|овая|овое|овые|альный|альная|альное|альные|ельный|ельная|ельное|ельные|ческий|ческая|ческое|ческие|енный|енная|енное|енные|ной|ная|ное|ные)$/;
+      return meaningful.find(t => !clearlyAdjectival.test(t) || dictExact.has(t) || catExactName.has(t)) || meaningful[0];
+    }
+
+    // The complement describes compatibility, purpose, material or a bundled part.
+    // Compare the subject before the complement, including ERP's abbreviated "д/" and "с/".
+    function subjectOf(text, semantic = null) {
+      const left = tokens(text.split(relation, 1)[0]);
+      const words = semantic
+        ? left.filter(word => semantic.includes(word))
+        : left.filter(word => /^[а-я]+$/.test(word));
+      const word = words.find(word => word.length >= 3 && !isDescriptor(word) && !GENERIC_HEAD_STOP.has(word)) || words[0];
+      return word === "свет" && !semantic ? stemRu(word) : processTerm(word);
+    }
+
+    function isDescriptor(word) {
+      return /(?:ый|ая|ое|ые|ной|овой|евой|ний|кий|кие|жий|жие|ского|ному|ного|ными)$/i.test(word);
+    }
+
+    function familiesForSubject(word, subject) {
+      const ids = [
+        ...(catExactName.get(word) || []),
+        ...(catStemName.get(subject) || []),
+        ...(dictExact.get(word)?.ids || []),
+      ];
+      return new Set(ids.filter(id => {
+        const c = byId.get(id);
+        return c && c.kind !== "subgroup" && !isComplement(c.label, subject);
+      }));
+    }
+
+    function isComplement(label, subject) {
+      const boundary = label.search(relation);
+      return boundary >= 0 && subjectOf(label) !== subject && stemPhrase(label.slice(boundary)).includes(subject);
+    }
+
+    function matchesSkuSubject(sku, subject, familyIds) {
+      return titleHeads.get(sku) === subject || skuFamilyIds(sku).some(id => familyIds.has(id));
+    }
+
+    function specificDirections(parsed, directCats) {
+      const words = parsed.semanticTokens;
+      if (words.length < 2 || parsed.constraints.length) return null;
+      const subject = subjectOf(parsed.searchText, words);
+      if (!subject) return null;
+      const purpose = relation.test(parsed.searchText);
+      const terms = [...new Set(words.map(word =>
+        purpose && word === "свет" && processTerm(word) !== subject ? processTerm("света") : processTerm(word)
+      ).filter(Boolean))];
+      if (terms.length < 2) return null;
+      const covers = (text, derived = false) => {
+        const registered = stemPhrase(text);
+        return terms.every(term => registered.includes(term) || (derived && term !== subject && term.length >= 3 &&
+          ["н", "ев", "ов"].some(suffix => registered.includes(term + suffix))));
+      };
+      const subjectWord = words.find(word => processTerm(word) === subject);
+      const candidates = familiesForSubject(subjectWord, subject);
+      for (const c of enrichedCats) {
+        if (purposeAliases.has(c.label) && subjectOf(c.label) === subject) candidates.add(c.id);
+      }
+      const sheetMaterial = !purpose && terms.length === 2 && subject === processTerm("лист");
+      const material = sheetMaterial && words.find(word => processTerm(word) !== subject);
+      const sheetFamilies = new Set(material ? [...familiesForSubject(material, processTerm(material))].filter(id => {
+        const c = byId.get(id);
+        return c.subgroups.some(sub => subgroupByDeptCode.get(`${c.dept}:${sub}`)?.aliases
+          ?.some(alias => alias.startsWith("листов")));
+      }) : []);
+      const narrow = new Map([...sheetFamilies].map(id => [id, byId.get(id)]));
+      for (const { c, source, isFull } of directCats) {
+        if (c.kind === "subgroup") continue;
+        if (isFull && (source === "cat_exact" || source === "cat_stem") && !isComplement(c.label, subject)) narrow.set(c.id, c);
+        else if (subjectOf(c.label) === subject) candidates.add(c.id);
+      }
+      for (const id of candidates) {
+        const c = byId.get(id);
+        const labels = [c.label, ...(c.aliases || []), purposeAliases.get(c.label) || ""];
+        if (labels.some(label => covers(label, true))) narrow.set(c.id, c);
+      }
+      const scopes = new Set(narrow.keys());
+      const hits = skuMs.search(words.join(" "), { prefix: false, fuzzy: false, combineWith: "AND" });
+      const literal = hits.filter(row => {
+        const title = cleanTitleForIndex(exact[row.id][0]);
+        const head = titleHeads.get(row.id);
+        const families = skuFamilyIds(row.id).map(id => byId.get(id)).filter(Boolean);
+        if (head === subject && covers(title) && (!relation.test(parsed.searchText) ||
+            !families.some(c => terms.includes(subjectOf(c.label)) && subjectOf(c.label) !== subject))) return true;
+        if (words.length !== 2 || !terms.includes(head) || relation.test(parsed.searchText)) return false;
+        // ERP may put material or model before the item form (the buyer can reverse them).
+        const start = tokens(title.split(relation, 1)[0]).slice(0, 2).map(processTerm);
+        return start.includes(subject) && families.some(c => subjectOf(c.label) === head);
+      });
+      const literalIds = new Set(literal.map(({ id }) => id));
+      const scoreMap = new Map(literal.map(({ id, score }) => [id, score]));
+      for (const c of narrow.values()) {
+        const ids = familySkus.get(c.id) || [];
+        if (!ids.length) continue;
+        for (const sku of ids) literalIds.add(sku);
+      }
+      for (const { id } of literal) {
+        for (const family of skuFamilyIds(id)) {
+          const c = byId.get(family);
+          if (c && (covers(c.label, true) || subjectOf(c.label) === titleHeads.get(id))) scopes.add(family);
+        }
+      }
+      if (trace) trace({ stage: "specific_evidence", accepted: [...literalIds], scopes: [...scopes],
+        excluded: hits.filter(row => !literalIds.has(row.id)).map(row => ({ sku: row.id, reason: "title_terms_or_role_unconfirmed" })) });
+      if (!literalIds.size) {
+        const target = parsed.searchText.match(/\s(?:для|к)\s+(.+)$/i)?.[1];
+        const targetHead = target && tokens(target).some(word => !isDescriptor(word) && !word.endsWith("ней")) &&
+          subjectOf(target);
+        const onlyCompatibilityTargets = targetHead && hits.length && hits.every(row =>
+          titleHeads.get(row.id) === targetHead || skuFamilyIds(row.id)
+            .some(id => subjectOf(byId.get(id)?.label || "") === targetHead));
+        return onlyCompatibilityTargets && !directCats.some(({ isFull }) => isFull) ? [] : null;
+      }
+      const groups = dynamicGroupFromSkus([...literalIds], parsed.raw, Infinity, scoreMap, scopes);
+      const confirmed = groups.filter(group => scopes.has(group.categoryId));
+      const covered = new Set(confirmed.flatMap(group => group.subgroups.map(sub => `${group.dept}:${sub}`)));
+      const exactFamily = [...narrow.values()].some(c => stemKey(c.label) === stemKey(words.join(" ")));
+      const synonyms = exactFamily ? [] : directCats.filter(({ source, c, isFull }) =>
+        source === "dict_exact" && isFull && !isComplement(c.label, subject));
+      const combined = dedupItems([
+        ...confirmed.filter(group => narrow.has(group.categoryId)),
+        ...confirmed.filter(group => !narrow.has(group.categoryId)), ...synonyms.map(({ c }) => c),
+        ...groups.filter(group => !group.subgroups.some(sub => covered.has(`${group.dept}:${sub}`)))
+          .map(group => labelTitleMatch(group, subject)),
+      ].map(stripItem));
+      if (trace) trace({ stage: "specific_order", beforeLimit: combined.map(item => item.id) });
+      return combined;
+    }
+
+    function retrieveCategoryHeadOr(semTokens, allowFuzzy = false) {
+      const meaningful = semTokens.filter(t => t.length >= 3 && !GENERIC_HEAD_STOP.has(t));
+      if (!meaningful.length) return [];
+      const scored = new Map();
+      const upsert = (id, rel, isFull, source) => {
+        const c = byId.get(id);
+        if (!c || (c.count || 0) <= 0) return;
+        const prev = scored.get(id);
+        if (!prev || rel > prev.rel) scored.set(id, { c, rel, isFull, source });
+      };
+      // Check exact / stemmed / dict hits on individual non-generic nouns
+      const head = leadingProductToken(meaningful);
+      for (const id of catExactName.get(head) || []) upsert(id, 10.5, true, "cat_head_exact");
+      const entry = dictExact.get(head);
+      if (entry) entry.ids.forEach((id, i) => upsert(id, 10.2 - i * 0.1, true, "dict_head_exact"));
+      const stem = stemKey(head);
+      if (stem.length >= 3) {
+        for (const id of catStemName.get(stem) || []) upsert(id, 9.8, true, "cat_head_stem");
+        for (const id of dictStem.get(stem) || []) upsert(id, 9.4, true, "dict_head_stem");
+      }
+      // Also run MiniSearch category OR on the meaningful tokens
+      const qStr = meaningful.join(" ");
+      const msHits = categoryMs.search(qStr, {
+        prefix: term => term.length >= 4,
+        fuzzy: allowFuzzy ? term => fuzzyMaxFor(term) : false,
+        combineWith: "OR",
+      });
+      for (const h of msHits.slice(0, 40)) {
+        const c = byId.get(h.id);
+        if (!c) continue;
+        if (h.queryTerms.length >= 2 && h.queryTerms.includes(processTerm(head))) {
+          const rel = Math.min(10.0, 5.2 + Math.log1p(h.score) * 2.0);
+          if (rel >= 9.0) upsert(h.id, rel, false, "cat_head_or");
+        }
+      }
+      if (!scored.size) return [];
+      const list = [...scored.values()].map(x => ({
+        ...x,
+        score: scoreCategory(x.c, x.rel, x.isFull, true),
+      }));
+      list.sort((a, b) => b.score - a.score || (b.c.count || 0) - (a.c.count || 0) || a.c.label.localeCompare(b.c.label, "ru"));
+      return list;
+    }
+
+    // Staged multi-word natural-language & typo BM25 retrieval over SKU index
+    function searchSkusNatural(semTokens, allowFuzzy, minCoverageRatio = 0.5, preferredHead = null) {
+      if (!semTokens.length) return [];
+      const qToks = semTokens.filter(t => t.length >= 2);
+      if (qToks.length < 2) return [];
+      const qStr = qToks.join(" ");
+      const anchor = preferredHead || processTerm(leadingProductToken(qToks));
+      const headWord = qToks.find(word => processTerm(word) === anchor);
+      const subjectFamilies = preferredHead && headWord ? familiesForSubject(headWord, preferredHead) : new Set();
+      const minTerms = Math.max(2, Math.ceil(qToks.length * minCoverageRatio));
+      const scoreFloor = allowFuzzy ? 4.0 : 3.2;
+      const rawHits = skuMs.search(qStr, {
+        prefix: term => term.length >= 4,
+        fuzzy: allowFuzzy ? term => fuzzyMaxFor(term) : false,
+        combineWith: "OR",
+      });
+      const filtered = [];
+      for (let i = 0; i < rawHits.length; i++) {
+        const r = rawHits[i];
+        const supported = r.queryTerms.includes(anchor) || !allowFuzzy || r.queryTerms.length >= 3;
+        if (supported && r.queryTerms.length >= minTerms && r.score >= scoreFloor) {
+          filtered.push(r);
+          if (filtered.length >= 500) break;
+        }
+      }
+      if (!preferredHead) return filtered;
+      return filtered.map(row => matchesSkuSubject(row.id, preferredHead, subjectFamilies)
+        ? { ...row, score: row.score * 1.15 } : row);
+    }
+
+    // Retrieve direct non-fuzzy category candidates (exact/stem/dictionary/MiniSearch AND).
+    function retrieveCategories(qNorm, allowFuzzy = false) {
+      const scored = new Map();
+      const upsert = (id, rel, isFull, source) => {
+        const c = byId.get(id);
+        if (!c || (c.count || 0) <= 0) return;
+        const prev = scored.get(id);
+        if (!prev || rel > prev.rel) {
+          scored.set(id, { c, rel, isFull: isFull || prev?.isFull || false, source });
+        }
+      };
+
+      const qStem = stemKey(qNorm);
+      // 1. Exact category label/alias match
+      for (const id of catExactName.get(qNorm) || []) upsert(id, 14.0, true, "cat_exact");
+      // 2. Exact dictionary match
+      const dExact = dictExact.get(qNorm);
+      if (dExact) {
+        dExact.ids.forEach((id, idx) => upsert(id, 13.0 - idx * 0.12, true, "dict_exact"));
+      }
+      // 3. Stemmed category match
+      if (qStem.length >= 3) {
+        for (const id of catStemName.get(qStem) || []) upsert(id, 11.8, true, "cat_stem");
+        for (const id of dictStem.get(qStem) || []) upsert(id, 10.8, true, "dict_stem");
+      }
+      // 4. MiniSearch category index (exact/prefix AND)
+      const qToks = tokens(qNorm);
+      if (qToks.length) {
+        const msHits = categoryMs.search(qNorm, {
+          prefix: term => term.length >= 4,
+          fuzzy: allowFuzzy ? term => fuzzyMaxFor(term) : false,
+          combineWith: "AND",
+        });
+        for (const h of msHits.slice(0, 60)) {
+          const c = byId.get(h.id);
+          if (!c) continue;
+          const isFull = norm(c.label) === qNorm || (c.aliases || []).some(a => norm(a) === qNorm);
+          const normScore = Math.min(10.5, 4.0 + Math.log1p(h.score) * 2.2);
+          upsert(h.id, allowFuzzy ? normScore * 0.72 : normScore, isFull, allowFuzzy ? "cat_fuzzy" : "cat_ms");
+        }
+      }
+      // 5. Dictionary prefix (for autocomplete / partial words)
+      if (!allowFuzzy && qNorm.length >= 3) {
+        for (const id of (dictPrefix.get(qNorm) || []).slice(0, 12)) {
+          upsert(id, 7.2, false, "dict_prefix");
+        }
+      }
+
+      if (!scored.size) return [];
+
+      // Suppress identically named parent subgroup when concrete family already matched cleanly
+      const list = [...scored.values()].map(x => ({
+        ...x,
+        score: scoreCategory(x.c, x.rel, x.isFull, true),
+      }));
+      const famNames = new Set(
+        list.filter(x => x.c.kind !== "subgroup").map(x => `${x.c.dept}|${norm(x.c.label)}`)
+      );
+      const filtered = list.filter(x => {
+        if (x.c.kind !== "subgroup") return true;
+        if (famNames.has(`${x.c.dept}|${norm(x.c.label)}`)) return false;
+        return true;
+      });
+      filtered.sort((a, b) => b.score - a.score || (b.c.count || 0) - (a.c.count || 0) || a.c.label.localeCompare(b.c.label, "ru"));
+      return filtered;
+    }
+
+    // Diversify top-6 across competing departments when a broad/single-word query spans multiple departments.
+    function diversify(ranked, qNorm, limit) {
+      if (ranked.length < 2 || limit < 2) return { items: ranked, ambiguous: false };
+      const topScore = ranked[0].score;
+      const nearBand = ranked.filter(x => x.score >= topScore - 2.8);
+      const nearDepts = new Set(nearBand.map(x => x.c.dept));
+      const isDictAmbig = dictExact.get(qNorm)?.kind === "ambiguous" || dictExact.get(qNorm)?.kind === "broad";
+      const ambiguous = nearDepts.size >= 2 || isDictAmbig;
+
+      const concepts = new Set(nearBand.filter(item => item.c.kind === "family" && item.isFull)
+        .map(item => norm(item.c.label)));
+      if (!ambiguous || tokens(qNorm).length > 2) {
+        return { items: ranked, ambiguous: tokens(qNorm).length === 1 && concepts.size >= 2 };
+      }
+
+      const head = [];
+      const seenDept = new Set();
+      // First pass: up to 1 strongest item per competing department within nearBand
+      for (const x of nearBand) {
+        if (!seenDept.has(x.c.dept) && head.length < Math.min(6, limit)) {
+          head.push(x);
+          seenDept.add(x.c.dept);
+        }
+      }
+      // Second pass: fill remaining slots up to limit in score order
+      for (const x of ranked) {
+        if (head.length >= limit) break;
+        if (!head.includes(x)) head.push(x);
+      }
+      return {
+        items: head.concat(ranked.filter(x => !head.includes(x))),
+        ambiguous: seenDept.size >= 2 || isDictAmbig,
+      };
+    }
+
+    // Find competing distance-1 dictionary/category typo candidates (do NOT silently guess between tied meanings!)
+    function findTypoCandidates(word) {
+      if (!word || word.includes(" ") || word.length < 4 || /\d/.test(word)) return [];
+      const hits = [];
+      const seenTerms = new Set();
+      for (let len = word.length - 1; len <= word.length + 1; len++) {
+        for (const t of dictByLen.get(len) || []) {
+          if (seenTerms.has(t)) continue;
+          const d = dist(word, t);
+          if (d === 1) {
+            seenTerms.add(t);
+            hits.push({ term: t, ids: [...new Set([...(dictExact.get(t)?.ids || []),
+              ...(catExactName.get(t) || []), ...(catWordToIds.get(t) || [])])], dist: d, src: "dict" });
+          }
+        }
+        for (const t of catWordByLen.get(len) || []) {
+          if (seenTerms.has(t)) continue;
+          const d = dist(word, t);
+          if (d === 1) {
+            seenTerms.add(t);
+            hits.push({ term: t, ids: catWordToIds.get(t) || [], dist: d, src: "cat" });
+          }
+        }
+      }
+      return hits;
+    }
+
+    function dedupItems(items) {
+      const seen = new Set();
+      const out = [];
+      for (const item of items) {
+        const key = item.serviceIntent
+          ? `svc:${item.id}`
+          : `${item.dept}|${norm(item.label || item.name)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(item);
+      }
+      return out;
+    }
+
+    function stripItem(c) {
+      if (c.serviceIntent) return c;
+      const { id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery } = c;
+      return { id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery };
+    }
+
+    function labelTitleMatch(item, subject) {
+      if (byId.get(item.categoryId)?.kind !== "subgroup" || subjectOf(item.label) === subject ||
+          !item.sampleProducts?.length) return item;
+      const starts = item.sampleProducts.map(product => norm(product.name).split(" ").slice(0, 3));
+      const prefix = [];
+      for (const [index, word] of starts[0].entries()) {
+        if (!/^[а-я]+$/.test(word) || !starts.every(words => words[index] === word)) break;
+        if (index === 2 && !QueryParser.STOP_WORDS.has(prefix[1])) break;
+        prefix.push(word);
+      }
+      if (prefix.length < 2 || processTerm(prefix[0]) !== subject || QueryParser.STOP_WORDS.has(prefix.at(-1))) return item;
+      const label = prefix.join(" ");
+      return { ...item, label: label[0].toUpperCase() + label.slice(1) };
+    }
+
+    function groupDirections(items) {
+      const groups = new Map();
+      const addressKeys = item => [
+        ...(item.locations || []).concat(item.otherLocations || []).map(loc => `K:${loc.floor}:${loc.aisle}`),
+        ...(item.peripheryLocations || []).map(loc => `P:${loc.zone}`),
+        ...(item.expoLocations || []).map(loc => loc.key),
+      ];
+      for (const item of items) {
+        const lineage = (item.categoryId || item.id).split(":").at(-1);
+        if (items.some(other => other !== item && other.kind === "family" && other.id === lineage &&
+            norm(other.label) === norm(item.label) && addressKeys(item).every(key => addressKeys(other).includes(key)))) continue;
+        const addresses = [...(item.locations || []), ...(item.otherLocations || [])];
+        const floors = new Set(addresses.map(loc => loc.floor));
+        const regular = addresses.filter(loc => Number.isInteger(loc.aisle));
+        const zones = new Set(regular.map(loc => {
+          const key = `${loc.floor}:${item.dept}:${loc.aisle}`;
+          return directionZones[key] || directionZones[`${loc.floor}:${item.dept}`] || key;
+        }));
+        const peripheral = item.peripheryLocations || [];
+        const floor = [...floors][0];
+        const zone = zones.size === 1 ? [...zones][0] : !zones.size && addresses.every(loc => loc.aisle === "C")
+          ? directionZones[`${floor}:${item.dept}`] : null;
+        const key = floors.size === 1 && floor && zone ? `${item.dept}:${floor}:${zone}`
+          : !addresses.length && peripheral.length === 1 && !item.expoLocations?.length
+            ? `${item.dept}:P:${peripheral[0].zone}` : item.id;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+      }
+      return [...groups].map(([key, children]) => {
+        if (children.length === 1) return children[0];
+        const first = children[0];
+        const unique = (field, identify) => [...new Map(children.flatMap(item =>
+          (item[field] || []).map(loc => [identify(loc), loc]))).values()];
+        const locations = unique("locations", loc => `${loc.floor}:${loc.aisle}`);
+        return {
+          id: `direction:${key}`, dept: first.dept, label: departments[first.dept] || first.department,
+          subgroups: [...new Set(children.flatMap(item => item.subgroups || []))],
+          locations, otherLocations: unique("otherLocations", loc => `${loc.floor}:${loc.aisle}`)
+            .filter(loc => !locations.some(main => main.floor === loc.floor && main.aisle === loc.aisle)),
+          expoLocations: unique("expoLocations", loc => loc.key),
+          peripheryLocations: unique("peripheryLocations", loc => loc.zone),
+          directionOptions: children,
+        };
+      });
+    }
+
+    function listSubgroups(dept = null) {
+      return enrichedCats
+        .filter(c => c.kind === "subgroup" && (c.count || 0) > 0 && (dept === null || c.dept === dept))
+        .sort((a, b) => Number(hasAnyAddr(b)) - Number(hasAnyAddr(a)) || (b.inStockCount || 0) - (a.inStockCount || 0) || (b.count || 0) - (a.count || 0));
+    }
+
+    // Stems of every known catalog/dictionary word: a query with a known stem is a word form, not a typo.
+    let knownStems = null;
+    function knownStem(stem) {
+      if (!knownStems) {
+        knownStems = new Set();
+        for (const map of [dictByLen, catWordByLen]) for (const words of map.values()) for (const w of words) knownStems.add(processTerm(w));
+      }
+      return knownStems.has(stem);
+    }
+
+    function typoResult(qNorm, svcMatch, limit) {
+      // Typo recovery: check competing dist-1 dictionary/category candidates FIRST
+      const typoQuery = !qNorm.includes(" ") ? qNorm : null;
+      if (typoQuery) {
+        const typoHits = findTypoCandidates(typoQuery);
+        if (typoHits.length) {
+          const uniqueTargets = new Map();
+          for (const h of typoHits) {
+            for (const id of h.ids) {
+              if (!uniqueTargets.has(id) && byId.has(id)) uniqueTargets.set(id, { id, term: h.term });
+            }
+          }
+          const targetDepts = new Set([...uniqueTargets.keys()].map(id => byId.get(id).dept));
+          const ranked = [...uniqueTargets.values()].map(({ id, term }) => {
+            const c = byId.get(id);
+            const ownSubject = subjectOf(c.label) === processTerm(term);
+            const score = scoreCategory(c, ownSubject ? 8 : 5, false, true);
+            return { c, score };
+          }).sort((a, b) => b.score - a.score);
+          const items = dedupItems(diversify(ranked, qNorm, limit).items.map(({ c }) => c)).map(stripItem);
+          if (items.length) {
+            const multiTerms = [...new Set(typoHits.map(h => h.term))];
+            const isAmbiguousTypo = multiTerms.length >= 2 && targetDepts.size >= 2;
+            // Whenever a store service alias AND a catalog term are equidistant (edit distance 1),
+            // e.g. "каса" <-> service "касса" and product "каска", NEVER silently guess — show BOTH!
+            if (svcMatch.fuzzy.length > 0) {
+              const svcNames = [...new Set(svcMatch.fuzzy.map(s => s.name))];
+              const mixed = dedupItems([
+                ...svcMatch.fuzzy.slice(0, 2).map(s => ({ ...s, serviceIntent: true })),
+                ...items.slice(0, 4),
+              ]);
+              return {
+                type: "suggestions",
+                total: mixed.length,
+                items: mixed.slice(0, limit),
+                ambiguous: true,
+                notice: `Уточните запрос — похожие варианты: ${[...svcNames.slice(0, 2), ...multiTerms.slice(0, 2)].map(t => `«${t}»`).join(", ")}`,
+                matchTier: "typo_disambiguate",
+              };
+            }
+            return {
+              type: "suggestions",
+              total: items.length,
+              items: items.slice(0, limit),
+              corrected: isAmbiguousTypo ? null : multiTerms[0],
+              ambiguous: isAmbiguousTypo,
+              notice: isAmbiguousTypo
+                ? `Уточните запрос — похожие варианты: ${multiTerms.slice(0, 3).map(t => `«${t}»`).join(", ")}`
+                : `Показаны результаты для «${multiTerms[0]}»`,
+              matchTier: isAmbiguousTypo ? "typo_disambiguate" : "typo_dict",
+            };
+          }
+        }
+      }
+
+      return null;
+    }
+
+    const confirmedProductPhrases = new Map([
+      ["затирку для кафеля", "Затирка для плитки"],
+      ["кухонная столешница", "Столешница для кухни"],
+      ["электрический выключатель", "Выключатель света"],
+    ].map(([phrase, label]) => [stemPhrase(phrase).join(" "), productPhrases.get(stemKey(label)) || []]));
+    const guardedProductPhrases = [
+      [/^(?:линейн\S*\s+светильник\S*|светильник\S*\s+линейн\S*)(?:\s|$)/, "Светильник линейный"],
+      [/^(?:душев\S*\s+лейк\S*|лейк\S*\s+для\s+душа)\s+.*лахта(?:\s|$)/, "Душевая лейка", /(?:^|\s)лахта(?:\s|$)/i],
+      [/^штор\S*\s+.*телларо(?:\s|$)/, "Шторы готовые", /(?:^|\s)телларо(?:\s|$)/i],
+    ].map(([pattern, label, model]) => ({ pattern, ids: new Set(productPhrases.get(stemKey(label)) || []), model }));
+
+    function search(rawQuery, limit = 12, retryTranslit = true) {
+      const parsed = parseQuery(rawQuery, knownBrands);
+      if (!parsed.isSku && !parsed.isOutOfScope) {
+        if (/(?:^|\s)комнат\S*\s+матер\S*\s+и\s+ребен\S*(?:\s|$)/.test(parsed.intentNorm)) {
+          return { type: "suggestions", total: 0, items: [], matchTier: "service_unconfirmed",
+            notice: "Место не подтверждено, уточните на инфостойке." };
+        }
+        const familyIds = !parsed.constraints.length && confirmedProductPhrases.get(stemPhrase(parsed.searchNorm).join(" "));
+        if (familyIds?.length) {
+          const items = familyIds.map(id => stripItem(byId.get(id)));
+          return { type: "suggestions", total: items.length, items: items.slice(0, limit), matchTier: "confirmed_product_phrase" };
+        }
+        const scope = guardedProductPhrases.find(({ pattern }) => pattern.test(parsed.searchNorm));
+        if (scope) {
+          const result = searchCatalog(parsed, limit, retryTranslit);
+          const inFamily = item => scope.ids.has(item.categoryId || item.id) ||
+            (item.sku && skuFamilyIds(item.sku).some(id => scope.ids.has(id)));
+          const uncertain = result.matchTier === "catalog_head_or" || result.matchTier === "constrained_relaxed";
+          const items = uncertain ? [] : (result.items || []).filter(item => inFamily(item) && (!scope.model ||
+            (item.sku ? [item] : item.sampleProducts || []).some(product => scope.model.test(norm(product.name)))));
+          if (items.length) return { ...result, items, total: items.length };
+          return { type: "suggestions", total: 0, items: [], matchTier: "product_unconfirmed",
+            notice: "Точное совпадение не подтверждено. Уточните модель или введите артикул." };
+        }
+      }
+      return searchCatalog(parsed, limit, retryTranslit);
+    }
+
+    function searchCatalog(parsed, limit, retryTranslit) {
+      if (trace) {
+        const subject = subjectOf(parsed.searchText, parsed.semanticTokens);
+        const word = parsed.semanticTokens.find(token => processTerm(token) === subject);
+        const families = familiesForSubject(word, subject);
+        trace({ stage: "parsed", ...parsed, subject,
+          complement: parsed.searchText.split(relation).slice(1), families: [...families] });
+        trace({ stage: "title_and", candidates: skuMs.search(parsed.semanticTokens.join(" "), {
+          prefix: false, fuzzy: false, combineWith: "AND",
+        }).map(row => ({
+          sku: row.id, title: exact[row.id][0], head: titleHeads.get(row.id), match: row.match,
+          families: skuFamilyIds(row.id), subgroup: skuSubgroups[row.id], score: row.score,
+          role: matchesSkuSubject(row.id, subject, families) ? "primary" : "subject_mismatch",
+        })) });
+      }
+      if (!parsed.raw) return { type: "suggestions", total: 0, items: [] };
+
+      // TIER 1: Exact SKU lookup
+      if (parsed.isSku && (parsed.skuCandidate.length >= 5 || Object.prototype.hasOwnProperty.call(exact, parsed.skuCandidate))) {
+        if (Object.prototype.hasOwnProperty.call(exact, parsed.skuCandidate)) {
+          return { type: "exact", ...makeProduct(parsed.skuCandidate, exact[parsed.skuCandidate]), total: 1 };
+        }
+        return { type: "exact-not-found", sku: parsed.skuCandidate, total: 0 };
+      }
+
+      const qNorm = parsed.normalized;
+      const qSearch = parsed.searchNorm || qNorm;
+      if (!qNorm) return { type: "suggestions", total: 0, items: [] };
+
+      // Pre-evaluate services (STRONG vs FUZZY)
+      const svcMatch = matchServicesDetailed(parsed);
+      if (parsed.isOutOfScope) {
+        svcMatch.strong = svcMatch.strong.filter(s => s._svcVia === "onsite_question" ||
+          (parsed.hasServicePrefix && ["exact", "stem"].includes(s._svcVia)));
+        if (!svcMatch.strong.length) {
+          return { type: "suggestions", total: 0, items: [], matchTier: "out_of_scope" };
+        }
+      }
+
+      // TIER 2A: Explicit conversational service request ("где туалет", "как пройти к кассе", "оформить доставку")
+      if ((parsed.hasServicePrefix || parsed.serviceQuestion) && svcMatch.strong.length && !parsed.hasProductModifier) {
+        const items = svcMatch.strong.map(s => ({ ...s, serviceIntent: true }));
+        return { type: "suggestions", total: items.length, items: items.slice(0, limit), matchTier: "service_explicit" };
+      }
+
+      // TIER 3: Exact department / map-block query
+      const deptIds = resolveDepartmentIds(qSearch);
+      if (deptIds.length && !parsed.constraints.length) {
+        const subItems = deptIds.flatMap(id => listSubgroups(id));
+        const items = dedupItems(subItems).map(stripItem);
+        return {
+          type: "suggestions",
+          total: items.length,
+          items: items.slice(0, limit),
+          matchTier: "department",
+          departmentIds: deptIds,
+        };
+      }
+
+      const task = !svcMatch.strong.length && taskCategories(parsed);
+      if (task?.length) return {
+        type: "suggestions", total: task.length, items: task.slice(0, limit).map(stripItem),
+        matchTier: "catalog_task", ambiguous: task.length > 1,
+        notice: "Подходящие категории по назначению. Сверьте характеристики перед выбором.",
+      };
+
+      // TIER 4: Constrained queries (dimensions, threads, fractions, units, codes, brands)
+      if (parsed.constraints.length > 0 && !svcMatch.strong.length) {
+        if (parsed.constraints.every(c => c.kind === "code")) {
+          const official = (catExactName.get(qSearch) || []).map(id => byId.get(id))
+            .filter(c => norm(c.label) === qSearch);
+          if (official.length) return {
+            type: "suggestions",
+            total: official.length,
+            items: official.slice(0, limit).map(stripItem),
+            matchTier: "catalog_label",
+          };
+        }
+        const subject = subjectOf(parsed.searchText, parsed.semanticTokens);
+        const subjectWord = parsed.semanticTokens.find(word => processTerm(word) === subject);
+        const subjectFamilies = subject ? familiesForSubject(subjectWord, subject) : new Set();
+        const exactScope = new Set(parsed.semanticTokens.length > 1 ? (catStemName.get(stemKey(parsed.semanticTokens.join(" "))) || [])
+          .filter(id => byId.get(id)?.kind === "family" && subjectOf(byId.get(id).label) === subject) : []);
+        const activeScope = exactScope.size ? exactScope : subjectFamilies;
+        const strictSubject = exactScope.size > 0 || subjectFamilies.size > 0 && (parsed.semanticTokens.length === 1 ||
+          parsed.semanticTokens.filter(word => processTerm(word) !== subject).every(word => isDescriptor(word) || GENERIC_HEAD_STOP.has(word)));
+        const searchConstrained = (words, fuzzy = false, or = false) => findSkusWithConstraints(
+          words, parsed.constraints, fuzzy, or, {
+            subject: strictSubject ? subject : null,
+            subjectFamilies: activeScope,
+            expandFamilies: strictSubject && !fuzzy && !or,
+            requireFamily: exactScope.size > 0 && (words.length === 1 || fuzzy || or),
+          });
+        let { matched, semanticOnly, scoreMap } = searchConstrained(parsed.semanticTokens);
+        let tierHit = "constrained_sku";
+        // Stage C1: If strict AND returned 0, try transposition repair + fuzzy AND (still enforcing ALL constraints!)
+        const repC = matched.length ? { changed: false } : repairTransposedTokens(parsed.semanticTokens);
+        const semForC = repC.changed ? repC.tokens : parsed.semanticTokens;
+        if (!matched.length && semForC.length) {
+          if (repC.changed) {
+            const rRep = searchConstrained(semForC);
+            if (rRep.matched.length) {
+              matched = rRep.matched;
+              semanticOnly = rRep.semanticOnly;
+              scoreMap = rRep.scoreMap;
+              tierHit = "constrained_sku_transposed";
+            }
+          }
+          if (!matched.length) {
+            const rFuzz = searchConstrained(semForC, true);
+            if (rFuzz.matched.length) {
+              matched = rFuzz.matched;
+              semanticOnly = rFuzz.semanticOnly;
+              scoreMap = rFuzz.scoreMap;
+              tierHit = "constrained_sku_fuzzy";
+            }
+          }
+        }
+        // Stage C2: If still 0 on multi-word semanticTokens, try high-coverage OR (still enforcing ALL constraints!)
+        if (!matched.length && semForC.length >= 2) {
+            const rOr = searchConstrained(semForC, true, true);
+          if (rOr.matched.length) {
+            matched = rOr.matched;
+            semanticOnly = rOr.semanticOnly;
+            scoreMap = rOr.scoreMap;
+            tierHit = "constrained_sku_or";
+          }
+        }
+        if (!matched.length && strictSubject && semForC.length > 1) {
+          const bySubject = searchConstrained([subjectWord]);
+          if (bySubject.matched.length) {
+            matched = bySubject.matched;
+            scoreMap = bySubject.scoreMap;
+            tierHit = "constrained_sku_head";
+          }
+        }
+        if (!matched.length && parsed.semanticTokens.length > 1) {
+          const confirmed = retrieveCategories(parsed.semanticTokens.join(" "), false)
+            .filter(({ c, isFull }) => isFull && c.kind !== "subgroup" &&
+              (!strictSubject || subjectFamilies.has(c.id)));
+          if (confirmed.length) {
+            const ids = new Set(confirmed.map(({ c }) => c.id));
+            const byFamily = findSkusWithConstraints(parsed.semanticTokens, parsed.constraints, false, false, {
+              subject, subjectFamilies: ids, expandFamilies: true,
+            });
+            if (byFamily.matched.length) {
+              matched = byFamily.matched;
+              scoreMap = byFamily.scoreMap;
+              for (const id of ids) subjectFamilies.add(id);
+              tierHit = "constrained_sku_head";
+            }
+          }
+        }
+        if (!matched.length && !exactScope.size && parsed.purposeHeadTokens.length === 1 && semForC.length >= 2) {
+          const rHead = findSkusWithConstraints(parsed.purposeHeadTokens, parsed.constraints);
+          if (rHead.matched.length) {
+            matched = rHead.matched;
+            scoreMap = rHead.scoreMap;
+            tierHit = "constrained_sku_head";
+          }
+        }
+        if (matched.length > 0) {
+          const omitted = exactScope.size ? [] : parsed.semanticTokens.filter(word => word !== subjectWord);
+          const compatibility = parsed.searchText.match(/\s(?:под|для)\s+(.+)$/i)?.[1];
+          const measurements = new Set(["dim", "dim_mm", "unit", "thread", "thread_length", "frac", "square_mm"]);
+          const scoped = compatibility && extractSpecs(compatibility).some(spec => measurements.has(spec.kind)) ||
+            matched.some(sku => {
+              const title = skuConstraintIndex.get(sku)?.rawLow || "";
+              const boundary = title.search(/\s(?:под|для|д(?=\/))(?=\s|\/)/i);
+              if (boundary < 0) return false;
+              const ownTitle = title.slice(0, boundary);
+              const ownSpecs = new Set(extractSpecs(ownTitle).map(spec => `${spec.kind}:${spec.key}`));
+              return parsed.constraints.some(spec => measurements.has(spec.kind) &&
+                !skuMatchesConstraint(null, ownSpecs, spec, ownTitle, brandTranslit));
+            });
+          const partial = scoped ? {
+            notice: "Сверьте, к какому изделию относится размер в названии.",
+            relaxed: { dropped: [], kept: parsed.searchText, reason: "attribute_scope_unverified" },
+          } : tierHit === "constrained_sku_head" && omitted.length
+            ? {
+              notice: `Параметры совпали. Уточните ${omitted.map(word => `«${word}»`).join(", ")} перед выбором.`,
+              relaxed: { dropped: omitted, kept: subjectWord, reason: "unverified_modifier" },
+            }
+            : {};
+          if (matched.length <= 3) {
+            const prods = matched.map(sku => makeProduct(sku, exact[sku]));
+            return {
+              type: "products",
+              total: prods.length,
+              items: prods.slice(0, limit),
+              matchTier: tierHit + "_exact",
+              ...partial,
+            };
+          }
+          const groups = dynamicGroupFromSkus(matched, parsed.raw, Math.max(limit, 12), scoreMap, activeScope);
+          return {
+            type: "suggestions",
+            total: groups.length,
+            matchedSkuCount: matched.length,
+            items: groups.slice(0, limit).map(stripItem),
+            matchTier: tierHit + "_grouped",
+            ...partial,
+          };
+        }
+        // ZERO SKUs matched ALL constraints!
+        // NEVER silently drop size/attribute — relax explicitly with user-facing notice!
+        const codeSemantic = parsed.constraints.filter(c => c.kind === "code").map(c => c.raw);
+        const relaxSemanticTokens = parsed.semanticTokens.length ? parsed.semanticTokens : codeSemantic;
+        const semanticStr = relaxSemanticTokens.join(" ");
+        if (semanticStr.length >= 3) {
+          const droppedConstraints = parsed.semanticTokens.length
+            ? parsed.constraints
+            : parsed.constraints.filter(c => c.kind !== "code");
+          const droppedLabels = droppedConstraints.map(c => c.raw);
+          if (droppedLabels.length) {
+            const relCats = retrieveCategories(semanticStr, false);
+            const subjectCats = exactScope.size ? [...exactScope].map(id => ({ c: byId.get(id) })) :
+              strictSubject ? retrieveCategories(subjectWord, false).filter(({ c }) =>
+                subjectFamilies.has(c.id) || subjectOf(c.label) === subject) : relCats;
+            let relItems = subjectCats.map(x => stripItem(x.c));
+            if (!relItems.length && semanticOnly.length) {
+              relItems = dynamicGroupFromSkus(semanticOnly, semanticStr, Math.max(limit, 12), scoreMap).map(stripItem);
+            }
+            if (!relItems.length && !strictSubject) {
+              const fbSkus = skuMs.search(semanticStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" }).slice(0, 600);
+              if (fbSkus.length) {
+                relItems = dynamicGroupFromSkus(fbSkus.map(r => r.id), semanticStr, Math.max(limit, 12)).map(stripItem);
+              }
+            }
+            if (!relItems.length && relaxSemanticTokens.length >= 2) {
+              const fbNat = searchSkusNatural(relaxSemanticTokens, true, 0.5);
+              if (fbNat.length) {
+                const sm = new Map(fbNat.map(r => [r.id, r.score]));
+                relItems = dynamicGroupFromSkus(fbNat.map(r => r.id), semanticStr, Math.max(limit, 12), sm).map(stripItem);
+              }
+            }
+            if (relItems.length) {
+              const items = dedupItems(relItems);
+              return {
+                type: "suggestions",
+                total: items.length,
+                items: items.slice(0, limit),
+                matchTier: "constrained_relaxed",
+                relaxed: { dropped: droppedLabels, kept: semanticStr, reason: "no_exact_attribute_match" },
+                notice: `По параметрам «${droppedLabels.join(", ")}» точных совпадений нет — показаны ближайшие группы по «${semanticStr}»`,
+              };
+            }
+          }
+        }
+      }
+
+      // TIER 5A: Direct non-fuzzy catalog retrieval (categories + dictionary + exact/stem)
+      let directCats = retrieveCategories(qSearch, false);
+      if (trace) trace({ stage: "categories", candidates: directCats.map(({ c, source, score, isFull }) =>
+        ({ id: c.id, label: c.label, source, score, isFull })) });
+      if (!directCats.length && parsed.wrapperStripped && parsed.semanticTokens.length) {
+        const semStr = parsed.semanticTokens.join(" ");
+        if (semStr !== qSearch) directCats = retrieveCategories(semStr, false);
+      }
+      const phraseCategories = directCats;
+      if (!directCats.some(row => row.isFull) && !svcMatch.strong.length) {
+        const embedded = embeddedDirections(parsed);
+        if (embedded.length) return {
+          type: "suggestions", total: embedded.length, items: embedded.slice(0, limit).map(stripItem),
+          matchTier: "explicit_product_phrase", ambiguous: embedded.length > 1,
+        };
+      }
+      if (directCats.length && parsed.semanticTokens.length > 1 && relation.test(parsed.searchText)) {
+        const head = subjectOf(parsed.searchText, parsed.semanticTokens);
+        const word = parsed.semanticTokens.find(token => processTerm(token) === head);
+        const families = word ? familiesForSubject(word, head) : new Set();
+        const compatibility = parsed.searchText.match(/\s(?:для|к)\s+(.+)$/i)?.[1];
+        const objects = compatibility ? new Set(stemPhrase(compatibility)) : new Set();
+        const scoped = directCats.filter(({ c }) => subjectOf(c.label) === head || !objects.has(subjectOf(c.label)));
+        const supported = scoped.filter(({ c }) => families.has(c.id) || subjectOf(c.label) === head);
+        const unrelated = scoped.filter(({ c, isFull }) => isFull && !isComplement(c.label, head));
+        // A full phrase synonym may use a different name. Partial title context alone cannot change subjects.
+        if (supported.length) directCats = supported.concat(unrelated.filter(row => !supported.includes(row)));
+        else if (!unrelated.length && families.size) directCats = [];
+        else directCats = scoped;
+      }
+
+      // TIER 2B: Strong service match resolution (anti-hijack & honest product+service disambiguation)
+      if (svcMatch.strong.length && !parsed.hasProductModifier) {
+        const isDictOverlap = Boolean(dictExact.get(qNorm)?.serviceOverlap);
+        const exactProdHit = directCats.some(x => x.isFull || x.source === "cat_exact" || x.source === "dict_exact");
+        if (isDictOverlap && directCats.length) {
+          // Explicit overlap term (e.g. "колер", "лифт", "подиум"): show BOTH product & service!
+          const mixed = dedupItems([
+            ...directCats.slice(0, 3).map(x => stripItem(x.c)),
+            ...svcMatch.strong.slice(0, 2).map(s => ({ ...s, serviceIntent: true })),
+            ...directCats.slice(3, 6).map(x => stripItem(x.c)),
+          ]);
+          return {
+            type: "suggestions",
+            total: mixed.length,
+            items: mixed.slice(0, limit),
+            matchTier: "disambiguate_service_product",
+            ambiguous: true,
+            notice: "Уточните: ищете товар в отделе или сервис магазина?",
+          };
+        }
+        if (exactProdHit && directCats.length && svcMatch.strong[0]._svcVia !== "exact") {
+          const mixed = dedupItems([
+            ...svcMatch.strong.slice(0, 2).map(s => ({ ...s, serviceIntent: true })),
+            ...directCats.slice(0, 4).map(x => stripItem(x.c)),
+          ]);
+          return {
+            type: "suggestions",
+            total: mixed.length,
+            items: mixed.slice(0, limit),
+            matchTier: "disambiguate_service_product",
+            ambiguous: true,
+            notice: "Уточните: сервис магазина или товар в отделе?",
+          };
+        }
+        // Exact non-overlap service alias (e.g., "колеровка", "туалет", "касса", "доставка"):
+        // service leads first; if related product category also exists, offer it below.
+        const items = dedupItems([
+          ...svcMatch.strong.map(s => ({ ...s, serviceIntent: true })),
+          ...(directCats.filter(x => x.isFull || ["cat_exact", "dict_exact", "cat_stem", "dict_stem"].includes(x.source) ||
+              tokens(qNorm).every(w => tokens(norm(x.c.label)).some(l => processTerm(l) === processTerm(w))))
+            .slice(0, 2).map(x => stripItem(x.c))),
+        ]);
+        return { type: "suggestions", total: items.length, items: items.slice(0, limit), matchTier: "service_exact" };
+      }
+
+      const specific = !svcMatch.strong.length && specificDirections(parsed, phraseCategories);
+      if (specific) return {
+        type: "suggestions", total: specific.length, items: specific.slice(0, limit),
+        matchTier: specific.length ? "catalog_title_evidence" : "compatibility_unconfirmed",
+        ambiguous: specific.length > 1,
+        ...(!specific.length ? { notice: "Уточните тип или модель изделия." } : {}),
+      };
+
+      if (directCats.length) {
+        const words = parsed.semanticTokens;
+        const subject = subjectOf(parsed.searchText, words);
+        const subjectWord = words.find(word => processTerm(word) === subject);
+        const families = subjectWord ? familiesForSubject(subjectWord, subject) : new Set();
+        const single = words.length === 1 && !parsed.constraints.length;
+        const broad = single && dictExact.get(qNorm)?.kind === "broad";
+        if (broad) {
+          const items = groupDirections(dictExact.get(qNorm).ids.map(id => stripItem(byId.get(id))));
+          return {
+            type: "suggestions", total: items.length, items: items.slice(0, limit),
+            matchTier: "catalog_direct", ambiguous: true, notice: "Уточните, какой товар вы ищете",
+          };
+        }
+        const full = directCats.some(item => item.isFull);
+        const literalFamily = single && directCats.some(({ c }) => c.kind === "family" && norm(c.label) === subjectWord);
+        const strictTitles = subject
+          ? skuMs.search(words.join(" "), { prefix: false, fuzzy: false, combineWith: "AND" })
+            .filter(row => literalFamily ? titleHeads.get(row.id) === subject : matchesSkuSubject(row.id, subject, families))
+          : [];
+        // A single unknown word that only prefix-matches a stem is more likely a typo of a dictionary word.
+        if (single && !full && !strictTitles.length && words[0].length >= 5 && directCats.length < 3 && directCats.every(row => row.source === "cat_ms") && !knownStem(processTerm(words[0]))) {
+          const typo = typoResult(qNorm, svcMatch, limit);
+          if (typo) return typo;
+        }
+        const primary = single ? directCats.filter(({ c, isFull }) =>
+          !isComplement(c.label, subject) && (subjectOf(c.label) === subject ||
+            (!literalFamily && isFull))) : directCats;
+        const ranked = primary.length ? primary : directCats;
+        // A primary title match is required for a title-only direction. A confirmed family
+        // may already represent those SKUs; keep the family card and its established addresses.
+        const covered = new Set(ranked.flatMap(({ c }) => [c.id, ...(c.kind === "family"
+          ? c.subgroups.map(sub => `subgroup-${c.dept}-${sub}:${c.id}`) : [])]));
+        const titles = dynamicGroupFromSkus(strictTitles.map(row => row.id), parsed.raw, Infinity,
+          new Map(strictTitles.map(row => [row.id, row.score])), families.size ? families : null)
+          .filter(c => {
+            if (covered.has(c.categoryId)) return false;
+            const subgroupOnly = byId.get(c.categoryId)?.kind === "subgroup";
+            if (!subgroupOnly) return true;
+            if (single && c.count < 2 && c.label === byId.get(c.categoryId).label) return false;
+            return !ranked.some(({ c: other }) => other.dept === c.dept &&
+              (other.subgroups || []).some(sub => c.subgroups.includes(sub)));
+          });
+        const categories = diversify(ranked, qNorm, limit).items.map(({ c }) => {
+          const item = stripItem(c);
+          if (item.dept === 2 && item.label === "Брусок") item.label = "Деревянный брусок";
+          return item;
+        });
+        const titleItems = titles.map(group => stripItem(single ? labelTitleMatch(group, subject) : group));
+        const supportedCategory = primary.length > 0 && single;
+        const primaryIds = new Set(ranked.filter(({ c, isFull, source }) => subjectOf(c.label) === subject ||
+          (isFull && source !== "dict_exact" && source !== "dict_stem") ||
+          !titles.length || dictExact.get(qNorm)?.kind === "ambiguous").map(({ c }) => c.id));
+        const narrow = categories.filter(item => item.kind !== "subgroup" && primaryIds.has(item.id));
+        const remaining = categories.filter(item => !narrow.includes(item) &&
+          !(item.kind === "subgroup" && narrow.some(c => c.dept === item.dept &&
+            item.subgroups.every(sub => c.subgroups.includes(sub)))));
+        const first = new Map();
+        for (const item of titleItems) {
+          if (!narrow.some(category => category.dept === item.dept) && !first.has(item.dept)) first.set(item.dept, item);
+        }
+        const additions = [...first.values()];
+        const reserved = Math.max(0, Math.min(2, 6 - narrow.length));
+        const ordered = supportedCategory
+          ? [...narrow, ...additions.slice(0, reserved), ...remaining, ...titleItems]
+          : full ? [...categories, ...titleItems] : [...titleItems, ...categories];
+        const combined = single ? groupDirections([...new Map(ordered.map(item => [item.id, item])).values()]) : dedupItems(ordered);
+        const shown = combined.slice(0, limit);
+        if (trace) trace({ stage: "catalog_direct_order", beforeLimit: combined.map(item => item.id),
+          excluded: directCats.filter(({ c }) => !combined.some(item => item.id === c.id || item.categoryId === c.id))
+            .map(({ c }) => ({ id: c.id, reason: "role_filter_or_merge" })) });
+        const ambiguous = shown.length > 1 && (single || new Set(shown.map(item => item.dept)).size > 1);
+        if (single && ambiguous) {
+          for (const item of shown) item.catalogDirection = true;
+        }
+        return {
+          type: "suggestions", total: combined.length, items: shown, matchTier: "catalog_direct",
+          ...(ambiguous ? { ambiguous: true, notice: "Уточните, какой товар вы ищете" } : {}),
+        };
+      }
+
+      // Check SKU titles directly (non-fuzzy) before attempting layout/typo/fuzzy service!
+      const repSem = repairTransposedTokens(parsed.semanticTokens);
+      const effSemTokens = repSem.changed ? repSem.tokens : parsed.semanticTokens;
+      const effSearch = repSem.changed ? effSemTokens.join(" ") : qSearch;
+
+      if (parsed.allTokens.length && qSearch.length >= 3) {
+        const semStr = parsed.semanticTokens.join(" ");
+        let skuHits = skuMs.search(qSearch, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" }).slice(0, 1200);
+        if (!skuHits.length && semStr.length >= 3 && semStr !== qSearch) {
+          skuHits = skuMs.search(semStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" }).slice(0, 1200);
+        }
+        if (!skuHits.length && repSem.changed) {
+          const typo = typoResult(qNorm, svcMatch, limit);
+          if (typo) return typo;
+        }
+        // If transposition repair fixed a typo, try exact AND on repaired tokens before OR/fuzzy
+        if (!skuHits.length && repSem.changed && effSemTokens.length) {
+          skuHits = skuMs.search(effSemTokens.join(" "), { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" }).slice(0, 1200);
+        }
+        if (skuHits.length > 0) {
+          const subject = subjectOf(parsed.searchText, parsed.semanticTokens);
+          const subjectWord = parsed.semanticTokens.find(word => processTerm(word) === subject);
+          const subjectFamilies = subjectWord ? familiesForSubject(subjectWord, subject) : new Set();
+          const related = relation.test(parsed.searchText) && subject
+            ? skuHits.filter(row => matchesSkuSubject(row.id, subject, subjectFamilies)) : [];
+          if (related.length) skuHits = related;
+          const isSingleWord = parsed.allTokens.length === 1;
+          const exactWordInTitles = !isSingleWord || skuHits.slice(0, 10).some(r =>
+            tokens(cleanTitleForIndex(exact[r.id]?.[0] || "")).includes(qNorm)
+          );
+          if (!(isSingleWord && skuHits.length <= 3 && !exactWordInTitles && svcMatch.fuzzy.length)) {
+            if (skuHits.length <= 3) {
+              const prods = skuHits.map(r => makeProduct(r.id, exact[r.id]));
+              return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: repSem.changed ? "sku_transposed_direct" : "sku_direct" };
+            }
+            const scoreMap = new Map(skuHits.map(r => [r.id, r.score]));
+            const groups = dynamicGroupFromSkus(skuHits.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap,
+              related.length ? subjectFamilies : null);
+            if (groups.length) {
+              return {
+                type: "suggestions",
+                total: groups.length,
+                matchedSkuCount: skuHits.length,
+                items: groups.slice(0, limit).map(stripItem),
+                matchTier: repSem.changed ? "sku_transposed_grouped" : "sku_grouped",
+              };
+            }
+          }
+        }
+        // Stage A: Multi-word semantic BM25 OR (non-fuzzy — fixes overstrict AND on natural buyer queries!)
+        if (effSemTokens.length >= 2) {
+          const orHits = searchSkusNatural(effSemTokens, false, 0.5, subjectOf(parsed.searchText, effSemTokens));
+          if (orHits.length) {
+            const scoreMap = new Map(orHits.map(r => [r.id, r.score]));
+            const groups = dynamicGroupFromSkus(orHits.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap);
+            if (groups.length) {
+              return {
+                type: "suggestions",
+                total: groups.length,
+                matchedSkuCount: orHits.length,
+                items: groups.slice(0, limit).map(stripItem),
+                matchTier: "sku_partial_grouped",
+                notice: `Показаны ближайшие совпадения по части запроса «${parsed.raw}»`,
+              };
+            }
+          }
+        }
+      }
+
+      // Stage A2: Guarded Category-Head OR fallback (for short descriptive phrases like "тяпка для работы на грядках", "плиткорез для кафеля")
+      if (!parsed.isOutOfScope && effSemTokens.length >= 2 && effSemTokens.length <= 5) {
+        const candidates = retrieveCategoryHeadOr(effSemTokens, false);
+        const subject = subjectOf(parsed.searchText, effSemTokens);
+        const named = relation.test(parsed.searchText) ? candidates.filter(({ c }) =>
+          c.kind !== "subgroup" && stemKey(c.label) === subject) : [];
+        const headCats = named.length ? named : candidates;
+        if (headCats.length) {
+          const items = dedupItems(headCats.map(x => stripItem(x.c)));
+          return {
+            type: "suggestions",
+            total: items.length,
+            items: items.slice(0, limit),
+            notice: `Показаны подходящие категории по «${parsed.raw}»`,
+            matchTier: "catalog_head_or",
+          };
+        }
+      }
+
+      // Layout swap recovery (EN -> RU) if original was pure Latin and yielded NO catalog match
+      if (parsed.layoutNorm && parsed.layoutNorm !== qNorm) {
+        const altDeptIds = resolveDepartmentIds(parsed.layoutNorm);
+        if (altDeptIds.length) {
+          const items = dedupItems(altDeptIds.flatMap(id => listSubgroups(id))).map(stripItem);
+          return {
+            type: "suggestions",
+            total: items.length,
+            items: items.slice(0, limit),
+            corrected: parsed.layoutCandidate,
+            notice: `Показаны результаты для «${parsed.layoutCandidate}»`,
+            matchTier: "layout_department",
+          };
+        }
+        const altDirect = retrieveCategories(parsed.layoutNorm, false);
+        if (altDirect.length) {
+          const items = dedupItems(altDirect.map(x => stripItem(x.c)));
+          return {
+            type: "suggestions",
+            total: items.length,
+            items: items.slice(0, limit),
+            corrected: parsed.layoutCandidate,
+            notice: `Показаны результаты для «${parsed.layoutCandidate}»`,
+            matchTier: "layout_catalog",
+          };
+        }
+        const altSku = skuMs.search(parsed.layoutNorm, { prefix: true, fuzzy: false, combineWith: "AND" }).slice(0, 600);
+        if (altSku.length) {
+          const groups = dynamicGroupFromSkus(altSku.map(r => r.id), parsed.layoutCandidate, Math.max(limit, 12));
+          if (groups.length) {
+            return {
+              type: "suggestions",
+              total: groups.length,
+              items: groups.slice(0, limit).map(stripItem),
+              corrected: parsed.layoutCandidate,
+              notice: `Показаны результаты для «${parsed.layoutCandidate}»`,
+              matchTier: "layout_sku",
+            };
+          }
+        }
+        // Check layout-swapped typo recovery on categories/dictionary before service fuzzy
+        const altTypo = findTypoCandidates(parsed.layoutNorm);
+        if (altTypo.length) {
+          const altIds = [...new Set(altTypo.flatMap(h => h.ids))];
+          const items = dedupItems(altIds.map(id => byId.get(id)).filter(Boolean)).map(stripItem);
+          if (items.length) {
+            return {
+              type: "suggestions",
+              total: items.length,
+              items: items.slice(0, limit),
+              corrected: altTypo[0].term,
+              notice: `Показаны результаты для «${altTypo[0].term}»`,
+              matchTier: "layout_typo",
+            };
+          }
+        }
+      }
+
+      const typo = typoResult(qNorm, svcMatch, limit);
+      if (typo) return typo;
+
+      // Fuzzy SERVICE fallback ONLY when NO exact/stem/dict/SKU/typo catalog match exists!
+      // (e.g., "каса" -> Кассы, "туолет" -> Туалет, "даставка" -> Доставка, "ливт" -> Лифт)
+      if (svcMatch.fuzzy.length && !parsed.hasProductModifier) {
+        const items = svcMatch.fuzzy.map(s => ({ ...s, serviceIntent: true }));
+        return {
+          type: "suggestions",
+          total: items.length,
+          items: items.slice(0, limit),
+          corrected: items[0].name,
+          notice: `Показан сервис «${items[0].name}»`,
+          matchTier: "service_fuzzy",
+        };
+      }
+
+      // Stage B1: Fuzzy category retrieval
+      let fuzzyCats = retrieveCategories(effSearch, true);
+      if (!fuzzyCats.length && effSemTokens.length >= 2) {
+        fuzzyCats = retrieveCategoryHeadOr(effSemTokens, true);
+      }
+      if (fuzzyCats.length) {
+        const items = dedupItems(fuzzyCats.map(x => stripItem(x.c)));
+        return {
+          type: "suggestions",
+          total: items.length,
+          items: items.slice(0, limit),
+          corrected: items[0].label,
+          notice: `Показаны ближайшие категории для «${parsed.raw}»`,
+          matchTier: "catalog_fuzzy",
+        };
+      }
+      // For long single-word 2-char typos (len >= 8), also scan dictionary & category words at dist <= 2
+      if (!qNorm.includes(" ") && qNorm.length >= 8) {
+        const d2Hits = [];
+        for (let len = qNorm.length - 2; len <= qNorm.length + 2; len++) {
+          for (const t of catWordByLen.get(len) || []) {
+            if (dist(qNorm, t) <= 2) d2Hits.push({ term: t, ids: catWordToIds.get(t) || [] });
+          }
+          for (const t of dictByLen.get(len) || []) {
+            if (dist(qNorm, t) <= 2) d2Hits.push({ term: t, ids: dictExact.get(t)?.ids || [] });
+          }
+        }
+        if (d2Hits.length) {
+          const ids = [...new Set(d2Hits.flatMap(h => h.ids))];
+          const items = dedupItems(ids.map(id => byId.get(id)).filter(Boolean)).map(stripItem);
+          if (items.length) {
+            return {
+              type: "suggestions",
+              total: items.length,
+              items: items.slice(0, limit),
+              corrected: d2Hits[0].term,
+              notice: `Показаны результаты для «${d2Hits[0].term}»`,
+              matchTier: "typo_dist2",
+            };
+          }
+        }
+      }
+
+      // Stage B2: Fuzzy SKU AND
+      const fuzzySkus = skuMs.search(effSearch, {
+        prefix: term => term.length >= 4,
+        fuzzy: term => fuzzyMaxFor(term),
+        combineWith: "AND",
+      }).slice(0, 600);
+      if (fuzzySkus.length) {
+        const scoreMap = new Map(fuzzySkus.map(r => [r.id, r.score]));
+        const groups = dynamicGroupFromSkus(fuzzySkus.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap);
+        if (groups.length) {
+          return {
+            type: "suggestions",
+            total: groups.length,
+            items: groups.slice(0, limit).map(stripItem),
+            notice: `Показаны ближайшие совпадения для «${parsed.raw}»`,
+            matchTier: "sku_fuzzy",
+          };
+        }
+      }
+
+      // Stage B3: Multi-word fuzzy BM25 OR (fixes natural descriptive queries with typos!)
+      if (effSemTokens.length >= 2) {
+        const fuzzyNat = searchSkusNatural(effSemTokens, true, 0.5, subjectOf(parsed.searchText, effSemTokens));
+        if (fuzzyNat.length) {
+          const scoreMap = new Map(fuzzyNat.map(r => [r.id, r.score]));
+          const groups = dynamicGroupFromSkus(fuzzyNat.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap);
+          if (groups.length) {
+            return {
+              type: "suggestions",
+              total: groups.length,
+              matchedSkuCount: fuzzyNat.length,
+              items: groups.slice(0, limit).map(stripItem),
+              notice: `Показаны ближайшие совпадения для «${parsed.raw}»`,
+              matchTier: "sku_fuzzy_natural",
+            };
+          }
+        }
+      }
+
+      if (!parsed.constraints.length && parsed.purposeHeadTokens.length === 1) {
+        const head = parsed.purposeHeadTokens[0];
+        const hits = skuMs.search(head, { prefix: false, fuzzy: false }).slice(0, 500);
+        const titleHits = hits.filter(r => tokens(cleanTitleForIndex(exact[r.id]?.[0])).slice(0, 2)
+          .some(t => processTerm(t) === processTerm(head)));
+        if (titleHits.length) {
+          const scores = new Map(titleHits.map(r => [r.id, r.score]));
+          const groups = dynamicGroupFromSkus(titleHits.map(r => r.id), parsed.raw, limit, scores);
+          if (groups.length) return {
+            type: "suggestions",
+            total: groups.length,
+            items: groups.map(stripItem),
+            notice: "Найдены совпадения по названию. Уточните назначение перед выбором.",
+            matchTier: "sku_purpose_head",
+          };
+        }
+      }
+
+      if (retryTranslit) {
+        let changed = false;
+        const alternative = parsed.mixedFixed.replace(/\b[a-z]{3,}\b/gi, word => {
+          const lower = word.toLowerCase();
+          const match = !knownBrands.has(lower) && translit.get(lower);
+          if (match) changed = true;
+          return match || word;
+        });
+        if (changed) {
+          const corrected = search(alternative, limit, false);
+          if (corrected.items?.length && !corrected.items[0].serviceIntent) return {
+            ...corrected, corrected: alternative, matchTier: "translit_" + corrected.matchTier,
+            notice: corrected.notice || `Показаны результаты для «${alternative}»`,
+          };
+        }
+      }
+
+      // Partial recovery requires a confirmed noun in the catalog or in the primary title.
+      // Keep parameter/purpose relaxation visible and leave truly unsupported queries empty.
+      if (parsed.semanticTokens.length >= 2 && !parsed.constraints.some(spec => spec.kind === "brand")) {
+        const head = subjectOf(parsed.searchText, parsed.semanticTokens);
+        const word = parsed.semanticTokens.find(token => processTerm(token) === head);
+        const subjectFamilies = word ? familiesForSubject(word, head) : new Set();
+        const context = parsed.semanticTokens.filter(token => token !== word && !isDescriptor(token));
+        const corroboratedContext = !context.length || context.some(token => tokenExistsInIndex(token));
+        const supported = word && !isDescriptor(word) && !GENERIC_HEAD_STOP.has(word) && corroboratedContext
+          ? skuMs.search(word, { prefix: false, fuzzy: false }).filter(row => {
+            if (!matchesSkuSubject(row.id, head, subjectFamilies)) return false;
+            if (!context.length) return true;
+            const evidence = new Set(stemPhrase(exact[row.id][0]));
+            return context.some(token => evidence.has(processTerm(token)));
+          }).slice(0, 120) : [];
+        if (supported.length) {
+          const candidates = dynamicGroupFromSkus(supported.map(row => row.id), parsed.raw, limit,
+            new Map(supported.map(row => [row.id, row.score])), subjectFamilies.size ? subjectFamilies : null);
+          if (candidates.length) return {
+            type: "suggestions", total: candidates.length, items: candidates.map(stripItem),
+            matchTier: "subject_partial", notice: `Показаны совпадения по «${word}». Уточните назначение и параметры.`,
+            ...(parsed.constraints.length ? { relaxed: { dropped: parsed.constraints.map(spec => spec.raw), kept: word } } : {}),
+          };
+        }
+      }
+
+      // If the full description has no answer, find the primary item by its own title.
+      // Any omitted purpose or attribute is visible in the result.
+      if (parsed.semanticTokens.length >= 2 && !parsed.constraints.length) {
+        const alternatives = {
+          омывайка: "стеклоомывающая жидкость", "ложка для обуви": "рожок для обуви",
+          кисточка: "кисть", эпоксидка: "эпоксидная затирка", скотч: "клейкая лента",
+        };
+        const replacement = parsed.searchText.replace(/ложка для обуви|[а-я]+/gi, word => alternatives[norm(word)] || word);
+        if (replacement !== parsed.searchText) {
+          const alternative = search(replacement, limit, false);
+          if (alternative.items?.length && !alternative.items.some(item => item.serviceIntent)) return alternative;
+        }
+        const subject = subjectOf(parsed.searchText, parsed.semanticTokens);
+        const word = parsed.semanticTokens.find(token => processTerm(token) === subject);
+        const skipVerb = parsed.semanticTokens.length === 2 && /(?:ать|ить|еть)$/i.test(word) && !tokenExistsInIndex(word);
+        const heads = skipVerb
+          ? [parsed.semanticTokens[1]] : [word];
+        for (const head of heads) {
+          if (!head || isDescriptor(head) || GENERIC_HEAD_STOP.has(head)) continue;
+          const anchor = processTerm(head);
+          const qualifiers = parsed.semanticTokens.filter(token => token !== head && !isDescriptor(token) &&
+            !GENERIC_HEAD_STOP.has(token)).map(processTerm).filter(Boolean);
+          const hits = skuMs.search(head, { prefix: false, fuzzy: false }).filter(row => {
+            if (titleHeads.get(row.id) !== anchor) return false;
+            if (skipVerb) return true;
+            const subgroup = subgroupByDeptCode.get(`${exact[row.id][1]}:${skuSubgroups[row.id]}`);
+            const context = new Set(stemPhrase(`${exact[row.id][0]} ${subgroup?.label || ""}`));
+            return qualifiers.length ? qualifiers.some(term => term.length >= 3 && context.has(term)) :
+              parsed.semanticTokens.some(token => GENERIC_HEAD_STOP.has(token));
+          });
+          if (!hits.length) continue;
+          const groups = dynamicGroupFromSkus(hits.map(row => row.id), parsed.raw, limit,
+            new Map(hits.map(row => [row.id, row.score])), familiesForSubject(head, anchor));
+          if (groups.length) return {
+            type: "suggestions", total: groups.length, items: groups.map(stripItem),
+            matchTier: "confirmed_subject", notice: `Найдены товары по «${head}». Уточните назначение и параметры.`,
+          };
+        }
+      }
+
+      return { type: "suggestions", total: 0, items: [], matchTier: "none" };
+    }
+
+    function select(id) {
+      return byId.get(id) || dynamicById.get(id) || null;
+    }
+
+    function findProducts(query, limit = 8, dept = null, subgroup = null) {
+      const parsed = parseQuery(query, knownBrands);
+      const { matched } = findSkusWithConstraints(parsed.semanticTokens, parsed.constraints, false);
+      const filtered = matched.filter(sku => {
+        const e = exact[sku];
+        if (!e) return false;
+        if (dept !== null && e[1] !== dept) return false;
+        if (subgroup !== null && skuSubgroups[sku] !== subgroup) return false;
+        return true;
+      });
+      return { type: "products", total: filtered.length, items: filtered.slice(0, limit).map(sku => makeProduct(sku, exact[sku])) };
+    }
+
+    function findCatalogGroups(query, limit = 8) {
+      const parsed = parseQuery(query, knownBrands);
+      const { matched } = findSkusWithConstraints(parsed.semanticTokens, parsed.constraints, false);
+      const groups = dynamicGroupFromSkus(matched, parsed.raw, limit);
+      return { type: "catalog_groups", total: groups.length, matchedSkuCount: matched.length, items: groups };
+    }
+
+    function getPeripheryAreas(dept) {
+      return periphery?.departmentAreas?.[dept] || [];
+    }
+
+    return {
+      search,
+      traceSearch,
+      matchServices,
+      setServices,
+      select,
+      findProducts,
+      findCatalogGroups,
+      listSubgroups,
+      getPeripheryAreas,
+      _debug: {
+        skuMs, categoryMs, processTerm, byId, dictExact, catExactName,
+        categoryCount: categoryMs.documentCount,
+        skuCount: skuMs.documentCount,
+        dictTermCount: dictExact.size,
+        brandCount: knownBrands.size,
+        lemmaMapCount: Object.keys(lemmaMap).length,
+        erpAbbrevCount: Object.keys(erpAbbrev).length,
+        brandTranslitCount: Object.keys(brandTranslit).length,
+        searchFamilyEnrichedCount: restoredFamilies.size,
+      },
+    };
+  }
+
+  return { create, norm, tokens, dist, chooseNavigation, chooseGroupNavigation };
+});

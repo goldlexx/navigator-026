@@ -1,1 +1,4600 @@
-{"items":[{"dept":1,"locations":[{"aisle":27,"floor":1}],"name":"Штукатурка универсальная","sku":"92000101","terms":["Строительные материалы","Стройматериалы"]},{"dept":2,"locations":[{"aisle":42,"floor":1}],"name":"Брус строганый","sku":"92000102","terms":["Столярные изделия","Столярные изделия"]},{"dept":3,"locations":[{"aisle":10,"floor":1}],"name":"Розетка накладная","sku":"92000103","terms":["Электрика","Электротовары"]},{"dept":4,"locations":[{"aisle":4,"floor":1}],"name":"Сверло по дереву","sku":"92000104","terms":["Инструменты","Инструменты"]},{"dept":8,"locations":[{"aisle":34,"floor":1}],"name":"Фитинг для водопровода","sku":"92000108","terms":["Водоснабжение","Водоснабжение"]},{"dept":9,"locations":[{"aisle":48,"floor":1}],"name":"Лейка садовая","sku":"92000109","terms":["Сад","Сад"]},{"dept":10,"locations":[{"aisle":15,"floor":1}],"name":"Крепёж мебельный","sku":"92000110","terms":["Скобяные изделия","Скобяные изделия"]},{"dept":11,"locations":[{"aisle":39,"floor":1}],"name":"Краска интерьерная","sku":"92000111","terms":["Краски","Краски"]},{"dept":14,"locations":[{"aisle":"DEMO","floor":1}],"name":"Контейнер для хранения","sku":"92000114","terms":["Хранение","Хранение"]},{"dept":2,"locations":[{"aisle":94,"floor":2}],"name":"Дверь межкомнатная","sku":"92000202","terms":["Столярные изделия","Двери"]},{"dept":5,"locations":[{"aisle":99,"floor":2}],"name":"Ламинат светлый дуб","sku":"92000205","terms":["Напольные покрытия","Напольные покрытия"]},{"dept":6,"locations":[{"aisle":74,"floor":2}],"name":"Плитка керамическая","sku":"92000206","terms":["Плитка","Плитка"]},{"dept":7,"locations":[{"aisle":79,"floor":2}],"name":"Унитаз напольный","sku":"92000207","terms":["Сантехника","Сантехника"]},{"dept":12,"locations":[{"aisle":59,"floor":2}],"name":"Штора однотонная","sku":"92000212","terms":["Декор","Декор"]},{"dept":13,"locations":[{"aisle":68,"floor":2}],"name":"Светильник потолочный","sku":"92000213","terms":["Освещение","Освещение"]},{"dept":14,"locations":[{"aisle":92,"floor":2}],"name":"Полка для хранения","sku":"92000214","terms":["Хранение","Хранение"]},{"dept":15,"locations":[{"aisle":89,"floor":2}],"name":"Фасад кухонный","sku":"92000215","terms":["Кухни","Кухни"]},{"dept":8,"locations":[{"aisle":35,"floor":1}],"name":"Кран шаровой","sku":"92000005","terms":["кран"]},{"dept":9,"locations":[{"aisle":48,"floor":1}],"name":"Кран для полива","sku":"92000006","terms":["кран"]},{"dept":7,"locations":[{"aisle":75,"floor":2}],"name":"Смеситель для раковины","sku":"92000007","terms":["кран"]},{"dept":14,"locations":[{"aisle":"DEMO","floor":1},{"aisle":92,"floor":2}],"name":"Короб для хранения на двух этажах","sku":"92000001","terms":["многозонный отдел"]},{"dept":15,"expoLocations":[{"aisle":89,"floor":2}],"name":"Кухня выставочная","sku":"92000002","terms":["экспозиция"]},{"dept":13,"name":"Светильник на периферии","peripheryLocations":[{"zone":"demo"}],"sku":"92000003","terms":["периферия"]},{"dept":11,"locations":[{"aisle":"PM","floor":1}],"name":"Набор для подиума","sku":"92000004","terms":["подиум"]}],"map":{"departments":{"1":"Строительные материалы","2":"Столярные изделия","3":"Электрика","4":"Инструменты","5":"Напольные покрытия","6":"Плитка","7":"Сантехника","8":"Водоснабжение","9":"Сад","10":"Скобяные изделия","11":"Краски","12":"Декор","13":"Освещение","14":"Хранение","15":"Кухни"},"locations":{"10:15":{"aisle":15,"floor":1,"label":"Мебельная фурнитура, колёса, ножки, система «Джокер»"},"11:39":{"aisle":39,"floor":1,"label":"Герметики, аэрозоли, декоративные покрытия"},"12:59":{"aisle":59,"floor":2,"label":"Обои, обои под покраску"},"13:68":{"aisle":68,"floor":2,"label":"Люстры, бра"},"14:92":{"aisle":92,"floor":2,"label":"Двери-купе, гардеробные системы"},"14:DEMO":{"label":"Выкладка отдела"},"15:89":{"aisle":89,"floor":2,"label":"Мойки, стулья, плинтус, цоколь"},"1:27":{"aisle":27,"floor":1,"label":"Пенопласт, минеральная вата, изоляция"},"2:42":{"aisle":42,"floor":1,"label":"Панели ПВХ, профили ПВХ"},"2:94":{"aisle":94,"floor":2,"label":"Межкомнатные двери, коробки, наличники, доборы"},"3:10":{"aisle":10,"floor":1,"label":"Розетки, выключатели"},"4:4":{"aisle":4,"floor":1,"label":"Плиткорезы, ножи, молотки"},"5:99":{"aisle":99,"floor":2,"label":"Кварцвинил, ПВХ-плитка, ламинат"},"6:74":{"aisle":74,"floor":2,"label":"Мозаика, декор для плитки, настенная плитка"},"7:75":{"aisle":75,"floor":2,"label":"Раковины, мебель, зеркала"},"7:79":{"aisle":79,"floor":2,"label":"Сушилки, гладильные доски, корзины для белья"},"8:34":{"aisle":34,"floor":1,"label":"Канализация, сифоны, арматура для унитаза"},"8:35":{"aisle":35,"floor":1,"label":"Трубы, шаровые краны, гибкая подводка"},"9:48":{"aisle":48,"floor":1,"label":"Насосы, аксессуары для полива"}}}}
+{
+  "categories": [
+    {
+      "dept": 9,
+      "department": "Сад",
+      "label": "Лопата",
+      "aliases": [
+        "лопата"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-9-0"
+      ],
+      "locations": [
+        {
+          "aisle": 480,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 481,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-9-0",
+      "kind": "family"
+    },
+    {
+      "dept": 9,
+      "department": "Сад",
+      "label": "Горшок цветочный",
+      "aliases": [
+        "горшок цветочный"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-9-1"
+      ],
+      "locations": [
+        {
+          "aisle": 488,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 489,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-9-1",
+      "kind": "family"
+    },
+    {
+      "dept": 3,
+      "department": "Электротовары",
+      "label": "Розетка",
+      "aliases": [
+        "розетка"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-3-0"
+      ],
+      "locations": [
+        {
+          "aisle": 360,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 361,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-3-0",
+      "kind": "family"
+    },
+    {
+      "dept": 3,
+      "department": "Электротовары",
+      "label": "Кабель",
+      "aliases": [
+        "кабель"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-3-1"
+      ],
+      "locations": [
+        {
+          "aisle": 368,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 369,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-3-1",
+      "kind": "family"
+    },
+    {
+      "dept": 11,
+      "department": "Краски",
+      "label": "Краска",
+      "aliases": [
+        "краска"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-11-0"
+      ],
+      "locations": [
+        {
+          "aisle": 520,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 521,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-11-0",
+      "kind": "family"
+    },
+    {
+      "dept": 11,
+      "department": "Краски",
+      "label": "Кисть",
+      "aliases": [
+        "кисть"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-11-1"
+      ],
+      "locations": [
+        {
+          "aisle": 528,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 529,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-11-1",
+      "kind": "family"
+    },
+    {
+      "dept": 4,
+      "department": "Инструменты",
+      "label": "Дрель",
+      "aliases": [
+        "дрель"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-4-0"
+      ],
+      "locations": [
+        {
+          "aisle": 380,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 381,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-4-0",
+      "kind": "family"
+    },
+    {
+      "dept": 4,
+      "department": "Инструменты",
+      "label": "Молоток",
+      "aliases": [
+        "молоток"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-4-1"
+      ],
+      "locations": [
+        {
+          "aisle": 388,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 389,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-4-1",
+      "kind": "family"
+    },
+    {
+      "dept": 8,
+      "department": "Водоснабжение",
+      "label": "Труба",
+      "aliases": [
+        "труба"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-8-0"
+      ],
+      "locations": [
+        {
+          "aisle": 460,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 461,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-8-0",
+      "kind": "family"
+    },
+    {
+      "dept": 8,
+      "department": "Водоснабжение",
+      "label": "Фитинг",
+      "aliases": [
+        "фитинг"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-8-1"
+      ],
+      "locations": [
+        {
+          "aisle": 468,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 469,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-8-1",
+      "kind": "family"
+    },
+    {
+      "dept": 2,
+      "department": "Столярные изделия",
+      "label": "Дверь",
+      "aliases": [
+        "дверь"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-2-0"
+      ],
+      "locations": [
+        {
+          "aisle": 340,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 341,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-2-0",
+      "kind": "family"
+    },
+    {
+      "dept": 2,
+      "department": "Столярные изделия",
+      "label": "Брусок",
+      "aliases": [
+        "брусок"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-2-1"
+      ],
+      "locations": [
+        {
+          "aisle": 348,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 349,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-2-1",
+      "kind": "family"
+    },
+    {
+      "dept": 10,
+      "department": "Скобяные изделия",
+      "label": "Болт",
+      "aliases": [
+        "болт"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-10-0"
+      ],
+      "locations": [
+        {
+          "aisle": 500,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 501,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-10-0",
+      "kind": "family"
+    },
+    {
+      "dept": 10,
+      "department": "Скобяные изделия",
+      "label": "Петля",
+      "aliases": [
+        "петля"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-10-1"
+      ],
+      "locations": [
+        {
+          "aisle": 508,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 509,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-10-1",
+      "kind": "family"
+    },
+    {
+      "dept": 1,
+      "department": "Стройматериалы",
+      "label": "Гипсокартон",
+      "aliases": [
+        "гипсокартон"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-1-0"
+      ],
+      "locations": [
+        {
+          "aisle": 320,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 321,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-1-0",
+      "kind": "family"
+    },
+    {
+      "dept": 1,
+      "department": "Стройматериалы",
+      "label": "Штукатурка",
+      "aliases": [
+        "штукатурка"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-1-1"
+      ],
+      "locations": [
+        {
+          "aisle": 328,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 329,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-1-1",
+      "kind": "family"
+    },
+    {
+      "dept": 14,
+      "department": "Хранение",
+      "label": "Стеллаж",
+      "aliases": [
+        "стеллаж"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-14-0"
+      ],
+      "locations": [
+        {
+          "aisle": 580,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 581,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-14-0",
+      "kind": "family"
+    },
+    {
+      "dept": 14,
+      "department": "Хранение",
+      "label": "Контейнер",
+      "aliases": [
+        "контейнер"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-14-1"
+      ],
+      "locations": [
+        {
+          "aisle": 588,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 589,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-14-1",
+      "kind": "family"
+    },
+    {
+      "dept": 6,
+      "department": "Плитка",
+      "label": "Керамогранит",
+      "aliases": [
+        "керамогранит"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-6-0"
+      ],
+      "locations": [
+        {
+          "aisle": 420,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 421,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-6-0",
+      "kind": "family"
+    },
+    {
+      "dept": 6,
+      "department": "Плитка",
+      "label": "Плитка настенная",
+      "aliases": [
+        "плитка настенная"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-6-1"
+      ],
+      "locations": [
+        {
+          "aisle": 428,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 429,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-6-1",
+      "kind": "family"
+    },
+    {
+      "dept": 5,
+      "department": "Напольные покрытия",
+      "label": "Ламинат",
+      "aliases": [
+        "ламинат"
+      ],
+      "count": 13,
+      "located": 13,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-5-0"
+      ],
+      "locations": [
+        {
+          "aisle": 400,
+          "floor": 2,
+          "count": 3,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 401,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 402,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 403,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 404,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 405,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-5-0",
+      "kind": "family"
+    },
+    {
+      "dept": 5,
+      "department": "Напольные покрытия",
+      "label": "Линолеум",
+      "aliases": [
+        "линолеум"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-5-1"
+      ],
+      "locations": [
+        {
+          "aisle": 408,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 409,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-5-1",
+      "kind": "family"
+    },
+    {
+      "dept": 12,
+      "department": "Декор",
+      "label": "Штора",
+      "aliases": [
+        "штора"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-12-0"
+      ],
+      "locations": [
+        {
+          "aisle": 540,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 541,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-12-0",
+      "kind": "family"
+    },
+    {
+      "dept": 12,
+      "department": "Декор",
+      "label": "Коврик",
+      "aliases": [
+        "коврик"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-12-1"
+      ],
+      "locations": [
+        {
+          "aisle": 548,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 549,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-12-1",
+      "kind": "family"
+    },
+    {
+      "dept": 15,
+      "department": "Кухни",
+      "label": "Мойка",
+      "aliases": [
+        "мойка"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-15-0"
+      ],
+      "locations": [
+        {
+          "aisle": 600,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 601,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-15-0",
+      "kind": "family"
+    },
+    {
+      "dept": 15,
+      "department": "Кухни",
+      "label": "Столешница",
+      "aliases": [
+        "столешница"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-15-1"
+      ],
+      "locations": [
+        {
+          "aisle": 608,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 609,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-15-1",
+      "kind": "family"
+    },
+    {
+      "dept": 7,
+      "department": "Сантехника",
+      "label": "Смеситель",
+      "aliases": [
+        "смеситель"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-7-0"
+      ],
+      "locations": [
+        {
+          "aisle": 440,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 441,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-7-0",
+      "kind": "family"
+    },
+    {
+      "dept": 7,
+      "department": "Сантехника",
+      "label": "Раковина",
+      "aliases": [
+        "раковина"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-7-1"
+      ],
+      "locations": [
+        {
+          "aisle": 448,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 449,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-7-1",
+      "kind": "family"
+    },
+    {
+      "dept": 13,
+      "department": "Освещение",
+      "label": "Светильник",
+      "aliases": [
+        "светильник"
+      ],
+      "count": 6,
+      "located": 6,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-13-0"
+      ],
+      "locations": [
+        {
+          "aisle": 560,
+          "floor": 2,
+          "count": 4,
+          "share": 0.5
+        },
+        {
+          "aisle": 561,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-13-0",
+      "kind": "family"
+    },
+    {
+      "dept": 13,
+      "department": "Освещение",
+      "label": "Лампа",
+      "aliases": [
+        "лампа"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-13-1"
+      ],
+      "locations": [
+        {
+          "aisle": 568,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 569,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-family-13-1",
+      "kind": "family"
+    },
+    {
+      "dept": 9,
+      "department": "Сад",
+      "label": "Лопата",
+      "aliases": [
+        "лопата"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-9-0"
+      ],
+      "locations": [
+        {
+          "aisle": 480,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 481,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-9-demo-sub-9-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 9,
+      "department": "Сад",
+      "label": "Горшок цветочный",
+      "aliases": [
+        "горшок цветочный"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-9-1"
+      ],
+      "locations": [
+        {
+          "aisle": 488,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 489,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-9-demo-sub-9-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 3,
+      "department": "Электротовары",
+      "label": "Розетка",
+      "aliases": [
+        "розетка"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-3-0"
+      ],
+      "locations": [
+        {
+          "aisle": 360,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 361,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-3-demo-sub-3-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 3,
+      "department": "Электротовары",
+      "label": "Кабель",
+      "aliases": [
+        "кабель"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-3-1"
+      ],
+      "locations": [
+        {
+          "aisle": 368,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 369,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-3-demo-sub-3-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 11,
+      "department": "Краски",
+      "label": "Краска",
+      "aliases": [
+        "краска"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-11-0"
+      ],
+      "locations": [
+        {
+          "aisle": 520,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 521,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-11-demo-sub-11-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 11,
+      "department": "Краски",
+      "label": "Кисть",
+      "aliases": [
+        "кисть"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-11-1"
+      ],
+      "locations": [
+        {
+          "aisle": 528,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 529,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-11-demo-sub-11-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 4,
+      "department": "Инструменты",
+      "label": "Дрель",
+      "aliases": [
+        "дрель"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-4-0"
+      ],
+      "locations": [
+        {
+          "aisle": 380,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 381,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-4-demo-sub-4-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 4,
+      "department": "Инструменты",
+      "label": "Молоток",
+      "aliases": [
+        "молоток"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-4-1"
+      ],
+      "locations": [
+        {
+          "aisle": 388,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 389,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-4-demo-sub-4-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 8,
+      "department": "Водоснабжение",
+      "label": "Труба",
+      "aliases": [
+        "труба"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-8-0"
+      ],
+      "locations": [
+        {
+          "aisle": 460,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 461,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-8-demo-sub-8-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 8,
+      "department": "Водоснабжение",
+      "label": "Фитинг",
+      "aliases": [
+        "фитинг"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-8-1"
+      ],
+      "locations": [
+        {
+          "aisle": 468,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 469,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-8-demo-sub-8-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 2,
+      "department": "Столярные изделия",
+      "label": "Дверь",
+      "aliases": [
+        "дверь"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-2-0"
+      ],
+      "locations": [
+        {
+          "aisle": 340,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 341,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-2-demo-sub-2-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 2,
+      "department": "Столярные изделия",
+      "label": "Брусок",
+      "aliases": [
+        "брусок"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-2-1"
+      ],
+      "locations": [
+        {
+          "aisle": 348,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 349,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-2-demo-sub-2-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 10,
+      "department": "Скобяные изделия",
+      "label": "Болт",
+      "aliases": [
+        "болт"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-10-0"
+      ],
+      "locations": [
+        {
+          "aisle": 500,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 501,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-10-demo-sub-10-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 10,
+      "department": "Скобяные изделия",
+      "label": "Петля",
+      "aliases": [
+        "петля"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-10-1"
+      ],
+      "locations": [
+        {
+          "aisle": 508,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 509,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-10-demo-sub-10-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 1,
+      "department": "Стройматериалы",
+      "label": "Гипсокартон",
+      "aliases": [
+        "гипсокартон"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-1-0"
+      ],
+      "locations": [
+        {
+          "aisle": 320,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 321,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-1-demo-sub-1-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 1,
+      "department": "Стройматериалы",
+      "label": "Штукатурка",
+      "aliases": [
+        "штукатурка"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-1-1"
+      ],
+      "locations": [
+        {
+          "aisle": 328,
+          "floor": 1,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 329,
+          "floor": 1,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-1-demo-sub-1-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 14,
+      "department": "Хранение",
+      "label": "Стеллаж",
+      "aliases": [
+        "стеллаж"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-14-0"
+      ],
+      "locations": [
+        {
+          "aisle": 580,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 581,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-14-demo-sub-14-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 14,
+      "department": "Хранение",
+      "label": "Контейнер",
+      "aliases": [
+        "контейнер"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-14-1"
+      ],
+      "locations": [
+        {
+          "aisle": 588,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 589,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-14-demo-sub-14-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 6,
+      "department": "Плитка",
+      "label": "Керамогранит",
+      "aliases": [
+        "керамогранит"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-6-0"
+      ],
+      "locations": [
+        {
+          "aisle": 420,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 421,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-6-demo-sub-6-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 6,
+      "department": "Плитка",
+      "label": "Плитка настенная",
+      "aliases": [
+        "плитка настенная"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-6-1"
+      ],
+      "locations": [
+        {
+          "aisle": 428,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 429,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-6-demo-sub-6-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 5,
+      "department": "Напольные покрытия",
+      "label": "Ламинат",
+      "aliases": [
+        "ламинат"
+      ],
+      "count": 13,
+      "located": 13,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-5-0"
+      ],
+      "locations": [
+        {
+          "aisle": 400,
+          "floor": 2,
+          "count": 3,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 401,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 402,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 403,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 404,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        },
+        {
+          "aisle": 405,
+          "floor": 2,
+          "count": 2,
+          "share": 0.16666666666666666
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-5-demo-sub-5-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 5,
+      "department": "Напольные покрытия",
+      "label": "Линолеум",
+      "aliases": [
+        "линолеум"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-5-1"
+      ],
+      "locations": [
+        {
+          "aisle": 408,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 409,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-5-demo-sub-5-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 12,
+      "department": "Декор",
+      "label": "Штора",
+      "aliases": [
+        "штора"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-12-0"
+      ],
+      "locations": [
+        {
+          "aisle": 540,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 541,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-12-demo-sub-12-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 12,
+      "department": "Декор",
+      "label": "Коврик",
+      "aliases": [
+        "коврик"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-12-1"
+      ],
+      "locations": [
+        {
+          "aisle": 548,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 549,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-12-demo-sub-12-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 15,
+      "department": "Кухни",
+      "label": "Мойка",
+      "aliases": [
+        "мойка"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-15-0"
+      ],
+      "locations": [
+        {
+          "aisle": 600,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 601,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-15-demo-sub-15-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 15,
+      "department": "Кухни",
+      "label": "Столешница",
+      "aliases": [
+        "столешница"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-15-1"
+      ],
+      "locations": [
+        {
+          "aisle": 608,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 609,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-15-demo-sub-15-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 7,
+      "department": "Сантехника",
+      "label": "Смеситель",
+      "aliases": [
+        "смеситель"
+      ],
+      "count": 5,
+      "located": 5,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-7-0"
+      ],
+      "locations": [
+        {
+          "aisle": 440,
+          "floor": 2,
+          "count": 3,
+          "share": 0.5
+        },
+        {
+          "aisle": 441,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-7-demo-sub-7-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 7,
+      "department": "Сантехника",
+      "label": "Раковина",
+      "aliases": [
+        "раковина"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-7-1"
+      ],
+      "locations": [
+        {
+          "aisle": 448,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 449,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-7-demo-sub-7-1",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 13,
+      "department": "Освещение",
+      "label": "Светильник",
+      "aliases": [
+        "светильник"
+      ],
+      "count": 6,
+      "located": 6,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-13-0"
+      ],
+      "locations": [
+        {
+          "aisle": 560,
+          "floor": 2,
+          "count": 4,
+          "share": 0.5
+        },
+        {
+          "aisle": 561,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-13-demo-sub-13-0",
+      "kind": "subgroup"
+    },
+    {
+      "dept": 13,
+      "department": "Освещение",
+      "label": "Лампа",
+      "aliases": [
+        "лампа"
+      ],
+      "count": 4,
+      "located": 4,
+      "inStockCount": 0,
+      "subgroups": [
+        "demo-sub-13-1"
+      ],
+      "locations": [
+        {
+          "aisle": 568,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        },
+        {
+          "aisle": 569,
+          "floor": 2,
+          "count": 2,
+          "share": 0.5
+        }
+      ],
+      "otherLocations": [],
+      "parents": [],
+      "id": "demo-subgroup-13-demo-sub-13-1",
+      "kind": "subgroup"
+    }
+  ],
+  "exact": {
+    "99009000": [
+      "Лопата Тестовая серия A — образец 1",
+      9,
+      [
+        [
+          480,
+          1
+        ]
+      ]
+    ],
+    "99009001": [
+      "Лопата Тестовая серия B — образец 1",
+      9,
+      [
+        [
+          480,
+          1
+        ]
+      ]
+    ],
+    "99009002": [
+      "Лопата Тестовая серия A — образец 2",
+      9,
+      [
+        [
+          481,
+          1
+        ]
+      ]
+    ],
+    "99009003": [
+      "Лопата Тестовая серия B — образец 2",
+      9,
+      [
+        [
+          481,
+          1
+        ]
+      ]
+    ],
+    "99009100": [
+      "Горшок цветочный Тестовая серия A — образец 1",
+      9,
+      [
+        [
+          488,
+          1
+        ]
+      ]
+    ],
+    "99009101": [
+      "Горшок цветочный Тестовая серия B — образец 1",
+      9,
+      [
+        [
+          488,
+          1
+        ]
+      ]
+    ],
+    "99009102": [
+      "Горшок цветочный Тестовая серия A — образец 2",
+      9,
+      [
+        [
+          489,
+          1
+        ]
+      ]
+    ],
+    "99009103": [
+      "Горшок цветочный Тестовая серия B — образец 2",
+      9,
+      [
+        [
+          489,
+          1
+        ]
+      ]
+    ],
+    "99003000": [
+      "Розетка Тестовая серия A — образец 1",
+      3,
+      [
+        [
+          360,
+          1
+        ]
+      ]
+    ],
+    "99003001": [
+      "Розетка Тестовая серия B — образец 1",
+      3,
+      [
+        [
+          360,
+          1
+        ]
+      ]
+    ],
+    "99003002": [
+      "Розетка Тестовая серия A — образец 2",
+      3,
+      [
+        [
+          361,
+          1
+        ]
+      ]
+    ],
+    "99003003": [
+      "Розетка Тестовая серия B — образец 2",
+      3,
+      [
+        [
+          361,
+          1
+        ]
+      ]
+    ],
+    "99003100": [
+      "Кабель Тестовая серия A — образец 1",
+      3,
+      [
+        [
+          368,
+          1
+        ]
+      ]
+    ],
+    "99003101": [
+      "Кабель Тестовая серия B — образец 1",
+      3,
+      [
+        [
+          368,
+          1
+        ]
+      ]
+    ],
+    "99003102": [
+      "Кабель Тестовая серия A — образец 2",
+      3,
+      [
+        [
+          369,
+          1
+        ]
+      ]
+    ],
+    "99003103": [
+      "Кабель Тестовая серия B — образец 2",
+      3,
+      [
+        [
+          369,
+          1
+        ]
+      ]
+    ],
+    "99011000": [
+      "Краска Тестовая серия A — образец 1",
+      11,
+      [
+        [
+          520,
+          1
+        ]
+      ]
+    ],
+    "99011001": [
+      "Краска Тестовая серия B — образец 1",
+      11,
+      [
+        [
+          520,
+          1
+        ]
+      ]
+    ],
+    "99011002": [
+      "Краска Тестовая серия A — образец 2",
+      11,
+      [
+        [
+          521,
+          1
+        ]
+      ]
+    ],
+    "99011003": [
+      "Краска Тестовая серия B — образец 2",
+      11,
+      [
+        [
+          521,
+          1
+        ]
+      ]
+    ],
+    "99011100": [
+      "Кисть Тестовая серия A — образец 1",
+      11,
+      [
+        [
+          528,
+          1
+        ]
+      ]
+    ],
+    "99011101": [
+      "Кисть Тестовая серия B — образец 1",
+      11,
+      [
+        [
+          528,
+          1
+        ]
+      ]
+    ],
+    "99011102": [
+      "Кисть Тестовая серия A — образец 2",
+      11,
+      [
+        [
+          529,
+          1
+        ]
+      ]
+    ],
+    "99011103": [
+      "Кисть Тестовая серия B — образец 2",
+      11,
+      [
+        [
+          529,
+          1
+        ]
+      ]
+    ],
+    "99004000": [
+      "Дрель Тестовая серия A — образец 1",
+      4,
+      [
+        [
+          380,
+          1
+        ]
+      ]
+    ],
+    "99004001": [
+      "Дрель Тестовая серия B — образец 1",
+      4,
+      [
+        [
+          380,
+          1
+        ]
+      ]
+    ],
+    "99004002": [
+      "Дрель Тестовая серия A — образец 2",
+      4,
+      [
+        [
+          381,
+          1
+        ]
+      ]
+    ],
+    "99004003": [
+      "Дрель Тестовая серия B — образец 2",
+      4,
+      [
+        [
+          381,
+          1
+        ]
+      ]
+    ],
+    "99004100": [
+      "Молоток Тестовая серия A — образец 1",
+      4,
+      [
+        [
+          388,
+          1
+        ]
+      ]
+    ],
+    "99004101": [
+      "Молоток Тестовая серия B — образец 1",
+      4,
+      [
+        [
+          388,
+          1
+        ]
+      ]
+    ],
+    "99004102": [
+      "Молоток Тестовая серия A — образец 2",
+      4,
+      [
+        [
+          389,
+          1
+        ]
+      ]
+    ],
+    "99004103": [
+      "Молоток Тестовая серия B — образец 2",
+      4,
+      [
+        [
+          389,
+          1
+        ]
+      ]
+    ],
+    "99008000": [
+      "Труба Тестовая серия A — образец 1",
+      8,
+      [
+        [
+          460,
+          1
+        ]
+      ]
+    ],
+    "99008001": [
+      "Труба Тестовая серия B — образец 1",
+      8,
+      [
+        [
+          460,
+          1
+        ]
+      ]
+    ],
+    "99008002": [
+      "Труба Тестовая серия A — образец 2",
+      8,
+      [
+        [
+          461,
+          1
+        ]
+      ]
+    ],
+    "99008003": [
+      "Труба Тестовая серия B — образец 2",
+      8,
+      [
+        [
+          461,
+          1
+        ]
+      ]
+    ],
+    "99008100": [
+      "Фитинг Тестовая серия A — образец 1",
+      8,
+      [
+        [
+          468,
+          1
+        ]
+      ]
+    ],
+    "99008101": [
+      "Фитинг Тестовая серия B — образец 1",
+      8,
+      [
+        [
+          468,
+          1
+        ]
+      ]
+    ],
+    "99008102": [
+      "Фитинг Тестовая серия A — образец 2",
+      8,
+      [
+        [
+          469,
+          1
+        ]
+      ]
+    ],
+    "99008103": [
+      "Фитинг Тестовая серия B — образец 2",
+      8,
+      [
+        [
+          469,
+          1
+        ]
+      ]
+    ],
+    "99002000": [
+      "Дверь Тестовая серия A — образец 1",
+      2,
+      [
+        [
+          340,
+          1
+        ]
+      ]
+    ],
+    "99002001": [
+      "Дверь Тестовая серия B — образец 1",
+      2,
+      [
+        [
+          340,
+          1
+        ]
+      ]
+    ],
+    "99002002": [
+      "Дверь Тестовая серия A — образец 2",
+      2,
+      [
+        [
+          341,
+          1
+        ]
+      ]
+    ],
+    "99002003": [
+      "Дверь Тестовая серия B — образец 2",
+      2,
+      [
+        [
+          341,
+          1
+        ]
+      ]
+    ],
+    "99002100": [
+      "Брусок Тестовая серия A — образец 1",
+      2,
+      [
+        [
+          348,
+          1
+        ]
+      ]
+    ],
+    "99002101": [
+      "Брусок Тестовая серия B — образец 1",
+      2,
+      [
+        [
+          348,
+          1
+        ]
+      ]
+    ],
+    "99002102": [
+      "Брусок Тестовая серия A — образец 2",
+      2,
+      [
+        [
+          349,
+          1
+        ]
+      ]
+    ],
+    "99002103": [
+      "Брусок Тестовая серия B — образец 2",
+      2,
+      [
+        [
+          349,
+          1
+        ]
+      ]
+    ],
+    "99010000": [
+      "Болт Тестовая серия A — образец 1",
+      10,
+      [
+        [
+          500,
+          1
+        ]
+      ]
+    ],
+    "99010001": [
+      "Болт Тестовая серия B — образец 1",
+      10,
+      [
+        [
+          500,
+          1
+        ]
+      ]
+    ],
+    "99010002": [
+      "Болт Тестовая серия A — образец 2",
+      10,
+      [
+        [
+          501,
+          1
+        ]
+      ]
+    ],
+    "99010003": [
+      "Болт Тестовая серия B — образец 2",
+      10,
+      [
+        [
+          501,
+          1
+        ]
+      ]
+    ],
+    "99010100": [
+      "Петля Тестовая серия A — образец 1",
+      10,
+      [
+        [
+          508,
+          1
+        ]
+      ]
+    ],
+    "99010101": [
+      "Петля Тестовая серия B — образец 1",
+      10,
+      [
+        [
+          508,
+          1
+        ]
+      ]
+    ],
+    "99010102": [
+      "Петля Тестовая серия A — образец 2",
+      10,
+      [
+        [
+          509,
+          1
+        ]
+      ]
+    ],
+    "99010103": [
+      "Петля Тестовая серия B — образец 2",
+      10,
+      [
+        [
+          509,
+          1
+        ]
+      ]
+    ],
+    "99001000": [
+      "Гипсокартон Тестовая серия A — образец 1",
+      1,
+      [
+        [
+          320,
+          1
+        ]
+      ]
+    ],
+    "99001001": [
+      "Гипсокартон Тестовая серия B — образец 1",
+      1,
+      [
+        [
+          320,
+          1
+        ]
+      ]
+    ],
+    "99001002": [
+      "Гипсокартон Тестовая серия A — образец 2",
+      1,
+      [
+        [
+          321,
+          1
+        ]
+      ]
+    ],
+    "99001003": [
+      "Гипсокартон Тестовая серия B — образец 2",
+      1,
+      [
+        [
+          321,
+          1
+        ]
+      ]
+    ],
+    "99001100": [
+      "Штукатурка Тестовая серия A — образец 1",
+      1,
+      [
+        [
+          328,
+          1
+        ]
+      ]
+    ],
+    "99001101": [
+      "Штукатурка Тестовая серия B — образец 1",
+      1,
+      [
+        [
+          328,
+          1
+        ]
+      ]
+    ],
+    "99001102": [
+      "Штукатурка Тестовая серия A — образец 2",
+      1,
+      [
+        [
+          329,
+          1
+        ]
+      ]
+    ],
+    "99001103": [
+      "Штукатурка Тестовая серия B — образец 2",
+      1,
+      [
+        [
+          329,
+          1
+        ]
+      ]
+    ],
+    "99014000": [
+      "Стеллаж Тестовая серия A — образец 1",
+      14,
+      [
+        [
+          580,
+          2
+        ]
+      ]
+    ],
+    "99014001": [
+      "Стеллаж Тестовая серия B — образец 1",
+      14,
+      [
+        [
+          580,
+          2
+        ]
+      ]
+    ],
+    "99014002": [
+      "Стеллаж Тестовая серия A — образец 2",
+      14,
+      [
+        [
+          581,
+          2
+        ]
+      ]
+    ],
+    "99014003": [
+      "Стеллаж Тестовая серия B — образец 2",
+      14,
+      [
+        [
+          581,
+          2
+        ]
+      ]
+    ],
+    "99014100": [
+      "Контейнер Тестовая серия A — образец 1",
+      14,
+      [
+        [
+          588,
+          2
+        ]
+      ]
+    ],
+    "99014101": [
+      "Контейнер Тестовая серия B — образец 1",
+      14,
+      [
+        [
+          588,
+          2
+        ]
+      ]
+    ],
+    "99014102": [
+      "Контейнер Тестовая серия A — образец 2",
+      14,
+      [
+        [
+          589,
+          2
+        ]
+      ]
+    ],
+    "99014103": [
+      "Контейнер Тестовая серия B — образец 2",
+      14,
+      [
+        [
+          589,
+          2
+        ]
+      ]
+    ],
+    "99006000": [
+      "Керамогранит Тестовая серия A — образец 1",
+      6,
+      [
+        [
+          420,
+          2
+        ]
+      ]
+    ],
+    "99006001": [
+      "Керамогранит Тестовая серия B — образец 1",
+      6,
+      [
+        [
+          420,
+          2
+        ]
+      ]
+    ],
+    "99006002": [
+      "Керамогранит Тестовая серия A — образец 2",
+      6,
+      [
+        [
+          421,
+          2
+        ]
+      ]
+    ],
+    "99006003": [
+      "Керамогранит Тестовая серия B — образец 2",
+      6,
+      [
+        [
+          421,
+          2
+        ]
+      ]
+    ],
+    "99006100": [
+      "Плитка настенная Тестовая серия A — образец 1",
+      6,
+      [
+        [
+          428,
+          2
+        ]
+      ]
+    ],
+    "99006101": [
+      "Плитка настенная Тестовая серия B — образец 1",
+      6,
+      [
+        [
+          428,
+          2
+        ]
+      ]
+    ],
+    "99006102": [
+      "Плитка настенная Тестовая серия A — образец 2",
+      6,
+      [
+        [
+          429,
+          2
+        ]
+      ]
+    ],
+    "99006103": [
+      "Плитка настенная Тестовая серия B — образец 2",
+      6,
+      [
+        [
+          429,
+          2
+        ]
+      ]
+    ],
+    "99005000": [
+      "Ламинат Тестовая серия A — образец 1",
+      5,
+      [
+        [
+          400,
+          2
+        ]
+      ]
+    ],
+    "99005001": [
+      "Ламинат Тестовая серия B — образец 1",
+      5,
+      [
+        [
+          400,
+          2
+        ]
+      ]
+    ],
+    "99005002": [
+      "Ламинат Тестовая серия A — образец 2",
+      5,
+      [
+        [
+          401,
+          2
+        ]
+      ]
+    ],
+    "99005003": [
+      "Ламинат Тестовая серия B — образец 2",
+      5,
+      [
+        [
+          401,
+          2
+        ]
+      ]
+    ],
+    "99005004": [
+      "Ламинат Тестовая серия A — образец 3",
+      5,
+      [
+        [
+          402,
+          2
+        ]
+      ]
+    ],
+    "99005005": [
+      "Ламинат Тестовая серия B — образец 3",
+      5,
+      [
+        [
+          402,
+          2
+        ]
+      ]
+    ],
+    "99005006": [
+      "Ламинат Тестовая серия A — образец 4",
+      5,
+      [
+        [
+          403,
+          2
+        ]
+      ]
+    ],
+    "99005007": [
+      "Ламинат Тестовая серия B — образец 4",
+      5,
+      [
+        [
+          403,
+          2
+        ]
+      ]
+    ],
+    "99005008": [
+      "Ламинат Тестовая серия A — образец 5",
+      5,
+      [
+        [
+          404,
+          2
+        ]
+      ]
+    ],
+    "99005009": [
+      "Ламинат Тестовая серия B — образец 5",
+      5,
+      [
+        [
+          404,
+          2
+        ]
+      ]
+    ],
+    "99005010": [
+      "Ламинат Тестовая серия A — образец 6",
+      5,
+      [
+        [
+          405,
+          2
+        ]
+      ]
+    ],
+    "99005011": [
+      "Ламинат Тестовая серия B — образец 6",
+      5,
+      [
+        [
+          405,
+          2
+        ]
+      ]
+    ],
+    "99005100": [
+      "Линолеум Тестовая серия A — образец 1",
+      5,
+      [
+        [
+          408,
+          2
+        ]
+      ]
+    ],
+    "99005101": [
+      "Линолеум Тестовая серия B — образец 1",
+      5,
+      [
+        [
+          408,
+          2
+        ]
+      ]
+    ],
+    "99005102": [
+      "Линолеум Тестовая серия A — образец 2",
+      5,
+      [
+        [
+          409,
+          2
+        ]
+      ]
+    ],
+    "99005103": [
+      "Линолеум Тестовая серия B — образец 2",
+      5,
+      [
+        [
+          409,
+          2
+        ]
+      ]
+    ],
+    "99012000": [
+      "Штора Тестовая серия A — образец 1",
+      12,
+      [
+        [
+          540,
+          2
+        ]
+      ]
+    ],
+    "99012001": [
+      "Штора Тестовая серия B — образец 1",
+      12,
+      [
+        [
+          540,
+          2
+        ]
+      ]
+    ],
+    "99012002": [
+      "Штора Тестовая серия A — образец 2",
+      12,
+      [
+        [
+          541,
+          2
+        ]
+      ]
+    ],
+    "99012003": [
+      "Штора Тестовая серия B — образец 2",
+      12,
+      [
+        [
+          541,
+          2
+        ]
+      ]
+    ],
+    "99012100": [
+      "Коврик Тестовая серия A — образец 1",
+      12,
+      [
+        [
+          548,
+          2
+        ]
+      ]
+    ],
+    "99012101": [
+      "Коврик Тестовая серия B — образец 1",
+      12,
+      [
+        [
+          548,
+          2
+        ]
+      ]
+    ],
+    "99012102": [
+      "Коврик Тестовая серия A — образец 2",
+      12,
+      [
+        [
+          549,
+          2
+        ]
+      ]
+    ],
+    "99012103": [
+      "Коврик Тестовая серия B — образец 2",
+      12,
+      [
+        [
+          549,
+          2
+        ]
+      ]
+    ],
+    "99015000": [
+      "Мойка Тестовая серия A — образец 1",
+      15,
+      [
+        [
+          600,
+          2
+        ]
+      ]
+    ],
+    "99015001": [
+      "Мойка Тестовая серия B — образец 1",
+      15,
+      [
+        [
+          600,
+          2
+        ]
+      ]
+    ],
+    "99015002": [
+      "Мойка Тестовая серия A — образец 2",
+      15,
+      [
+        [
+          601,
+          2
+        ]
+      ]
+    ],
+    "99015003": [
+      "Мойка Тестовая серия B — образец 2",
+      15,
+      [
+        [
+          601,
+          2
+        ]
+      ]
+    ],
+    "99015100": [
+      "Столешница Тестовая серия A — образец 1",
+      15,
+      [
+        [
+          608,
+          2
+        ]
+      ]
+    ],
+    "99015101": [
+      "Столешница Тестовая серия B — образец 1",
+      15,
+      [
+        [
+          608,
+          2
+        ]
+      ]
+    ],
+    "99015102": [
+      "Столешница Тестовая серия A — образец 2",
+      15,
+      [
+        [
+          609,
+          2
+        ]
+      ]
+    ],
+    "99015103": [
+      "Столешница Тестовая серия B — образец 2",
+      15,
+      [
+        [
+          609,
+          2
+        ]
+      ]
+    ],
+    "99007000": [
+      "Смеситель Тестовая серия A — образец 1",
+      7,
+      [
+        [
+          440,
+          2
+        ]
+      ]
+    ],
+    "99007001": [
+      "Смеситель Тестовая серия B — образец 1",
+      7,
+      [
+        [
+          440,
+          2
+        ]
+      ]
+    ],
+    "99007002": [
+      "Смеситель Тестовая серия A — образец 2",
+      7,
+      [
+        [
+          441,
+          2
+        ]
+      ]
+    ],
+    "99007003": [
+      "Смеситель Тестовая серия B — образец 2",
+      7,
+      [
+        [
+          441,
+          2
+        ]
+      ]
+    ],
+    "99007100": [
+      "Раковина Тестовая серия A — образец 1",
+      7,
+      [
+        [
+          448,
+          2
+        ]
+      ]
+    ],
+    "99007101": [
+      "Раковина Тестовая серия B — образец 1",
+      7,
+      [
+        [
+          448,
+          2
+        ]
+      ]
+    ],
+    "99007102": [
+      "Раковина Тестовая серия A — образец 2",
+      7,
+      [
+        [
+          449,
+          2
+        ]
+      ]
+    ],
+    "99007103": [
+      "Раковина Тестовая серия B — образец 2",
+      7,
+      [
+        [
+          449,
+          2
+        ]
+      ]
+    ],
+    "99013000": [
+      "Светильник Тестовая серия A — образец 1",
+      13,
+      [
+        [
+          560,
+          2
+        ]
+      ]
+    ],
+    "99013001": [
+      "Светильник Тестовая серия B — образец 1",
+      13,
+      [
+        [
+          560,
+          2
+        ]
+      ]
+    ],
+    "99013002": [
+      "Светильник Тестовая серия A — образец 2",
+      13,
+      [
+        [
+          561,
+          2
+        ]
+      ]
+    ],
+    "99013003": [
+      "Светильник Тестовая серия B — образец 2",
+      13,
+      [
+        [
+          561,
+          2
+        ]
+      ]
+    ],
+    "99013100": [
+      "Лампа Тестовая серия A — образец 1",
+      13,
+      [
+        [
+          568,
+          2
+        ]
+      ]
+    ],
+    "99013101": [
+      "Лампа Тестовая серия B — образец 1",
+      13,
+      [
+        [
+          568,
+          2
+        ]
+      ]
+    ],
+    "99013102": [
+      "Лампа Тестовая серия A — образец 2",
+      13,
+      [
+        [
+          569,
+          2
+        ]
+      ]
+    ],
+    "99013103": [
+      "Лампа Тестовая серия B — образец 2",
+      13,
+      [
+        [
+          569,
+          2
+        ]
+      ]
+    ],
+    "92000101": [
+      "Штукатурка универсальная",
+      1,
+      [
+        [
+          328,
+          1
+        ]
+      ]
+    ],
+    "92000102": [
+      "Брус строганый",
+      2,
+      []
+    ],
+    "92000103": [
+      "Розетка накладная",
+      3,
+      [
+        [
+          360,
+          1
+        ]
+      ]
+    ],
+    "92000104": [
+      "Сверло по дереву",
+      4,
+      []
+    ],
+    "92000108": [
+      "Фитинг для водопровода",
+      8,
+      [
+        [
+          468,
+          1
+        ]
+      ]
+    ],
+    "92000109": [
+      "Лейка садовая",
+      9,
+      []
+    ],
+    "92000110": [
+      "Крепёж мебельный",
+      10,
+      []
+    ],
+    "92000111": [
+      "Краска интерьерная",
+      11,
+      [
+        [
+          520,
+          1
+        ]
+      ]
+    ],
+    "92000114": [
+      "Контейнер для хранения",
+      14,
+      [
+        [
+          588,
+          2
+        ]
+      ]
+    ],
+    "92000202": [
+      "Дверь межкомнатная",
+      2,
+      [
+        [
+          340,
+          1
+        ]
+      ]
+    ],
+    "92000205": [
+      "Ламинат светлый дуб",
+      5,
+      [
+        [
+          400,
+          2
+        ]
+      ]
+    ],
+    "92000206": [
+      "Плитка керамическая",
+      6,
+      [
+        [
+          428,
+          2
+        ]
+      ]
+    ],
+    "92000207": [
+      "Унитаз напольный",
+      7,
+      []
+    ],
+    "92000212": [
+      "Штора однотонная",
+      12,
+      [
+        [
+          540,
+          2
+        ]
+      ]
+    ],
+    "92000213": [
+      "Светильник потолочный",
+      13,
+      [
+        [
+          560,
+          2
+        ]
+      ]
+    ],
+    "92000214": [
+      "Полка для хранения",
+      14,
+      []
+    ],
+    "92000215": [
+      "Фасад кухонный",
+      15,
+      []
+    ],
+    "92000005": [
+      "Кран шаровой",
+      8,
+      []
+    ],
+    "92000006": [
+      "Кран для полива",
+      9,
+      []
+    ],
+    "92000007": [
+      "Смеситель для раковины",
+      7,
+      [
+        [
+          440,
+          2
+        ]
+      ]
+    ],
+    "92000001": [
+      "Короб для хранения на двух этажах",
+      14,
+      []
+    ],
+    "92000002": [
+      "Кухня выставочная",
+      15,
+      []
+    ],
+    "92000003": [
+      "Светильник на периферии",
+      13,
+      [
+        [
+          560,
+          2
+        ]
+      ]
+    ],
+    "92000004": [
+      "Набор для подиума",
+      11,
+      []
+    ]
+  },
+  "subgroups": {
+    "99009000": "demo-sub-9-0",
+    "99009001": "demo-sub-9-0",
+    "99009002": "demo-sub-9-0",
+    "99009003": "demo-sub-9-0",
+    "99009100": "demo-sub-9-1",
+    "99009101": "demo-sub-9-1",
+    "99009102": "demo-sub-9-1",
+    "99009103": "demo-sub-9-1",
+    "99003000": "demo-sub-3-0",
+    "99003001": "demo-sub-3-0",
+    "99003002": "demo-sub-3-0",
+    "99003003": "demo-sub-3-0",
+    "99003100": "demo-sub-3-1",
+    "99003101": "demo-sub-3-1",
+    "99003102": "demo-sub-3-1",
+    "99003103": "demo-sub-3-1",
+    "99011000": "demo-sub-11-0",
+    "99011001": "demo-sub-11-0",
+    "99011002": "demo-sub-11-0",
+    "99011003": "demo-sub-11-0",
+    "99011100": "demo-sub-11-1",
+    "99011101": "demo-sub-11-1",
+    "99011102": "demo-sub-11-1",
+    "99011103": "demo-sub-11-1",
+    "99004000": "demo-sub-4-0",
+    "99004001": "demo-sub-4-0",
+    "99004002": "demo-sub-4-0",
+    "99004003": "demo-sub-4-0",
+    "99004100": "demo-sub-4-1",
+    "99004101": "demo-sub-4-1",
+    "99004102": "demo-sub-4-1",
+    "99004103": "demo-sub-4-1",
+    "99008000": "demo-sub-8-0",
+    "99008001": "demo-sub-8-0",
+    "99008002": "demo-sub-8-0",
+    "99008003": "demo-sub-8-0",
+    "99008100": "demo-sub-8-1",
+    "99008101": "demo-sub-8-1",
+    "99008102": "demo-sub-8-1",
+    "99008103": "demo-sub-8-1",
+    "99002000": "demo-sub-2-0",
+    "99002001": "demo-sub-2-0",
+    "99002002": "demo-sub-2-0",
+    "99002003": "demo-sub-2-0",
+    "99002100": "demo-sub-2-1",
+    "99002101": "demo-sub-2-1",
+    "99002102": "demo-sub-2-1",
+    "99002103": "demo-sub-2-1",
+    "99010000": "demo-sub-10-0",
+    "99010001": "demo-sub-10-0",
+    "99010002": "demo-sub-10-0",
+    "99010003": "demo-sub-10-0",
+    "99010100": "demo-sub-10-1",
+    "99010101": "demo-sub-10-1",
+    "99010102": "demo-sub-10-1",
+    "99010103": "demo-sub-10-1",
+    "99001000": "demo-sub-1-0",
+    "99001001": "demo-sub-1-0",
+    "99001002": "demo-sub-1-0",
+    "99001003": "demo-sub-1-0",
+    "99001100": "demo-sub-1-1",
+    "99001101": "demo-sub-1-1",
+    "99001102": "demo-sub-1-1",
+    "99001103": "demo-sub-1-1",
+    "99014000": "demo-sub-14-0",
+    "99014001": "demo-sub-14-0",
+    "99014002": "demo-sub-14-0",
+    "99014003": "demo-sub-14-0",
+    "99014100": "demo-sub-14-1",
+    "99014101": "demo-sub-14-1",
+    "99014102": "demo-sub-14-1",
+    "99014103": "demo-sub-14-1",
+    "99006000": "demo-sub-6-0",
+    "99006001": "demo-sub-6-0",
+    "99006002": "demo-sub-6-0",
+    "99006003": "demo-sub-6-0",
+    "99006100": "demo-sub-6-1",
+    "99006101": "demo-sub-6-1",
+    "99006102": "demo-sub-6-1",
+    "99006103": "demo-sub-6-1",
+    "99005000": "demo-sub-5-0",
+    "99005001": "demo-sub-5-0",
+    "99005002": "demo-sub-5-0",
+    "99005003": "demo-sub-5-0",
+    "99005004": "demo-sub-5-0",
+    "99005005": "demo-sub-5-0",
+    "99005006": "demo-sub-5-0",
+    "99005007": "demo-sub-5-0",
+    "99005008": "demo-sub-5-0",
+    "99005009": "demo-sub-5-0",
+    "99005010": "demo-sub-5-0",
+    "99005011": "demo-sub-5-0",
+    "99005100": "demo-sub-5-1",
+    "99005101": "demo-sub-5-1",
+    "99005102": "demo-sub-5-1",
+    "99005103": "demo-sub-5-1",
+    "99012000": "demo-sub-12-0",
+    "99012001": "demo-sub-12-0",
+    "99012002": "demo-sub-12-0",
+    "99012003": "demo-sub-12-0",
+    "99012100": "demo-sub-12-1",
+    "99012101": "demo-sub-12-1",
+    "99012102": "demo-sub-12-1",
+    "99012103": "demo-sub-12-1",
+    "99015000": "demo-sub-15-0",
+    "99015001": "demo-sub-15-0",
+    "99015002": "demo-sub-15-0",
+    "99015003": "demo-sub-15-0",
+    "99015100": "demo-sub-15-1",
+    "99015101": "demo-sub-15-1",
+    "99015102": "demo-sub-15-1",
+    "99015103": "demo-sub-15-1",
+    "99007000": "demo-sub-7-0",
+    "99007001": "demo-sub-7-0",
+    "99007002": "demo-sub-7-0",
+    "99007003": "demo-sub-7-0",
+    "99007100": "demo-sub-7-1",
+    "99007101": "demo-sub-7-1",
+    "99007102": "demo-sub-7-1",
+    "99007103": "demo-sub-7-1",
+    "99013000": "demo-sub-13-0",
+    "99013001": "demo-sub-13-0",
+    "99013002": "demo-sub-13-0",
+    "99013003": "demo-sub-13-0",
+    "99013100": "demo-sub-13-1",
+    "99013101": "demo-sub-13-1",
+    "99013102": "demo-sub-13-1",
+    "99013103": "demo-sub-13-1",
+    "92000101": "demo-sub-1-1",
+    "92000103": "demo-sub-3-0",
+    "92000108": "demo-sub-8-1",
+    "92000111": "demo-sub-11-0",
+    "92000114": "demo-sub-14-1",
+    "92000202": "demo-sub-2-0",
+    "92000205": "demo-sub-5-0",
+    "92000206": "demo-sub-6-1",
+    "92000212": "demo-sub-12-0",
+    "92000213": "demo-sub-13-0",
+    "92000007": "demo-sub-7-0",
+    "92000003": "demo-sub-13-0"
+  },
+  "mapIndex": {
+    "departments": {
+      "1": "Стройматериалы",
+      "2": "Столярные изделия",
+      "3": "Электротовары",
+      "4": "Инструменты",
+      "5": "Напольные покрытия",
+      "6": "Плитка",
+      "7": "Сантехника",
+      "8": "Водоснабжение",
+      "9": "Сад",
+      "10": "Скобяные изделия",
+      "11": "Краски",
+      "12": "Декор",
+      "13": "Освещение",
+      "14": "Хранение",
+      "15": "Кухни"
+    },
+    "locations": {
+      "9:480": {
+        "aisle": 480,
+        "floor": 1,
+        "label": "Лопата",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "9:481": {
+        "aisle": 481,
+        "floor": 1,
+        "label": "Лопата",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "9:488": {
+        "aisle": 488,
+        "floor": 1,
+        "label": "Горшок цветочный",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "9:489": {
+        "aisle": 489,
+        "floor": 1,
+        "label": "Горшок цветочный",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "3:360": {
+        "aisle": 360,
+        "floor": 1,
+        "label": "Розетка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "3:361": {
+        "aisle": 361,
+        "floor": 1,
+        "label": "Розетка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "3:368": {
+        "aisle": 368,
+        "floor": 1,
+        "label": "Кабель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "3:369": {
+        "aisle": 369,
+        "floor": 1,
+        "label": "Кабель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "11:520": {
+        "aisle": 520,
+        "floor": 1,
+        "label": "Краска",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "11:521": {
+        "aisle": 521,
+        "floor": 1,
+        "label": "Краска",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "11:528": {
+        "aisle": 528,
+        "floor": 1,
+        "label": "Кисть",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "11:529": {
+        "aisle": 529,
+        "floor": 1,
+        "label": "Кисть",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "4:380": {
+        "aisle": 380,
+        "floor": 1,
+        "label": "Дрель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "4:381": {
+        "aisle": 381,
+        "floor": 1,
+        "label": "Дрель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "4:388": {
+        "aisle": 388,
+        "floor": 1,
+        "label": "Молоток",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "4:389": {
+        "aisle": 389,
+        "floor": 1,
+        "label": "Молоток",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "8:460": {
+        "aisle": 460,
+        "floor": 1,
+        "label": "Труба",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "8:461": {
+        "aisle": 461,
+        "floor": 1,
+        "label": "Труба",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "8:468": {
+        "aisle": 468,
+        "floor": 1,
+        "label": "Фитинг",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "8:469": {
+        "aisle": 469,
+        "floor": 1,
+        "label": "Фитинг",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "2:340": {
+        "aisle": 340,
+        "floor": 1,
+        "label": "Дверь",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "2:341": {
+        "aisle": 341,
+        "floor": 1,
+        "label": "Дверь",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "2:348": {
+        "aisle": 348,
+        "floor": 1,
+        "label": "Брусок",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "2:349": {
+        "aisle": 349,
+        "floor": 1,
+        "label": "Брусок",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "10:500": {
+        "aisle": 500,
+        "floor": 1,
+        "label": "Болт",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "10:501": {
+        "aisle": 501,
+        "floor": 1,
+        "label": "Болт",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "10:508": {
+        "aisle": 508,
+        "floor": 1,
+        "label": "Петля",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "10:509": {
+        "aisle": 509,
+        "floor": 1,
+        "label": "Петля",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "1:320": {
+        "aisle": 320,
+        "floor": 1,
+        "label": "Гипсокартон",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "1:321": {
+        "aisle": 321,
+        "floor": 1,
+        "label": "Гипсокартон",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "1:328": {
+        "aisle": 328,
+        "floor": 1,
+        "label": "Штукатурка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "1:329": {
+        "aisle": 329,
+        "floor": 1,
+        "label": "Штукатурка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "14:580": {
+        "aisle": 580,
+        "floor": 2,
+        "label": "Стеллаж",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "14:581": {
+        "aisle": 581,
+        "floor": 2,
+        "label": "Стеллаж",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "14:588": {
+        "aisle": 588,
+        "floor": 2,
+        "label": "Контейнер",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "14:589": {
+        "aisle": 589,
+        "floor": 2,
+        "label": "Контейнер",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "6:420": {
+        "aisle": 420,
+        "floor": 2,
+        "label": "Керамогранит",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "6:421": {
+        "aisle": 421,
+        "floor": 2,
+        "label": "Керамогранит",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "6:428": {
+        "aisle": 428,
+        "floor": 2,
+        "label": "Плитка настенная",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "6:429": {
+        "aisle": 429,
+        "floor": 2,
+        "label": "Плитка настенная",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:400": {
+        "aisle": 400,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:401": {
+        "aisle": 401,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:402": {
+        "aisle": 402,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:403": {
+        "aisle": 403,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:404": {
+        "aisle": 404,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:405": {
+        "aisle": 405,
+        "floor": 2,
+        "label": "Ламинат",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:408": {
+        "aisle": 408,
+        "floor": 2,
+        "label": "Линолеум",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "5:409": {
+        "aisle": 409,
+        "floor": 2,
+        "label": "Линолеум",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "12:540": {
+        "aisle": 540,
+        "floor": 2,
+        "label": "Штора",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "12:541": {
+        "aisle": 541,
+        "floor": 2,
+        "label": "Штора",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "12:548": {
+        "aisle": 548,
+        "floor": 2,
+        "label": "Коврик",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "12:549": {
+        "aisle": 549,
+        "floor": 2,
+        "label": "Коврик",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "15:600": {
+        "aisle": 600,
+        "floor": 2,
+        "label": "Мойка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "15:601": {
+        "aisle": 601,
+        "floor": 2,
+        "label": "Мойка",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "15:608": {
+        "aisle": 608,
+        "floor": 2,
+        "label": "Столешница",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "15:609": {
+        "aisle": 609,
+        "floor": 2,
+        "label": "Столешница",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "7:440": {
+        "aisle": 440,
+        "floor": 2,
+        "label": "Смеситель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "7:441": {
+        "aisle": 441,
+        "floor": 2,
+        "label": "Смеситель",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "7:448": {
+        "aisle": 448,
+        "floor": 2,
+        "label": "Раковина",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "7:449": {
+        "aisle": 449,
+        "floor": 2,
+        "label": "Раковина",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "13:560": {
+        "aisle": 560,
+        "floor": 2,
+        "label": "Светильник",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "13:561": {
+        "aisle": 561,
+        "floor": 2,
+        "label": "Светильник",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "13:568": {
+        "aisle": 568,
+        "floor": 2,
+        "label": "Лампа",
+        "anchor": {
+          "provisional": false
+        }
+      },
+      "13:569": {
+        "aisle": 569,
+        "floor": 2,
+        "label": "Лампа",
+        "anchor": {
+          "provisional": false
+        }
+      }
+    },
+    "zoneByAisle": {
+      "1:9:480": "demo-zone-1-9",
+      "1:9:481": "demo-zone-1-9",
+      "1:9:488": "demo-zone-1-9",
+      "1:9:489": "demo-zone-1-9",
+      "1:3:360": "demo-zone-1-3",
+      "1:3:361": "demo-zone-1-3",
+      "1:3:368": "demo-zone-1-3",
+      "1:3:369": "demo-zone-1-3",
+      "1:11:520": "demo-zone-1-11",
+      "1:11:521": "demo-zone-1-11",
+      "1:11:528": "demo-zone-1-11",
+      "1:11:529": "demo-zone-1-11",
+      "1:4:380": "demo-zone-1-4",
+      "1:4:381": "demo-zone-1-4",
+      "1:4:388": "demo-zone-1-4",
+      "1:4:389": "demo-zone-1-4",
+      "1:8:460": "demo-zone-1-8",
+      "1:8:461": "demo-zone-1-8",
+      "1:8:468": "demo-zone-1-8",
+      "1:8:469": "demo-zone-1-8",
+      "1:2:340": "demo-zone-1-2",
+      "1:2:341": "demo-zone-1-2",
+      "1:2:348": "demo-zone-1-2",
+      "1:2:349": "demo-zone-1-2",
+      "1:10:500": "demo-zone-1-10",
+      "1:10:501": "demo-zone-1-10",
+      "1:10:508": "demo-zone-1-10",
+      "1:10:509": "demo-zone-1-10",
+      "1:1:320": "demo-zone-1-1",
+      "1:1:321": "demo-zone-1-1",
+      "1:1:328": "demo-zone-1-1",
+      "1:1:329": "demo-zone-1-1",
+      "2:14:580": "demo-zone-2-14",
+      "2:14:581": "demo-zone-2-14",
+      "2:14:588": "demo-zone-2-14",
+      "2:14:589": "demo-zone-2-14",
+      "2:6:420": "demo-zone-2-6",
+      "2:6:421": "demo-zone-2-6",
+      "2:6:428": "demo-zone-2-6",
+      "2:6:429": "demo-zone-2-6",
+      "2:5:400": "demo-zone-2-5",
+      "2:5:401": "demo-zone-2-5",
+      "2:5:402": "demo-zone-2-5",
+      "2:5:403": "demo-zone-2-5",
+      "2:5:404": "demo-zone-2-5",
+      "2:5:405": "demo-zone-2-5",
+      "2:5:408": "demo-zone-2-5",
+      "2:5:409": "demo-zone-2-5",
+      "2:12:540": "demo-zone-2-12",
+      "2:12:541": "demo-zone-2-12",
+      "2:12:548": "demo-zone-2-12",
+      "2:12:549": "demo-zone-2-12",
+      "2:15:600": "demo-zone-2-15",
+      "2:15:601": "demo-zone-2-15",
+      "2:15:608": "demo-zone-2-15",
+      "2:15:609": "demo-zone-2-15",
+      "2:7:440": "demo-zone-2-7",
+      "2:7:441": "demo-zone-2-7",
+      "2:7:448": "demo-zone-2-7",
+      "2:7:449": "demo-zone-2-7",
+      "2:13:560": "demo-zone-2-13",
+      "2:13:561": "demo-zone-2-13",
+      "2:13:568": "demo-zone-2-13",
+      "2:13:569": "demo-zone-2-13"
+    }
+  },
+  "periphery": null,
+  "expo": null,
+  "lexicon": {},
+  "familiesBySku": {
+    "99009000": [
+      "demo-family-9-0"
+    ],
+    "99009001": [
+      "demo-family-9-0"
+    ],
+    "99009002": [
+      "demo-family-9-0"
+    ],
+    "99009003": [
+      "demo-family-9-0"
+    ],
+    "99009100": [
+      "demo-family-9-1"
+    ],
+    "99009101": [
+      "demo-family-9-1"
+    ],
+    "99009102": [
+      "demo-family-9-1"
+    ],
+    "99009103": [
+      "demo-family-9-1"
+    ],
+    "99003000": [
+      "demo-family-3-0"
+    ],
+    "99003001": [
+      "demo-family-3-0"
+    ],
+    "99003002": [
+      "demo-family-3-0"
+    ],
+    "99003003": [
+      "demo-family-3-0"
+    ],
+    "99003100": [
+      "demo-family-3-1"
+    ],
+    "99003101": [
+      "demo-family-3-1"
+    ],
+    "99003102": [
+      "demo-family-3-1"
+    ],
+    "99003103": [
+      "demo-family-3-1"
+    ],
+    "99011000": [
+      "demo-family-11-0"
+    ],
+    "99011001": [
+      "demo-family-11-0"
+    ],
+    "99011002": [
+      "demo-family-11-0"
+    ],
+    "99011003": [
+      "demo-family-11-0"
+    ],
+    "99011100": [
+      "demo-family-11-1"
+    ],
+    "99011101": [
+      "demo-family-11-1"
+    ],
+    "99011102": [
+      "demo-family-11-1"
+    ],
+    "99011103": [
+      "demo-family-11-1"
+    ],
+    "99004000": [
+      "demo-family-4-0"
+    ],
+    "99004001": [
+      "demo-family-4-0"
+    ],
+    "99004002": [
+      "demo-family-4-0"
+    ],
+    "99004003": [
+      "demo-family-4-0"
+    ],
+    "99004100": [
+      "demo-family-4-1"
+    ],
+    "99004101": [
+      "demo-family-4-1"
+    ],
+    "99004102": [
+      "demo-family-4-1"
+    ],
+    "99004103": [
+      "demo-family-4-1"
+    ],
+    "99008000": [
+      "demo-family-8-0"
+    ],
+    "99008001": [
+      "demo-family-8-0"
+    ],
+    "99008002": [
+      "demo-family-8-0"
+    ],
+    "99008003": [
+      "demo-family-8-0"
+    ],
+    "99008100": [
+      "demo-family-8-1"
+    ],
+    "99008101": [
+      "demo-family-8-1"
+    ],
+    "99008102": [
+      "demo-family-8-1"
+    ],
+    "99008103": [
+      "demo-family-8-1"
+    ],
+    "99002000": [
+      "demo-family-2-0"
+    ],
+    "99002001": [
+      "demo-family-2-0"
+    ],
+    "99002002": [
+      "demo-family-2-0"
+    ],
+    "99002003": [
+      "demo-family-2-0"
+    ],
+    "99002100": [
+      "demo-family-2-1"
+    ],
+    "99002101": [
+      "demo-family-2-1"
+    ],
+    "99002102": [
+      "demo-family-2-1"
+    ],
+    "99002103": [
+      "demo-family-2-1"
+    ],
+    "99010000": [
+      "demo-family-10-0"
+    ],
+    "99010001": [
+      "demo-family-10-0"
+    ],
+    "99010002": [
+      "demo-family-10-0"
+    ],
+    "99010003": [
+      "demo-family-10-0"
+    ],
+    "99010100": [
+      "demo-family-10-1"
+    ],
+    "99010101": [
+      "demo-family-10-1"
+    ],
+    "99010102": [
+      "demo-family-10-1"
+    ],
+    "99010103": [
+      "demo-family-10-1"
+    ],
+    "99001000": [
+      "demo-family-1-0"
+    ],
+    "99001001": [
+      "demo-family-1-0"
+    ],
+    "99001002": [
+      "demo-family-1-0"
+    ],
+    "99001003": [
+      "demo-family-1-0"
+    ],
+    "99001100": [
+      "demo-family-1-1"
+    ],
+    "99001101": [
+      "demo-family-1-1"
+    ],
+    "99001102": [
+      "demo-family-1-1"
+    ],
+    "99001103": [
+      "demo-family-1-1"
+    ],
+    "99014000": [
+      "demo-family-14-0"
+    ],
+    "99014001": [
+      "demo-family-14-0"
+    ],
+    "99014002": [
+      "demo-family-14-0"
+    ],
+    "99014003": [
+      "demo-family-14-0"
+    ],
+    "99014100": [
+      "demo-family-14-1"
+    ],
+    "99014101": [
+      "demo-family-14-1"
+    ],
+    "99014102": [
+      "demo-family-14-1"
+    ],
+    "99014103": [
+      "demo-family-14-1"
+    ],
+    "99006000": [
+      "demo-family-6-0"
+    ],
+    "99006001": [
+      "demo-family-6-0"
+    ],
+    "99006002": [
+      "demo-family-6-0"
+    ],
+    "99006003": [
+      "demo-family-6-0"
+    ],
+    "99006100": [
+      "demo-family-6-1"
+    ],
+    "99006101": [
+      "demo-family-6-1"
+    ],
+    "99006102": [
+      "demo-family-6-1"
+    ],
+    "99006103": [
+      "demo-family-6-1"
+    ],
+    "99005000": [
+      "demo-family-5-0"
+    ],
+    "99005001": [
+      "demo-family-5-0"
+    ],
+    "99005002": [
+      "demo-family-5-0"
+    ],
+    "99005003": [
+      "demo-family-5-0"
+    ],
+    "99005004": [
+      "demo-family-5-0"
+    ],
+    "99005005": [
+      "demo-family-5-0"
+    ],
+    "99005006": [
+      "demo-family-5-0"
+    ],
+    "99005007": [
+      "demo-family-5-0"
+    ],
+    "99005008": [
+      "demo-family-5-0"
+    ],
+    "99005009": [
+      "demo-family-5-0"
+    ],
+    "99005010": [
+      "demo-family-5-0"
+    ],
+    "99005011": [
+      "demo-family-5-0"
+    ],
+    "99005100": [
+      "demo-family-5-1"
+    ],
+    "99005101": [
+      "demo-family-5-1"
+    ],
+    "99005102": [
+      "demo-family-5-1"
+    ],
+    "99005103": [
+      "demo-family-5-1"
+    ],
+    "99012000": [
+      "demo-family-12-0"
+    ],
+    "99012001": [
+      "demo-family-12-0"
+    ],
+    "99012002": [
+      "demo-family-12-0"
+    ],
+    "99012003": [
+      "demo-family-12-0"
+    ],
+    "99012100": [
+      "demo-family-12-1"
+    ],
+    "99012101": [
+      "demo-family-12-1"
+    ],
+    "99012102": [
+      "demo-family-12-1"
+    ],
+    "99012103": [
+      "demo-family-12-1"
+    ],
+    "99015000": [
+      "demo-family-15-0"
+    ],
+    "99015001": [
+      "demo-family-15-0"
+    ],
+    "99015002": [
+      "demo-family-15-0"
+    ],
+    "99015003": [
+      "demo-family-15-0"
+    ],
+    "99015100": [
+      "demo-family-15-1"
+    ],
+    "99015101": [
+      "demo-family-15-1"
+    ],
+    "99015102": [
+      "demo-family-15-1"
+    ],
+    "99015103": [
+      "demo-family-15-1"
+    ],
+    "99007000": [
+      "demo-family-7-0"
+    ],
+    "99007001": [
+      "demo-family-7-0"
+    ],
+    "99007002": [
+      "demo-family-7-0"
+    ],
+    "99007003": [
+      "demo-family-7-0"
+    ],
+    "99007100": [
+      "demo-family-7-1"
+    ],
+    "99007101": [
+      "demo-family-7-1"
+    ],
+    "99007102": [
+      "demo-family-7-1"
+    ],
+    "99007103": [
+      "demo-family-7-1"
+    ],
+    "99013000": [
+      "demo-family-13-0"
+    ],
+    "99013001": [
+      "demo-family-13-0"
+    ],
+    "99013002": [
+      "demo-family-13-0"
+    ],
+    "99013003": [
+      "demo-family-13-0"
+    ],
+    "99013100": [
+      "demo-family-13-1"
+    ],
+    "99013101": [
+      "demo-family-13-1"
+    ],
+    "99013102": [
+      "demo-family-13-1"
+    ],
+    "99013103": [
+      "demo-family-13-1"
+    ],
+    "92000101": [
+      "demo-family-1-1"
+    ],
+    "92000103": [
+      "demo-family-3-0"
+    ],
+    "92000108": [
+      "demo-family-8-1"
+    ],
+    "92000111": [
+      "demo-family-11-0"
+    ],
+    "92000114": [
+      "demo-family-14-1"
+    ],
+    "92000202": [
+      "demo-family-2-0"
+    ],
+    "92000205": [
+      "demo-family-5-0"
+    ],
+    "92000206": [
+      "demo-family-6-1"
+    ],
+    "92000212": [
+      "demo-family-12-0"
+    ],
+    "92000213": [
+      "demo-family-13-0"
+    ],
+    "92000007": [
+      "demo-family-7-0"
+    ],
+    "92000003": [
+      "demo-family-13-0"
+    ]
+  }
+}
