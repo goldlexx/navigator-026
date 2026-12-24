@@ -1,9 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=974-test3",
-  "./search-v95.js?v=974-test3",
-  "./test-catalog-xlsx.js?v=974-test3"
+  "./query-parser.js?v=975",
+  "./buyer-naming.js?v=975",
+  "./search-v95.js?v=975",
+  "./test-catalog-xlsx.js?v=975"
 );
 
 let engine;
@@ -24,6 +25,18 @@ let demoDepartments = null;
 let genericLexicon = null;
 let cachedTestRecord = null;
 let cachedTestRegistry = null;
+let defaultStoreRegistry = null;
+
+async function getDefaultStoreRegistry() {
+  if (defaultStoreRegistry) return defaultStoreRegistry;
+  try {
+    const resp = await fetch("./aisle-labels.json?v=975", { signal: AbortSignal.timeout(5000) });
+    if (resp.ok) defaultStoreRegistry = await resp.json();
+  } catch {
+    defaultStoreRegistry = null;
+  }
+  return defaultStoreRegistry;
+}
 
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
@@ -178,6 +191,9 @@ function buildTestEngine(record, lexData, registry) {
     throw new Error("Некорректные данные тестового каталога");
   }
   const mergedMapIndex = mergeTestMapIndex(d.mapIndex, registry);
+  if (typeof TestCatalogXlsx.applyRegistryFloors === "function") {
+    TestCatalogXlsx.applyRegistryFloors(d.exact, mergedMapIndex, registry);
+  }
   let cats = d.categories;
   let familiesBySku = d.familiesBySku || null;
   if (!Array.isArray(cats) || !cats.length) {
@@ -236,11 +252,13 @@ function activateTestRecord(record, ticket, prebuilt, registry) {
 async function restoreTestCatalog() {
   const ticket = operation;
   try {
-    const [saved, reg, lex] = await Promise.all([
+    const [saved, customReg, defReg, lex] = await Promise.all([
       TestCatalogXlsx.loadTestCatalog(),
       TestCatalogXlsx.loadTestRegistry().catch(() => null),
+      getDefaultStoreRegistry(),
       getGenericLexicon(),
     ]);
+    const reg = customReg || defReg;
     if (ticket !== operation) return;
     cachedTestRegistry = reg || null;
     if (saved && saved.schema === "test-xlsx-v1" && saved.catalog?.exact && Object.keys(saved.catalog.exact).length) {
@@ -258,11 +276,13 @@ async function importTestXlsx(file) {
   const ticket = ++operation;
   try {
     postMessage({ type: "test-catalog-progress", message: "Читаем и проверяем XLSX…" });
-    const [record, lex, reg] = await Promise.all([
+    const [record, lex, customReg, defReg] = await Promise.all([
       TestCatalogXlsx.parseXlsxCatalog(file, demoDepartments || TestCatalogXlsx.DEFAULT_DEPARTMENTS),
       getGenericLexicon(),
       TestCatalogXlsx.loadTestRegistry().catch(() => cachedTestRegistry),
+      getDefaultStoreRegistry(),
     ]);
+    const reg = customReg || defReg;
     if (ticket !== operation) return;
     // Build index before writing to IndexedDB so invalid/unindexable data never overwrites a working catalog.
     const built = buildTestEngine(record, lex, reg);

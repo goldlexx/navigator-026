@@ -1,18 +1,18 @@
 @font-face {
   font-family: "Manrope";
-  src: url("./fonts/Manrope-600.woff") format("woff");
+  src: url("/fonts/Manrope-600.woff") format("woff");
   font-weight: 600;
   font-display: swap;
 }
 @font-face {
   font-family: "Manrope";
-  src: url("./fonts/Manrope-700.woff") format("woff");
+  src: url("/fonts/Manrope-700.woff") format("woff");
   font-weight: 700;
   font-display: swap;
 }
 @font-face {
   font-family: "Manrope";
-  src: url("./fonts/Manrope-800.woff") format("woff");
+  src: url("/fonts/Manrope-800.woff") format("woff");
   font-weight: 800;
   font-display: swap;
 }
@@ -645,6 +645,11 @@ body[data-client-mode="mobile"] #keyboard {
   gap: 8px;
 }
 
+/* Keep open services menu strictly above result card, suggestions, and keyboard */
+.v9-top-right:has(.v9-services[open]) {
+  z-index: 44;
+}
+
 .v9-services {
   position: relative;
 }
@@ -934,6 +939,93 @@ body[data-client-mode="mobile"] #keyboard {
 
 .v9-result-card[data-sheet="collapsed"] .v9-card-header {
   border-bottom: 0;
+}
+
+.option-brand-secondary {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--teal-dark);
+  padding: 10px 14px;
+  background: var(--surface-muted);
+}
+
+.option-project-group {
+  border-top: 1px solid var(--line-soft);
+  padding: 6px 12px;
+}
+
+.option-project-group > summary {
+  cursor: pointer;
+  font-weight: 800;
+  color: var(--navy);
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  list-style: none;
+}
+
+.option-project-group > summary::after {
+  content: "▸";
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.option-project-group[open] > summary::after {
+  content: "▾";
+}
+
+.option-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 8px;
+}
+
+.option-project-item {
+  width: 100%;
+  text-align: left;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--navy);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v9-card-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+
+.v9-card-back:hover {
+  background: var(--teal-tint);
+  border-color: var(--teal);
+  color: var(--teal-dark);
+}
+
+.v9-secondary-aisles > summary {
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.option-project-item:hover {
+  background: var(--teal-tint);
 }
 
 @keyframes v9-card-in {
@@ -2239,7 +2331,133 @@ body[data-client-mode="mobile"] #keyboard {
   }
 }
 
+/* =========================================================
+   Admin Interface (/admin) Preserved Styling
+   ========================================================= */
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: var(--navy);
+  color: #ffffff;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #ffffff;
+  text-decoration: none;
+  font-weight: 700;
+}
+.brand-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--yellow);
+  color: var(--navy);
+}
+.admin {
+  max-width: 1040px;
+  margin: 24px auto;
+  padding: 0 20px 48px;
+}
+.admin h1 {
+  font-size: 26px;
+  font-weight: 800;
+  margin: 0 0 16px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.login-bar {
+  padding: 16px;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
+}
+.login-bar input {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-width: 240px;
+}
+button.primary {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+button.primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.admin-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0;
+}
+.admin-tabs button {
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-weight: 700;
+  cursor: pointer;
+}
+.admin-tabs button[aria-selected="true"] {
+  background: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+}
+.drop {
+  padding: 20px;
+  border: 2px dashed #94a3b8;
+  border-radius: 14px;
+  background: var(--surface);
+  display: grid;
+  gap: 12px;
+}
+.sign-form, .sign-list, .admin-card {
+  padding: 18px;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
+  margin-top: 14px;
+}
+.sign-thumb {
+  width: 72px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.admin-feedback {
+  font-weight: 600;
+  color: var(--navy);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-size: 13.5px;
+}
+th, td {
+  padding: 9px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e5ebf2;
+}
 
+
+/* --- Test Preview Demo/Upload Controls --- */
 .demo-label {
   align-self: center;
   height: var(--topbar-h);

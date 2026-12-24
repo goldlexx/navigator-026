@@ -1,6 +1,7 @@
 import { StoreMap3DV94 } from "./map3d-v94.js?v=974-test3";
 import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-test3";
 import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-test3";
+import { createPanelManager } from "./panel-manager.js?v=975";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -31,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=974-test3&test=1" : "./worker.js?v=974-test3");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=975&test=1" : "./worker.js?v=975");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -62,6 +63,9 @@ let lastResetSnapshot = null;
 let overlayHistoryActive = false;
 let suppressHistoryPop = false;
 let currentSheetState = "medium";
+let lastChoicesLimit = 6;
+let currentCardItem = null;
+let navStack = [];
 let catalog;
 let sceneTicket = 0;
 let sceneRetry;
@@ -232,6 +236,71 @@ function restoreResetSnapshot() {
 let lastRenderedCardArgs = null;
 let overlayHistoryBackTimer = null;
 
+const panelManager = createPanelManager({
+  list,
+  servicesMenu: get("services-menu"),
+  panel,
+  photoDialog,
+  isMobile: () => clientMode === "mobile",
+  getSheetState: () => currentSheetState,
+  setSheetState: state => setSheetState(state),
+  closeChoices: () => closeChoices(),
+  hideKeyboard: () => touchKeyboard.hide(),
+});
+
+function captureCardFrame(item) {
+  const bodyEl = panel.querySelector(".v9-card-body");
+  const openDetails = [];
+  if (bodyEl) {
+    for (const d of bodyEl.querySelectorAll("details")) {
+      if (d.open) openDetails.push(d.className || d.querySelector("summary")?.textContent || "");
+    }
+  }
+  return { kind: "card", queryValue: query.value, item, openDetails, cardScrollTop: bodyEl ? bodyEl.scrollTop : 0 };
+}
+
+function captureSearchFrame() {
+  return {
+    kind: "search",
+    queryValue: query.value,
+    choices: [...choices],
+    choicesLimit: lastChoicesLimit,
+    notice: status.hidden ? "" : status.textContent,
+    noticeState: status.dataset.state || "",
+    listScrollTop: list.scrollTop || 0,
+  };
+}
+
+function restoreDetailsAndScroll(openDetails, scrollTop) {
+  requestAnimationFrame(() => {
+    const bodyEl = panel.querySelector(".v9-card-body");
+    if (!bodyEl) return;
+    for (const d of bodyEl.querySelectorAll("details")) {
+      const cls = d.className || d.querySelector("summary")?.textContent || "";
+      if ((openDetails || []).includes(cls)) { d.dataset.skipReveal = "1"; d.open = true; }
+    }
+    if (typeof scrollTop === "number" && scrollTop >= 0) bodyEl.scrollTop = scrollTop;
+  });
+}
+
+function navigateBack() {
+  const frame = navStack.pop();
+  if (!frame) { closeActiveDirection(); return; }
+  if (frame.queryValue !== undefined) { query.value = frame.queryValue; clear.hidden = !query.value; }
+  if (frame.kind === "card" && frame.item) {
+    show(frame.item, { restoring: true });
+    restoreDetailsAndScroll(frame.openDetails, frame.cardScrollTop);
+    return;
+  }
+  if (frame.kind === "search") {
+    clearSelectionAndRoute();
+    choices = frame.choices || [];
+    if (frame.notice) { status.textContent = frame.notice; status.dataset.state = frame.noticeState || "notice"; status.hidden = false; }
+    else { status.hidden = true; delete status.dataset.state; }
+    if (choices.length) { showChoices(frame.choicesLimit || 6); requestAnimationFrame(() => { list.scrollTop = frame.listScrollTop || 0; }); }
+  }
+}
+
 function hasOpenOverlay() {
   return Boolean(photoDialog.open || get("services-menu")?.open || !list.hidden || !panel.hidden);
 }
@@ -339,12 +408,14 @@ function closeActiveDirection() {
   status.hidden = true;
   delete status.dataset.state;
   status.textContent = "";
-  query.value = "";
-  clear.hidden = true;
   currentSheetState = "medium";
   delete panel.dataset.sheet;
   setProjectLayer(false);
+  navStack = [];
+  currentCardItem = null;
   clearSelectionAndRoute();
+  panelManager.reset();
+  panelManager.closeResult();
   if (clientMode !== "mobile") query.focus({ preventScroll: true });
   syncOverlayHistory();
 }
@@ -959,6 +1030,7 @@ function renderMinimalResultCard(args) {
     consultation = null, placeBadge = "", isExact = false, brandGroups = null,
   } = args;
   lastRenderedCardArgs = args;
+  if (args._item) currentCardItem = args._item;
   panel.replaceChildren();
   panel.hidden = false;
   document.body.classList.add("has-result");
@@ -986,6 +1058,15 @@ function renderMinimalResultCard(args) {
   header.append(handle);
 
   const headRow = el("div", "", "v9-card-head-row");
+  if (navStack.length > 0) {
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "v9-card-back";
+    backBtn.setAttribute("aria-label", "Назад к предыдущему списку");
+    backBtn.textContent = "← Назад";
+    backBtn.onclick = e => { e.stopPropagation(); navigateBack(); };
+    headRow.append(backBtn);
+  }
   headRow.append(el("h2", title, "v9-card-title"));
 
   const actions = el("div", "", "v9-card-top");
@@ -1075,12 +1156,14 @@ function renderMinimalResultCard(args) {
 
   if (brandGroups?.length) {
     const details = el("details", "", "v9-places-details v9-brand-groups");
-    details.append(el("summary", `Товарные группы бренда (${brandGroups.length})`));
+    details.open = true;
+    details.dataset.skipReveal = "1";
+    details.append(el("summary", `Товарные группы (${brandGroups.length})`));
     const options = el("div", "", "v9-places-list");
     for (const g of brandGroups) {
       const chip = el("button", `${g.label} (${g.count})`, "v9-place-chip");
       chip.type = "button";
-      chip.onclick = () => show(g);
+      chip.onclick = () => { if (currentCardItem) navStack.push(captureCardFrame(currentCardItem)); show(g, { fromNested: true }); };
       options.append(chip);
     }
     details.append(options);
@@ -1133,6 +1216,7 @@ function renderMinimalResultCard(args) {
   }
 
   panel.append(body);
+  panelManager.openResult();
   setSheetState("medium");
   updateRouteControlsInCard();
   map3d?.onLayoutChanged?.();
@@ -1604,8 +1688,9 @@ function destinationSet(item) {
   return out;
 }
 
-function show(item) {
+function show(item, opts = {}) {
   if (item.serviceIntent) return showService(item);
+  currentCardItem = item;
   closeChoices();
   touchKeyboard.hide();
   status.hidden = true;
@@ -1613,16 +1698,17 @@ function show(item) {
   const deptName = mapData.departments[item.dept] || item.department || "";
   const isExact = item.type === "exact";
   const places = destinationSet(item);
+  const renderCard = (cardArgs) => renderMinimalResultCard({ ...cardArgs, _item: item });
   const consultation = consultationServices().find(service =>
     service.deptLink.dept === Number(item.dept) || service.extraDepts?.includes(Number(item.dept))
   ) || null;
-  const brandGroups = item.brandEntity && item.directionOptions?.length ? item.directionOptions : null;
+  const brandGroups = (item.brandEntity || item.kind === "direction_group") && item.directionOptions?.length ? item.directionOptions : null;
 
   if (!places.length) {
     const levels = departmentFloors(item.dept);
     const knownFloor = levels.length === 1 ? levels[0] : null;
     clearSelectionAndRoute();
-    renderMinimalResultCard({
+    renderCard({
       title,
       deptName,
       floor: knownFloor,
@@ -1660,7 +1746,7 @@ function show(item) {
       zone: primaryZone?.id || null,
       approximate: true,
     };
-    renderMinimalResultCard({
+    renderCard({
       title,
       deptName: dName,
       floor: fl,
@@ -1703,7 +1789,7 @@ function show(item) {
       ? place.displayType
       : place.hasSample ? "Место продажи · есть образец" : "";
 
-    renderMinimalResultCard({
+    renderCard({
       title,
       deptName: place.deptName || deptName,
       floor: place.floor,
@@ -1746,7 +1832,7 @@ function show(item) {
         : "Этаж уточняется";
     const canRouteDept = !isExact && knownFloors.length === 1 &&
       Boolean(navigation?.departmentDestinations?.[`${item.dept}:${knownFloors[0]}`]);
-    renderMinimalResultCard({
+    renderCard({
       title,
       deptName,
       floor: knownFloors.length === 1 ? knownFloors[0] : null,
@@ -1774,6 +1860,7 @@ function closeChoices() {
   query.setAttribute("aria-expanded", "false");
   query.removeAttribute("aria-activedescendant");
   focused = -1;
+  panelManager.closeSuggestions();
   syncOverlayHistory();
 }
 
@@ -1817,6 +1904,7 @@ function render(result) {
 }
 
 function showChoices(limit) {
+  lastChoicesLimit = limit;
   list.replaceChildren();
   for (const [index, item] of choices.slice(0, limit).entries()) {
     if (item.projectGroup && Array.isArray(item.children)) {
@@ -1868,19 +1956,18 @@ function showChoices(limit) {
     const brandCountText = item.brandEntity && (item.skuCount || item.count)
       ? `${item.skuCount || item.count} ${pluralizeRu(item.skuCount || item.count, "товар", "товара", "товаров")}`
       : "";
-    const subgroups = [...new Set((item.parents || []).map(parent => parent.label))]
-      .filter(label => label && label !== item.label && label !== dept);
-    const qualifier = item.directionOptions
-      ? [...new Set(item.directionOptions.map(child => child.label))].slice(0, 3).join(" / ")
-      : subgroups.join(" / ");
     const noAddrNote = !item.serviceIntent && !floors.length && !destinationSet(item).length
       ? "адрес уточните у сотрудника"
       : "";
-    option.append(el("small", [dept === item.label ? "" : dept, brandCountText, qualifier, floorText, noAddrNote].filter(Boolean).join(" · ")));
+    const subText = globalThis.NavigatorBuyerNaming?.formatSuggestionSubtitle
+      ? globalThis.NavigatorBuyerNaming.formatSuggestionSubtitle({ item, deptName: dept, floorText, brandCountText, noAddrNote })
+      : [dept === item.label ? "" : dept, brandCountText, floorText, noAddrNote].filter(Boolean).join(" · ");
+    option.append(el("small", subText));
     option.onclick = () => choose(index);
     list.append(option);
   }
   list.hidden = false;
+  panelManager.openSuggestions();
   moreResults.hidden = choices.length <= limit;
   const moreLabel = `Показать ещё ${Math.min(12, choices.length - limit)}`;
   moreResults.textContent = moreLabel;
@@ -1893,6 +1980,7 @@ function showChoices(limit) {
 function choose(index) {
   const item = choices[index];
   if (!item) return;
+  navStack.push(captureSearchFrame());
   if (item.directionOptions && !item.brandEntity) {
     render({ items: item.directionOptions, notice: "Выберите товарную группу или место выкладки" });
     query.focus();
@@ -2210,8 +2298,10 @@ if (IS_TEST_MODE) {
   }
 }
 
-query.addEventListener("input", () => request());
+query.addEventListener("input", () => { navStack = []; request(); });
 clear.onclick = () => {
+  navStack = [];
+  choices = [];
   query.value = "";
   request();
   query.focus();
@@ -2252,7 +2342,12 @@ document.addEventListener("keydown", event => {
   query.focus({ preventScroll: true });
 });
 
-get("services-menu").addEventListener("toggle", syncOverlayHistory);
+get("services-menu").addEventListener("toggle", () => {
+  const menu = get("services-menu");
+  if (menu.open) panelManager.openServices();
+  else panelManager.closeServices();
+  syncOverlayHistory();
+});
 document.addEventListener("pointerdown", event => {
   const menu = get("services-menu");
   if (menu?.open && !menu.contains(event.target)) {

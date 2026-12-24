@@ -970,22 +970,41 @@
     return "";
   }
 
+  function applyRegistryFloors(exact, mapIndex, registry) {
+    const regLocs = (registry && registry.locations) || (mapIndex && mapIndex.locations) || {};
+    for (const e of Object.values(exact || {})) {
+      const dept = e[1];
+      if (!Array.isArray(e[2])) continue;
+      for (const pair of e[2]) {
+        if (pair[1] === null || pair[1] === undefined) {
+          const meta = regLocs[`${dept}:${pair[0]}`];
+          if (meta && (meta.floor === 1 || meta.floor === 2)) pair[1] = meta.floor;
+        }
+      }
+    }
+  }
+
   function aggregateLocations(rows, mapIndex, departments, dept) {
     let located = 0;
     let inStock = 0;
-    const locCounts = new Map();
+    const aisleSkus = new Map();
+    const aisleFloor = new Map();
     const pCounts = new Map();
     const eCounts = new Map();
     const navs = [];
+    const seenSku = new Set();
     for (const r of rows) {
+      if (seenSku.has(r.sku)) continue;
+      seenSku.add(r.sku);
       if (r.e[2].length) located++;
       if ((r.tier || 0) > 0) inStock++;
       for (const [aisle, floor] of r.e[2]) {
         const reg = mapIndex?.locations?.[`${dept}:${aisle}`];
-        const effFloor = floor ?? (reg && reg.floor ? reg.floor : null);
-        const k = `${aisle}:${effFloor}`;
-        if (!locCounts.has(k)) locCounts.set(k, { aisle, floor: effFloor, count: 0 });
-        locCounts.get(k).count++;
+        const effFloor = floor ?? (reg && (reg.floor === 1 || reg.floor === 2) ? reg.floor : null);
+        const k = String(aisle);
+        if (!aisleSkus.has(k)) aisleSkus.set(k, new Set());
+        aisleSkus.get(k).add(r.sku);
+        if (!aisleFloor.has(k) || aisleFloor.get(k) === null) aisleFloor.set(k, effFloor);
       }
       for (const pl of r.p || []) pCounts.set(pl.zone, (pCounts.get(pl.zone) || 0) + 1);
       for (const ex of r.x || []) {
@@ -994,31 +1013,72 @@
       }
       if (r.nav) navs.push(r.nav);
     }
-    const locs = [...locCounts.values()]
-      .sort((a, b) => b.count - a.count || String(a.aisle).localeCompare(String(b.aisle), undefined, { numeric: true }))
-      .map(l => ({ ...(mapIndex?.locations?.[`${dept}:${l.aisle}`] || {}), ...l, share: located ? l.count / located : 0 }));
-    const vis = locs.filter(l => l.count >= 2 && (l.share >= 0.15 || l.count >= locs[0].count * 0.4));
-    const locations = vis.length ? vis : locs.slice(0, 1);
-    const otherLocations = locs.filter(l => !locations.includes(l));
+    const rawRanked = [...aisleSkus.entries()]
+      .map(([k, skus]) => ({
+        aisle: /^\d+$/.test(k) ? Number(k) : k,
+        floor: aisleFloor.get(k) ?? null,
+        skus,
+        count: skus.size,
+        share: located ? +(skus.size / located).toFixed(4) : 0,
+      }))
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        const an = typeof a.aisle === "number" ? 0 : 1;
+        const bn = typeof b.aisle === "number" ? 0 : 1;
+        if (an !== bn) return an - bn;
+        return String(a.aisle).localeCompare(String(b.aisle), undefined, { numeric: true });
+      });
+    const covered = new Set();
+    const deduped = [];
+    for (const row of rawRanked) {
+      let uniqueCount = 0;
+      for (const sku of row.skus) {
+        if (!covered.has(sku)) uniqueCount++;
+      }
+      for (const sku of row.skus) covered.add(sku);
+      if (uniqueCount === 0) continue; // drop 100%-duplicate cross/overlap aisle
+      const reg = mapIndex?.locations?.[`${dept}:${row.aisle}`] || {};
+      deduped.push({
+        ...reg,
+        aisle: row.aisle,
+        floor: row.floor ?? reg.floor ?? null,
+        count: row.count,
+        uniqueCount,
+        share: row.share,
+      });
+    }
+    const n1 = deduped.length ? deduped[0].count : 1;
+    const locations = [];
+    const otherLocations = [];
+    deduped.forEach((loc, idx) => {
+      const u = loc.uniqueCount;
+      if (idx === 0 || (u >= 2 && (u / n1 >= 0.35 || (loc.share >= 0.20 && u / n1 >= 0.25)))) {
+        locations.push(loc);
+      } else {
+        otherLocations.push(loc);
+      }
+    });
     const peripheryLocations = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
     const expoLocations = [...eCounts.values()].sort((a, b) => b.count - a.count);
     const nav = navs.find(n => n.kind === "K") || navs.find(n => n.kind === "P") || navs.find(n => n.kind === "expo") || { kind: "none", key: null };
     return {
-      count: rows.length,
+      count: seenSku.size,
       located,
       inStockCount: inStock,
-      inStockShare: rows.length ? +(inStock / rows.length).toFixed(4) : 0,
+      inStockShare: seenSku.size ? +(inStock / seenSku.size).toFixed(4) : 0,
       locations,
       otherLocations,
       peripheryLocations,
       expoLocations,
       signLocations: [],
-      primary: locs.length > 0 && locs[0].count >= 2 && locs[0].share >= 0.6 && located / rows.length >= 0.5,
+      primary: locations.length === 1 && locations[0].uniqueCount >= 2 && locations[0].share >= 0.6 && (seenSku.size ? located / seenSku.size >= 0.5 : false),
       navigation: nav,
     };
   }
 
   function buildSyntheticCategories(exact, subgroups, mapIndex, periphery, expo, lexData) {
+    const naming = (typeof globalThis !== "undefined" && globalThis.NavigatorBuyerNaming)
+      || (typeof require === "function" ? (() => { try { return require("./buyer-naming.js"); } catch { return null; } })() : null);
     const erpAbbrev = lexData?.erpAbbrev || {};
     const brandSet = new Set([...(lexData?.brands || []).map(b => String(b).toLowerCase()), ...LEADING_BRAND_TOKENS]);
     const departments = mapIndex?.departments || DEFAULT_DEPARTMENTS;
@@ -1045,26 +1105,29 @@
 
     const categories = [];
     const familiesBySku = Object.create(null);
-    const mergedFamilies = new Map(); // key = `${dept}|${head}` -> merge duplicate families inside one dept
+    const mergedFamilies = new Map();
 
     for (const { dept, sub, rows } of bySub.values()) {
       const deptName = departments[dept] || `Отдел ${dept}`;
       const subId = `syn-sub-${dept}-${sub}`;
       const headBuckets = new Map();
       for (const r of rows) {
-        const head = extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || "";
-        if (!head) continue;
+        let head = naming
+          ? naming.classifySkuBuyerGroup(r.e[0], dept, sub, erpAbbrev, brandSet)
+          : capitalizeRu(extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || "");
+        if (!head || (naming && naming.isForbiddenStub(head))) continue;
         if (!headBuckets.has(head)) headBuckets.set(head, []);
         headBuckets.get(head).push(r);
       }
       const rankedHeads = [...headBuckets.entries()].sort((a, b) => b[1].length - a[1].length);
-      const subLabel = rankedHeads[0] ? capitalizeRu(rankedHeads[0][0]) : deptName;
+      const officialSub = naming ? naming.officialSubgroupLabel(dept, sub) : "";
+      const subLabel = officialSub || (rankedHeads[0] ? rankedHeads[0][0] : deptName);
       const subAgg = aggregateLocations(rows, mapIndex, departments, dept);
       categories.push({
         id: subId,
         kind: "subgroup",
         label: subLabel,
-        aliases: rankedHeads.slice(1, 5).map(([h]) => h),
+        aliases: rankedHeads.slice(0, 5).map(([h]) => h.toLowerCase()),
         dept,
         department: deptName,
         parents: [],
@@ -1074,7 +1137,7 @@
       const parentRef = { id: subId, label: subLabel };
       for (const [head, hRows] of rankedHeads) {
         if (hRows.length < 2 && rankedHeads.length > 1) continue;
-        const mergeKey = `${dept}|${head}`;
+        const mergeKey = `${dept}|${head.toLowerCase()}`;
         if (!mergedFamilies.has(mergeKey)) {
           mergedFamilies.set(mergeKey, { dept, deptName, head, subs: new Set(), parents: [], rows: [] });
         }
@@ -1086,13 +1149,12 @@
     }
 
     for (const { dept, deptName, head, subs, parents, rows } of mergedFamilies.values()) {
-      const famId = `syn-fam-${dept}-${encodeURIComponent(head)}`;
-      const famLabel = capitalizeRu(head);
+      const famId = `syn-fam-${dept}-${encodeURIComponent(head.toLowerCase())}`;
       const famAgg = aggregateLocations(rows, mapIndex, departments, dept);
       categories.push({
         id: famId,
         kind: "family",
-        label: famLabel,
+        label: head,
         aliases: [],
         dept,
         department: deptName,
@@ -1198,6 +1260,7 @@
     SCHEMA,
     DEFAULT_DEPARTMENTS,
     parseXlsxCatalog,
+    applyRegistryFloors,
     buildSyntheticCategories,
     parseTestRegistryJson,
     loadTestCatalog,
