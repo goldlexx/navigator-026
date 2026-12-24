@@ -1,6 +1,6 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=974-test2";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-test2";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-test2";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=974-test3";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-test3";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-test3";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -31,7 +31,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=974-test2&test=1" : "./worker.js?v=974-test2");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=974-test3&test=1" : "./worker.js?v=974-test3");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -314,20 +314,39 @@ if (window.visualViewport) {
 }
 
 function setSheetState(state) {
-  currentSheetState = state === "compact" || state === "expanded" ? state : "medium";
+  currentSheetState = state === "compact" || state === "expanded" || state === "collapsed" ? state : "medium";
   panel.dataset.sheet = currentSheetState;
   const toggleBtn = panel.querySelector(".v9-sheet-toggle");
   if (toggleBtn) {
-    const nextLabel = currentSheetState === "medium"
-      ? "Развернуть панель"
-      : currentSheetState === "expanded"
-        ? "Свернуть панель"
-        : "Показать больше";
+    const isCollapsed = currentSheetState === "collapsed";
+    const nextLabel = isCollapsed ? "Развернуть направление" : "Свернуть направление";
     toggleBtn.setAttribute("aria-label", nextLabel);
+    toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
     toggleBtn.setAttribute("title", nextLabel);
-    toggleBtn.replaceChildren(makeIcon(currentSheetState === "expanded" ? "chevron-down" : "chevron-up"));
+    toggleBtn.replaceChildren(makeIcon(isCollapsed ? "chevron-up" : "chevron-down"));
   }
   map3d?.onLayoutChanged?.();
+}
+
+function closeActiveDirection() {
+  hideIdleWarning();
+  hideUndoToast();
+  if (photoDialog.open) photoDialog.close();
+  ++sequence;
+  clearTimeout(timer);
+  closeChoices();
+  choices = [];
+  status.hidden = true;
+  delete status.dataset.state;
+  status.textContent = "";
+  query.value = "";
+  clear.hidden = true;
+  currentSheetState = "medium";
+  delete panel.dataset.sheet;
+  setProjectLayer(false);
+  clearSelectionAndRoute();
+  if (clientMode !== "mobile") query.focus({ preventScroll: true });
+  syncOverlayHistory();
 }
 
 function resetKioskSession({ keepUndoToast = false } = {}) {
@@ -960,8 +979,8 @@ function renderMinimalResultCard(args) {
     if (!draggingSheet) return;
     draggingSheet = false;
     const dy = e.clientY - dragStartY;
-    if (dy < -36) setSheetState(currentSheetState === "compact" ? "medium" : "expanded");
-    else if (dy > 36) setSheetState(currentSheetState === "expanded" ? "medium" : "compact");
+    if (dy < -36) setSheetState(currentSheetState === "collapsed" ? "medium" : currentSheetState === "compact" ? "medium" : "expanded");
+    else if (dy > 36) setSheetState(currentSheetState === "expanded" ? "medium" : currentSheetState === "medium" ? "collapsed" : "collapsed");
   });
   handle.addEventListener("pointercancel", () => { draggingSheet = false; });
   header.append(handle);
@@ -974,23 +993,18 @@ function renderMinimalResultCard(args) {
   sheetBtn.type = "button";
   sheetBtn.className = "v9-icon-btn v9-sheet-toggle";
   sheetBtn.onclick = () => {
-    const next = currentSheetState === "medium" ? "expanded" : currentSheetState === "expanded" ? "compact" : "medium";
-    setSheetState(next);
+    setSheetState(currentSheetState === "collapsed" ? "medium" : "collapsed");
   };
   actions.append(sheetBtn);
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "v9-icon-btn v9-card-close";
-  closeBtn.setAttribute("aria-label", "Закрыть карточку");
+  closeBtn.setAttribute("aria-label", "Закрыть маршрут и карточку");
   closeBtn.append(makeIcon("close"));
-  closeBtn.onclick = () => {
-    if (clientMode === "mobile") {
-      clearSelectionAndRoute();
-    } else {
-      resetKioskSession();
-      query.focus();
-    }
+  closeBtn.onclick = e => {
+    e.stopPropagation();
+    closeActiveDirection();
   };
   actions.append(closeBtn);
   headRow.append(actions);
@@ -1013,10 +1027,10 @@ function renderMinimalResultCard(args) {
   const body = el("div", "", "v9-card-body");
 
   if (Number.isInteger(aisle)) {
+    const signName = (officialName || "").trim() || (deptName ? `Аллея · ${deptName}` : "Аллея");
     const sign = el("div", "", "aisle-sign");
-    sign.setAttribute("aria-label", [`Указатель аллеи ${aisle}`, officialName].filter(Boolean).join(". "));
-    if (officialName) sign.append(el("span", officialName, "aisle-sign-name"));
-    else sign.classList.add("aisle-sign-number-only");
+    sign.setAttribute("aria-label", [`Указатель аллеи ${aisle}`, signName].filter(Boolean).join(". "));
+    sign.append(el("span", signName, "aisle-sign-name"));
     sign.append(el("span", aisle, "aisle-sign-number"));
     body.append(sign);
   }
@@ -1119,12 +1133,7 @@ function renderMinimalResultCard(args) {
   }
 
   panel.append(body);
-  if (clientMode === "mobile") setSheetState("medium");
-  else {
-    delete panel.dataset.sheet;
-    sheetBtn.replaceChildren(makeIcon("chevron-up"));
-    sheetBtn.setAttribute("aria-label", "Развернуть панель");
-  }
+  setSheetState("medium");
   updateRouteControlsInCard();
   map3d?.onLayoutChanged?.();
   syncOverlayHistory();
@@ -1303,9 +1312,9 @@ function showService(service) {
       note: service.note,
       service: true,
     });
-    if (service.project && floorMode !== "both") setFloorMode(floor);
+    if ((service.project || service.consultation) && floorMode !== "both") setFloorMode(floor);
     syncTargetToRenderer(false);
-    fetchDepartmentRoute(selected, !service.project);
+    fetchDepartmentRoute(selected, !(service.project || service.consultation));
     return;
   }
 
@@ -1435,7 +1444,10 @@ function destinationSet(item) {
   const out = [];
   const retailByKey = new Map();
 
-  for (const loc of [...(item.locations || []), ...(item.otherLocations || [])]) {
+  const mainLocs = item.locations || [];
+  const otherLocs = item.otherLocations || [];
+  for (const loc of [...mainLocs, ...otherLocs]) {
+    const isOtherLocation = otherLocs.includes(loc);
     const meta = mapData.locations[item.dept + ":" + loc.aisle] || {};
     if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta.access === "staff_only") continue;
     const key = "K:" + loc.aisle + ":" + loc.floor;
@@ -1469,6 +1481,7 @@ function destinationSet(item) {
       metaLabel: numeric ? (meta.label || "") : "",
       chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
+      isOtherLocation,
       textOnly,
       ...(testXlsx && textOnly ? { demoIncompatible: true } : {}),
       approximate: Boolean(meta.anchor?.provisional),
@@ -1500,19 +1513,22 @@ function destinationSet(item) {
   }
 
   for (const loc of item.expoLocations || []) {
-    const meta = loc.aisle ? mapData.locations[item.dept + ":" + loc.aisle] : null;
+    const isCross = loc.kind === "cross";
+    const meta = loc.aisle && !loc.foreign ? mapData.locations[item.dept + ":" + loc.aisle] : null;
     if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta?.access === "staff_only") continue;
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
-    const navFloorForAisle = levels.length > 1 && loc.aisle != null
-      ? ([1, 2].find(f => navigation?.zoneByAisle?.[`${f}:${item.dept}:${loc.aisle}`]) || null)
+    const crossDept = isCross && loc.hostDept ? Number(loc.hostDept) : item.dept;
+    const crossLevels = departmentFloors(crossDept);
+    const navFloorForAisle = crossLevels.length > 1 && loc.aisle != null
+      ? ([1, 2].find(f => navigation?.zoneByAisle?.[`${f}:${crossDept}:${loc.aisle}`]) || null)
       : null;
-    const confirmedFloor = loc.floor || meta?.floor || navFloorForAisle || (!isPodium && levels.length === 1 ? levels[0] : null);
+    const confirmedFloor = loc.floor || meta?.floor || navFloorForAisle || (!isPodium && crossLevels.length === 1 ? crossLevels[0] : null);
     const numeric = Number.isInteger(loc.aisle);
     const podium = testXlsx ? null : navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
-    const hasCompatDeptRoute = Boolean(confirmedFloor && navigation?.departmentDestinations?.[`${item.dept}:${confirmedFloor}`]);
-    const textOnly = testXlsx ? !hasCompatDeptRoute : (isPodium && !podium);
+    const hasCompatDeptRoute = !isCross && Boolean(confirmedFloor && navigation?.departmentDestinations?.[`${item.dept}:${confirmedFloor}`]);
+    const textOnly = isCross ? (loc.foreign || !confirmedFloor || !navigation?.departmentDestinations?.[`${crossDept}:${confirmedFloor}`]) : (testXlsx ? !hasCompatDeptRoute : (isPodium && !podium));
     // Merge duplicate expo chip into existing retail aisle chip (A-14)
-    if ((numeric || podium) && confirmedFloor && retailByKey.has(`${confirmedFloor}:${loc.aisle}`)) {
+    if (!isCross && (numeric || podium) && confirmedFloor && retailByKey.has(`${confirmedFloor}:${loc.aisle}`)) {
       const existing = retailByKey.get(`${confirmedFloor}:${loc.aisle}`);
       if (!existing.hasSample) {
         existing.hasSample = true;
@@ -1520,22 +1536,26 @@ function destinationSet(item) {
       }
       continue;
     }
-    const baseChip = numeric
-      ? `Образец · №${loc.aisle}`
-      : isPodium && meta?.label
-        ? meta.label
+    const baseChip = isCross
+      ? (numeric ? `Кросс · №${loc.aisle}` : (loc.label || "Кросс-выкладка"))
+      : numeric
+        ? `Образец · №${loc.aisle}`
+        : isPodium && meta?.label
+          ? meta.label
+          : loc.kind === "periphery"
+            ? "Образец · периферия"
+            : (loc.label || "Экспозиция");
+    const displayType = isCross
+      ? "Кросс-выкладка"
+      : isPodium
+        ? "Подиум · образец"
         : loc.kind === "periphery"
           ? "Образец · периферия"
-          : (loc.label || "Экспозиция");
-    const displayType = isPodium
-      ? "Подиум · образец"
-      : loc.kind === "periphery"
-        ? "Образец · периферия"
-        : numeric ? "Образец" : "Экспозиция";
+          : numeric ? "Образец" : "Экспозиция";
     out.push({
       ...loc,
       floor: confirmedFloor,
-      dept: item.dept,
+      dept: isCross && !loc.foreign ? crossDept : item.dept,
       deptName,
       aisle: numeric ? loc.aisle : null,
       metaLabel: numeric ? (meta?.label || "") : (loc.label || ""),
@@ -1544,11 +1564,13 @@ function destinationSet(item) {
       textOnly,
       ...(testXlsx && textOnly ? { demoIncompatible: true } : {}),
       displayType,
-      note: [
-        loc.label && !numeric && !isPodium ? `${loc.label}.` : "",
-        "Образец на экспозиции. За товаром обратитесь к сотруднику.",
-        podium?.note,
-      ].filter(Boolean).join(" "),
+      note: isCross
+        ? `${loc.label || "Кросс-выкладка"}. Временное промо-размещение — наличие уточните у сотрудника.`
+        : [
+          loc.label && !numeric && !isPodium ? `${loc.label}.` : "",
+          "Образец на экспозиции. За товаром обратитесь к сотруднику.",
+          podium?.note,
+        ].filter(Boolean).join(" "),
     });
   }
 
@@ -1574,7 +1596,11 @@ function destinationSet(item) {
   }
 
   const main = item.navigation?.key;
-  if (main) out.sort((a, b) => Number(b.key === main) - Number(a.key === main));
+  out.sort((a, b) =>
+    Number(Boolean(b.key && b.key === main)) - Number(Boolean(a.key && a.key === main)) ||
+    Number(Boolean(a.isOtherLocation)) - Number(Boolean(b.isOtherLocation)) ||
+    (b.count || 0) - (a.count || 0)
+  );
   return out;
 }
 
@@ -1665,7 +1691,7 @@ function show(item) {
     const signRecord = signKey ? aisleSigns[signKey] : null;
     const registry = mapData.locations[`${place.dept}:${place.aisle}`];
     const confirmed = Boolean(signRecord || (registry?.floor === place.floor && registry?.aisle === place.aisle));
-    const officialName = (signRecord?.officialName || (confirmed ? registry?.label : "") || "").trim();
+    const officialName = (signRecord?.officialName || registry?.label || "").trim();
 
     const hasDeptZone = Boolean(
       place.floor && !place.textOnly && navigation?.floors[String(place.floor)]?.areas[String(place.dept)]
@@ -1704,6 +1730,13 @@ function show(item) {
   };
 
   if (places.length > 1) {
+    // Preserve selected department/category context: auto-select primary place (e.g. main aisle 76 for Смеситель)
+    // when it has a confirmed floor and route, keeping secondary/rare aisles (e.g. 83) under "Другие места".
+    if (!item.brandEntity && !isExact && places[0].floor && !places[0].textOnly && !places[0].isOtherLocation &&
+        navigation?.departmentDestinations?.[`${places[0].dept}:${places[0].floor}`]) {
+      selectPlace(places[0], false);
+      return;
+    }
     clearSelectionAndRoute();
     const knownFloors = [...new Set(places.map(p => p.floor).filter(Boolean))].sort();
     const floorTextOverride = knownFloors.length === 1
@@ -1786,6 +1819,40 @@ function render(result) {
 function showChoices(limit) {
   list.replaceChildren();
   for (const [index, item] of choices.slice(0, limit).entries()) {
+    if (item.projectGroup && Array.isArray(item.children)) {
+      const grp = el("details", "", "option-project-group");
+      grp.append(el("summary", item.name || `Проектные отделы (${item.children.length})`));
+      const body = el("div", "", "option-project-list");
+      for (const child of item.children) {
+        const subBtn = el("button", child.menuLabel || child.name, "option-project-item");
+        subBtn.type = "button";
+        subBtn.onclick = () => {
+          closeChoices();
+          query.value = child.menuLabel || child.name;
+          clear.hidden = false;
+          showService(child);
+          if (clientMode === "mobile") query.blur();
+        };
+        body.append(subBtn);
+      }
+      grp.append(body);
+      list.append(grp);
+      continue;
+    }
+    const dept = item.serviceIntent ? "Сервисы магазина" : mapData.departments[item.dept] || item.department;
+    if (item.brandSecondary) {
+      const u = item.uniqueCount || item.skuCount || item.count || 0;
+      const secText = `+ ${u} ${pluralizeRu(u, "уникальная позиция", "уникальные позиции", "уникальных позиций")} в отделе «${dept}»`;
+      const secBtn = el("button", secText, "option option-brand-secondary");
+      secBtn.type = "button";
+      secBtn.id = "option-" + index;
+      secBtn.tabIndex = -1;
+      secBtn.setAttribute("role", "option");
+      secBtn.setAttribute("aria-selected", "false");
+      secBtn.onclick = () => choose(index);
+      list.append(secBtn);
+      continue;
+    }
     const option = el("button", item.label || item.name, "option");
     option.type = "button";
     option.id = "option-" + index;
@@ -1795,7 +1862,6 @@ function showChoices(limit) {
     const floors = item.serviceIntent
       ? (item.floor ? [item.floor] : [])
       : [...new Set(destinationSet(item).filter(place => place.floor).map(place => place.floor))].sort();
-    const dept = item.serviceIntent ? "Сервисы магазина" : mapData.departments[item.dept] || item.department;
     const floorText = item.serviceIntent && !item.floor
       ? "−1 и −2 этажи"
       : floors.length ? `${floors.join(" и ")} этаж${floors.length > 1 ? "и" : ""}` : "Этаж уточняется";

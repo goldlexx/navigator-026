@@ -3,7 +3,7 @@ async function getJSON(path) {
   if (!response.ok) { const error = new Error("Данные навигации недоступны"); error.status = response.status; throw error; }
   return response.json();
 }
-export const getNavigation = () => getJSON("./navigation.json?v=974-test2");
+export const getNavigation = () => getJSON("./navigation.json?v=974-test3");
 export const getSigns = async () => ({ signs: {} });
 let cachedRoutes, importedRoutes;
 // TEMP TEST MODE (?test=1): never invent unverified aisle geometry; fall back to confirmed department approach.
@@ -13,7 +13,7 @@ export function catalogChanged(data) {
   testXlsxMode = data.mode === "test-xlsx";
 }
 export async function getRoute(params) {
-  const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json?v=974-test2"));
+  const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json?v=974-test3"));
   const keys = ["service","department","floor","aisle","start","stepFree"];
   const values = keys.map(k => params.get(k) || "");
   if (testXlsxMode && !values[0] && values[3]) {

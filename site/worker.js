@@ -1,9 +1,9 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=974-test2",
-  "./search-v95.js?v=974-test2",
-  "./test-catalog-xlsx.js?v=974-test2"
+  "./query-parser.js?v=974-test3",
+  "./search-v95.js?v=974-test3",
+  "./test-catalog-xlsx.js?v=974-test3"
 );
 
 let engine;
@@ -28,7 +28,7 @@ let cachedTestRegistry = null;
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
   try {
-    const resp = await fetch("./lexicon-generic.json?v=974-test2", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./lexicon-generic.json?v=974-test3", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) genericLexicon = await resp.json();
   } catch {
     genericLexicon = null;

@@ -16,15 +16,16 @@ def fingerprint(x):
 assert fingerprint(n['floors'])=='fb75519f7d219bc3bc92a87ad22a9a3c588874001566fe66f093917f628cd3c6', 'Public geometry changed'
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
 assert fingerprint(d['exact'])=='915ad864e900ddb15c1a2b749996e63ccf401f9de1f3601bd03d39f583b1dd4a', 'SKU names, departments, or conditional addresses changed'
-assert len(r)==896 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
+assert len(r)==904 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
 assert len(d['mapIndex']['locations'])==63
 assert '6:420' not in d['mapIndex']['locations'] and '6:421' not in d['mapIndex']['locations']
 starts={x['id']:x for x in n['starts']}
 assert len(starts)==4
 services={x['id']:x for x in n['services']}
-assert len(services)==22 and services['podium:1']['floor']==1 and 'podium:2' not in services
-for sid in ['service_kitchen_design:2','service_bath_design:2']: assert services[sid]['deptLink']['floor']==2 and not services[sid]['infoOnly']
+assert len(services)==23 and services['podium:1']['floor']==1 and 'podium:2' not in services
+for sid in ['service_kitchen_design:2','service_bath_design:2','service_tile_design:2']: assert services[sid]['deptLink']['floor']==2 and not services[sid]['infoOnly']
+assert services['service_bath_design:2']['project'] is False and services['service_bath_design:2']['consultation'] is True
 assert all(f"{x['deptLink']['dept']}:{x['deptLink']['floor']}" in n['departmentDestinations'] for x in services.values() if 'deptLink' in x)
 def key(q):return json.dumps(q,ensure_ascii=False,separators=(',',':'))
 def near(a,b):return math.dist(a,b)<0.001

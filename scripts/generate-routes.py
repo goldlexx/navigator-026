@@ -196,23 +196,31 @@ old_joinery='service_joinery_design:1'
 nav['services']=[s for s in nav['services'] if s['id']!=old_joinery]
 services.pop(old_joinery,None)
 projects=[
- ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Консультация по проектированию и установке кухонь — в отделе «Кухни» (2 этаж).'),
- ('service_bath_design:2','Ванные',6,2,tile['id'],p_bath,'Проектирование ванной комнаты — в отделе «Плитка» (2 этаж), рядом с отделом «Сантехника».'),
+ ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Консультация по столярным изделиям и дверям — на 2 этаже, в начале отдела «Двери» со стороны отдела «Плитка».'),
  ('service_storage_design:2','Хранение',14,2,nav['directionZones']['2:14'],dept_approach(14,2),'Консультация по системам хранения и гардеробным — в отделе «Хранение» (2 этаж).'),
- ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Консультация по столярным изделиям и дверям — на 2 этаже, в начале отдела «Двери» со стороны отдела «Плитка».')]
-for sid,label,dep,fl,zone,approach,landmark in projects:
+ ('service_tile_design:2','Настенная и напольная плитка',6,2,tile['id'],[dept_approach(6,2)[0],748.0],'Проектная консультация в отделе «Плитка» (2 этаж, рядом с отделом «Сантехника»).'),
+ ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Консультация по проектированию и установке кухонь — в отделе «Кухни» (2 этаж).')]
+consult_only=[
+ ('service_bath_design:2','Ванные',6,2,tile['id'],p_bath,'Проектирование ванной комнаты — в отделе «Плитка» (2 этаж), рядом с отделом «Сантехника».')]
+for sid,label,dep,fl,zone,approach,landmark in projects+consult_only:
+ is_project=any(p[0]==sid for p in projects)
  if sid not in services:
-  name,alias={'service_storage_design:2':('Проектная консультация по хранению','проект хранения'),'service_joinery_design:2':('Проектная консультация по столярным изделиям','проект столярных изделий')}[sid]
-  services[sid]={'id':sid,'name':name,'aliases':[alias],'deptLink':{'dept':dep,'floor':fl},'floor':fl,'feature':None,'infoOnly':False}
+  meta={
+   'service_storage_design:2':('Проектная консультация по хранению',['проект хранения']),
+   'service_joinery_design:2':('Проектная консультация по столярным изделиям',['проект столярных изделий']),
+   'service_tile_design:2':('Проектный отдел: Настенная и напольная плитка',['проект плитки','проектирование плитки','дизайн плитки','проект напольной плитки','проект настенной плитки']),
+  }
+  name,aliases=meta[sid]
+  services[sid]={'id':sid,'name':name,'aliases':aliases,'deptLink':{'dept':dep,'floor':fl},'floor':fl,'feature':None,'infoOnly':False}
   nav['services'].append(services[sid])
  svc=services[sid];note=landmark
- svc.update(menuLabel=label,project=True,approximate=True,approach=approach,note=note,deptLink={'dept':dep,'floor':fl},
+ svc.update(menuLabel=label,project=is_project,consultation=True,approximate=True,approach=approach,note=note,deptLink={'dept':dep,'floor':fl},
             projectPoint=dict(floor=fl,zone=zone,approach=approach,approximate=True,landmark=landmark))
  if sid=='service_bath_design:2': svc['extraDepts']=[7]
  for start in starts:
   for step in ['false','true']:
    k=[sid,'','','',start,step]
-   approach_dep=6 if sid in ('service_joinery_design:2','service_bath_design:2') else dep
+   approach_dep=6 if sid in ('service_joinery_design:2','service_bath_design:2','service_tile_design:2') else dep
    r=copy.deepcopy(ref[f'{approach_dep}:{fl}::{start}:{step}'])
    r['destination']['department']=dep
    extend(r,approach);r=hydrate(r,k,zone);r['precision']='approximate-consultation'

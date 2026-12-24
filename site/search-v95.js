@@ -804,6 +804,10 @@
         else if (e[1] === 5 && stripped === "лам") parts.push("ламинат");
         else if (e[1] === 5 && stripped === "лин") parts.push("линолеум");
         else if (e[1] === 5 && /^коврп/.test(stripped)) parts.push("ковровое покрытие");
+        else if (e[1] === 3 && (stripped === "роз" || /^роз\.?$/.test(w))) parts.push("розетка");
+        else if (e[1] === 6 && /^эпок/.test(stripped)) parts.push(/клей/.test(rawTitleLow) ? "эпоксидный клей" : "эпоксидная затирка");
+        else if (e[1] === 6 && /^цем\.?затир/.test(w)) parts.push("цементная затирка");
+        else if (e[1] === 4 && /^насадк[аи]?-микс/.test(w)) parts.push("насадка миксер");
         else if (e[1] === 4 && /^дрель[- ]?шур/.test(w)) parts.push("дрель шуруповерт");
         else if ((e[1] === 7 || e[1] === 15) && stripped === "смес") parts.push("смеситель");
       }
@@ -1064,12 +1068,34 @@
         const prev = seen.get(key);
         if (!prev || score > prev.score) seen.set(key, { item, score });
       };
+      const projectHits = [];
       for (const e of servicePrefixEntries) {
         const startsPhrase = e.norm.startsWith(p);
         const startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
         if (startsPhrase || startsWord) {
-          push("svc:" + e.svc.id.split(":")[0], { ...e.svc, serviceIntent: true }, startsPhrase ? 120 : 88);
+          if (e.svc.project) {
+            if (!projectHits.includes(e.svc)) projectHits.push(e.svc);
+          } else {
+            push("svc:" + e.svc.id.split(":")[0], { ...e.svc, serviceIntent: true }, startsPhrase ? 120 : 88);
+          }
         }
+      }
+      if (projectHits.length) {
+        const order = ["service_joinery_design:2", "service_storage_design:2", "service_tile_design:2", "service_kitchen_design:2"];
+        const allProjects = services.filter(s => s.project && s.deptLink);
+        allProjects.sort((a, b) => {
+          const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        push("svc:project-group", {
+          id: "group:projects",
+          name: `Проектные отделы (${allProjects.length})`,
+          label: "Проектные отделы",
+          serviceIntent: true,
+          projectGroup: true,
+          floor: 2,
+          children: allProjects.map(s => ({ ...s, serviceIntent: true })),
+        }, 105);
       }
       for (const e of prefixEntries) {
         const startsPhrase = e.norm.startsWith(p);
@@ -1099,7 +1125,11 @@
         }
       }
       const sorted = [...seen.values()].sort((a, b) => b.score - a.score || String(a.item.label || a.item.name).localeCompare(String(b.item.label || b.item.name), "ru"));
-      const svcTop = sorted.filter(x => x.item.serviceIntent).slice(0, 2);
+      const svcAll = sorted.filter(x => x.item.serviceIntent);
+      const projEntry = svcAll.find(x => x.item.projectGroup);
+      const svcTop = projEntry
+        ? [projEntry, ...svcAll.filter(x => x !== projEntry).slice(0, 1)]
+        : svcAll.slice(0, 2);
       const catTop = sorted.filter(x => !x.item.serviceIntent);
       const merged = [];
       for (const x of [...catTop.slice(0, 4), ...svcTop, ...catTop.slice(4)]) {
@@ -1149,16 +1179,34 @@
     }
 
     function buildBrandDepartmentCards(entity, skus) {
-      const totalSkus = skus.length || 1;
       const byDept = new Map();
+      const seenSku = new Set();
       for (const sku of skus) {
+        if (seenSku.has(sku)) continue;
         const e = exact[sku];
         if (!e) continue;
+        seenSku.add(sku);
         if (!byDept.has(e[1])) byDept.set(e[1], []);
         byDept.get(e[1]).push(sku);
       }
+      const totalSkus = seenSku.size || 1;
+      const rankedDepts = [...byDept.entries()].sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
+      if (!rankedDepts.length) return [];
+      const [primaryDept, primarySkus] = rankedDepts[0];
+      const primarySkuSet = new Set(primarySkus);
+      const primaryTitleSet = new Set(primarySkus.map(s => norm(exact[s]?.[0] || "")).filter(Boolean));
+      const primaryCount = primarySkus.length;
       const cards = [];
-      for (const [dept, deptSkus] of byDept) {
+      for (const [dept, deptSkus] of rankedDepts) {
+        let uniqueCount = deptSkus.length;
+        if (dept !== primaryDept) {
+          const uniq = deptSkus.filter(s => !primarySkuSet.has(s) && !primaryTitleSet.has(norm(exact[s]?.[0] || "")));
+          uniqueCount = uniq.length;
+          // If every item in the secondary dept duplicates the primary dept, omit the redundant card.
+          if (uniqueCount === 0) continue;
+        }
+        const isPrimary = dept === primaryDept;
+        const isSignificant = isPrimary || (uniqueCount >= 10 && uniqueCount / primaryCount >= 0.15);
         const children = dynamicGroupFromSkus(deptSkus, entity.canonical, Infinity).map(stripItem);
         const unique = (field, identify) => [...new Map(children.flatMap(item =>
           (item[field] || []).map(loc => [identify(loc), loc]))).values()];
@@ -1170,9 +1218,11 @@
           dept,
           department: departments[dept] || "",
           label: departments[dept] || `Отдел ${dept}`,
-          count: deptSkus.length,
-          skuCount: deptSkus.length,
-          brandShare: +(deptSkus.length / totalSkus).toFixed(4),
+          count: uniqueCount,
+          skuCount: uniqueCount,
+          uniqueCount,
+          brandShare: +(uniqueCount / totalSkus).toFixed(4),
+          brandSecondary: !isSignificant,
           located: children.reduce((s, c) => s + (c.located || 0), 0),
           locations,
           otherLocations,
@@ -1182,11 +1232,13 @@
           sampleProducts: children.flatMap(c => c.sampleProducts || []).slice(0, 3),
           directionOptions: children,
           brandEntity: entity.canonical,
-          _skuCount: deptSkus.length,
+          _isPrimary: isPrimary ? 1 : 0,
+          _isSignificant: isSignificant ? 1 : 0,
+          _skuCount: uniqueCount,
         });
       }
-      cards.sort((a, b) => b._skuCount - a._skuCount || a.dept - b.dept);
-      return cards.map(({ _skuCount, ...card }) => card);
+      cards.sort((a, b) => b._isPrimary - a._isPrimary || b._isSignificant - a._isSignificant || b._skuCount - a._skuCount || a.dept - b.dept);
+      return cards.map(({ _isPrimary, _isSignificant, _skuCount, ...card }) => card);
     }
 
     function filterBrandSkus(entitySkus, semTokens, nonBrandConstraints, { allowSubgroupFallback = true } = {}) {
@@ -1846,10 +1898,17 @@
           upsert(h.id, allowFuzzy ? normScore * 0.72 : normScore, isFull, allowFuzzy ? "cat_fuzzy" : "cat_ms");
         }
       }
-      // 5. Dictionary prefix (for autocomplete / partial words)
-      if (!allowFuzzy && qNorm.length >= 3) {
+      // 5. Prefix matching for single-word queries >= 3 chars (e.g. "плит" -> Плитка + Плита, "зати" -> Затирка + Эпоксидная/Цементная затирка)
+      if (!allowFuzzy && !qNorm.includes(" ") && qNorm.length >= 3) {
         for (const id of (dictPrefix.get(qNorm) || []).slice(0, 12)) {
           upsert(id, 7.2, false, "dict_prefix");
+        }
+        for (const e of prefixEntries) {
+          if (e.item.kind !== "family" && e.item.kind !== "scoped_family") continue;
+          const startsPhrase = e.norm.startsWith(qNorm);
+          const startsWord = !startsPhrase && e.words.some(w => w.startsWith(qNorm));
+          if (startsPhrase) upsert(e.item.id, 11.2, false, "cat_prefix");
+          else if (startsWord) upsert(e.item.id, 8.6, false, "cat_word_prefix");
         }
       }
 
@@ -2841,9 +2900,9 @@
           const typo = typoResult(qNorm, svcMatch, limit);
           if (typo) return typo;
         }
-        const primary = single ? directCats.filter(({ c, isFull }) =>
+        const primary = single ? directCats.filter(({ c, isFull, source }) =>
           !isComplement(c.label, subject) && (subjectOf(c.label) === subject ||
-            (!literalFamily && isFull))) : directCats;
+            (!literalFamily && (isFull || source === "cat_prefix" || source === "cat_word_prefix")))) : directCats;
         const ranked = primary.length ? primary : directCats;
         // A primary title match is required for a title-only direction. A confirmed family
         // may already represent those SKUs; keep the family card and its established addresses.

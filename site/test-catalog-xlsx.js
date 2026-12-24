@@ -61,6 +61,7 @@
   };
 
   const ADDRESS_RE = /^(\d+)-([A-Z0-9]+)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/;
+  const CROSS_RE = /^(\d+)-CR(\d+|P\d*|C)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/;
   const PERIPHERY = new Set(["P", "P2", "P3"]);
   const PODIUM = new Set(["PM", "SZ", "CC"]);
   const WAREHOUSE_RE = /-[ER]M(?:-|$)/;
@@ -457,13 +458,32 @@
 
   function classifyAddress(dept, raw, addressType, alleyType, expo) {
     if (addressType !== "K") return ["not_customer_K", null];
-    const m = raw ? ADDRESS_RE.exec(raw.trim()) : null;
-    if (!m) return [alleyType === "Промо" ? "unconfirmed_promo" : "unrecognized_address", null];
+    const trimmed = raw ? raw.trim() : "";
+    if (alleyType === "Промо") {
+      const cm = trimmed ? CROSS_RE.exec(trimmed) : null;
+      if (cm) {
+        const hostDept = Number(cm[1]);
+        const rawCr = cm[2];
+        const numeric = /^\d+$/.test(rawCr);
+        const code = numeric ? Number(rawCr) : rawCr;
+        const foreign = hostDept !== dept;
+        return ["accepted_cross", {
+          kind: "cross",
+          hostDept,
+          aisle: numeric ? code : null,
+          code,
+          foreign,
+          key: `CR:${hostDept}:${code}`,
+        }];
+      }
+      return ["unconfirmed_promo", null];
+    }
+    const m = trimmed ? ADDRESS_RE.exec(trimmed) : null;
+    if (!m) return ["unrecognized_address", null];
     const own = Number(m[1]);
     if (own !== dept) return ["foreign_department", null];
     const rawCode = m[2];
     const code = /^\d+$/.test(rawCode) ? Number(rawCode) : rawCode;
-    if (alleyType === "Промо") return ["unconfirmed_promo", null];
     if (typeof expo !== "boolean") return ["unknown_expo_flag", null];
 
     if (PERIPHERY.has(String(code))) {
@@ -502,9 +522,9 @@
   }
 
   function expoOrderKey(place) {
-    if (typeof place.aisle === "number") return [0, place.aisle, place.floor || 0];
-    const rank = { periphery: 1, area: 2, aisle: 3 };
-    return [rank[place.kind] ?? 4, place.key, 0];
+    if (typeof place.aisle === "number" && place.kind !== "cross") return [0, place.aisle, place.floor || 0];
+    const rank = { periphery: 1, area: 2, aisle: 3, cross: 4 };
+    return [rank[place.kind] ?? 5, place.key, 0];
   }
 
   function compareExpoOrder(a, b) {
@@ -574,6 +594,7 @@
     const ordinary = new Map();
     const peripheral = new Map();
     const expo = new Map();
+    const cross = new Map();
     const positive = new Map();
     const unknown = new Map();
     const reservePositive = new Set();
@@ -696,6 +717,12 @@
         if (place.aisle !== undefined) {
           locations[`${dept}:${place.aisle}`] = { aisle: place.aisle, floor: null, testImported: true };
         }
+      } else if (decision === "accepted_cross") {
+        const hostName = departments[String(place.hostDept)] || `Отдел ${place.hostDept}`;
+        const label = place.foreign
+          ? `Кросс-выкладка (отдел «${hostName}»)`
+          : "Кросс-выкладка (промо)";
+        addDictItem(cross, sku, place.key, { ...place, label });
       }
     });
 
@@ -712,6 +739,7 @@
     const navBySku = Object.create(null);
     const stockTierBySku = Object.create(null);
     let locatedCount = 0;
+    let crossOnlyCount = 0;
 
     for (const sku of skuKeys) {
       const ordMap = ordinary.get(sku);
@@ -723,7 +751,14 @@
       if (perList.length) pBySku[sku] = perList;
 
       const expMap = expo.get(sku);
-      const expList = expMap ? Array.from(expMap.values()).sort(compareExpoOrder) : [];
+      let expList = expMap ? Array.from(expMap.values()).sort(compareExpoOrder) : [];
+      // Keep CR placements out of regular addresses/counts; surface them ONLY for CR-only SKUs
+      // (no K, P, or expo placement) so every real item remains findable without inflating duplicates.
+      const crossMap = cross.get(sku);
+      if (!ordList.length && !perList.length && !expList.length && crossMap && crossMap.size) {
+        expList = Array.from(crossMap.values()).sort(compareExpoOrder);
+        crossOnlyCount++;
+      }
       if (expList.length) xBySku[sku] = expList;
 
       const posSet = positive.get(sku) || new Set();
@@ -750,6 +785,7 @@
       loadedAt: new Date().toISOString(),
       skuCount: skuKeys.length,
       locatedCount,
+      crossOnlyCount,
       rowCount,
       catalog: {
         exact: plainExact,
@@ -846,33 +882,92 @@
     return s[0].toUpperCase() + s.slice(1);
   }
 
-  function extractHeadLabel(title, erpAbbrev, dept) {
-    const stripped = String(title || "").replace(/^[!_\s\-./]+/, "");
-    const parts = stripped.split(/[\s,;()]+/).filter(Boolean);
+  const ERP_STUBS = new Set([
+    "эпок", "эпокс", "цем", "гиг", "смес", "авт", "выкл", "выключ", "роз", "кг", "пл", "моз", "лам", "лин",
+    "наб", "шур", "перф", "ушм", "дгв", "пшо", "гсп", "шт", "нерж", "оцинк", "алюм", "акрил",
+    "пласт", "декор", "универс", "влагост", "мороз", "термо", "самокл", "керам",
+  ]);
+  const LEADING_BRAND_TOKENS = new Set([
+    "glossa", "ceresit", "plitonit", "litochrom", "starlike", "unis", "knauf", "vetonit",
+    "iek", "schneider", "legrand", "atlas", "atlasdesign", "osgard", "grohe", "hansgrohe",
+    "am", "pm", "damixa", "frap", "gappo", "makita", "bosch", "dexter", "worx", "inspire",
+    "artens", "delinia", "sensea", "equation", "standers", "spaceo", "luxens", "axtone",
+    "geberit", "cersanit", "kerama", "marazzi", "eston", "gracia", "azimuth", "litokol",
+    "berghoff", "teka", "blanco", "franke", "haier", "krono", "kronospan", "tarkett", "egger",
+  ]);
+  const COMPLEMENT_RE = /\s(?:для|д\/|под|над|на|с|со|без|к|от|по)(?=\s|$)/i;
+
+  function extractHeadLabel(title, erpAbbrev, dept, brandSet, subgroup) {
+    // Strip ERP prefixes (OUT_, OUT_CR3, !CR_, !, _, НП_) and isolate subject before prepositional complement.
+    let cleaned = String(title || "")
+      .replace(/^(?:\s*(?:OUT(?:_CR\d*)?|[!_]CR\d*_?|НП_|[!_\s\-./]))+/i, "")
+      .trim();
+    const lowFull = cleaned.toLowerCase().replace(/ё/g, "е");
+    const compMatch = COMPLEMENT_RE.exec(cleaned);
+    const subjectPart = compMatch && compMatch.index > 2 ? cleaned.slice(0, compMatch.index) : cleaned;
+    const parts = subjectPart.split(/[\s,;()]+/).filter(Boolean);
     const low0 = (parts[0] || "").toLowerCase().replace(/ё/g, "е");
-    // Dept-scoped ERP head abbreviations (zero false positives like "25 кг" outside Tile dept).
+    // Find first non-brand/non-Latin token so titles like "LEZARD VESNA ВЫКЛЮЧ ..." still hit dept ERP rules.
+    let headTok = low0;
+    for (let i = 0; i < Math.min(parts.length, 4); i++) {
+      const cand = parts[i].toLowerCase().replace(/ё/g, "е").replace(/^[^a-zа-я0-9./-]+|[^a-zа-я0-9./-]+$/g, "");
+      if (!cand || /^\d/.test(cand) || SYNTH_STOP.has(cand)) continue;
+      if (/^[a-z]/.test(cand) || LEADING_BRAND_TOKENS.has(cand) || brandSet?.has(cand)) continue;
+      headTok = cand;
+      break;
+    }
+
+    // Department-scoped ERP & full Russian head normalization (prevents stubs and cross-dept collisions).
     if (dept === 6) {
-      if (/^(?:кг|кер\.?гр\.?|кер\.?гранит|керамогранит)(?:\d|$)/.test(low0)) return "керамогранит";
-      if (/^пл(?:\d|\.)|^пл$/.test(low0)) return "плитка";
-      if (/^моз(?:\.|$)/.test(low0)) return "мозаика";
-      if (/^эпокс/.test(low0)) return "эпоксидная затирка";
+      if (/^(?:кг|кер\.?гр\.?|кер\.?гранит|керамогранит)(?:\d|$)/.test(headTok)) return "керамогранит";
+      if (/^пл(?:\d|\.)|^пл$/.test(headTok)) return "плитка";
+      if (/^моз(?:\.|$)/.test(headTok)) return "мозаика";
+      if (/^эпок/.test(headTok) || (subgroup === 651 && /эпокс/.test(lowFull) && !/клей/.test(lowFull))) {
+        return /клей/.test(lowFull) ? "эпоксидный клей" : "эпоксидная затирка";
+      }
+      if (/^цем\.?затир/.test(headTok) || (subgroup === 651 && /^цементн/.test(headTok))) return "цементная затирка";
+      if (/^зат-?к|^затир/.test(headTok)) return /эпокс/.test(lowFull) ? "эпоксидная затирка" : "затирка";
+      if (subgroup === 651 && /^силик/.test(headTok)) return "силиконовый герметик";
     } else if (dept === 5) {
-      if (/^лам(?:\.|$)/.test(low0)) return "ламинат";
-      if (/^лин(?:\.|$)/.test(low0)) return "линолеум";
-      if (/^ковр\/п/.test(low0)) return "ковровое покрытие";
+      if (/^лам(?:\.|$)/.test(headTok)) return "ламинат";
+      if (/^лин(?:\.|$)/.test(headTok)) return "линолеум";
+      if (/^ковр\/п/.test(headTok)) return "ковровое покрытие";
       if (/^spc$/i.test(low0)) return "кварцвинил";
     } else if (dept === 4) {
-      if (/^дрель-шур/.test(low0) || /^шур(?:\.|$)/.test(low0)) return "шуруповерт";
-      if (/^наб\.?$/.test(low0)) return "набор";
+      if (/^насадк[аи]?-микс/.test(headTok)) return "насадка-миксер";
+      if (/^дрель-шур/.test(headTok) || /^шур(?:\.|$)/.test(headTok)) return "шуруповерт";
+      if (/^наб\.?$/.test(headTok)) return "набор";
+      if (/^перф(?:\.|$)/.test(headTok)) return "перфоратор";
+      if (/^ушм(?:\.|$)/.test(headTok)) return "ушм";
     } else if (dept === 7 || dept === 15) {
-      if (/^смес(?:\.|ит|$)/.test(low0)) return "смеситель";
+      if (/^смес(?:\.|ит|$)|^см-?л/.test(headTok)) return "смеситель";
+    } else if (dept === 1) {
+      if (/^смес(?:\.|и|$)/.test(headTok) || /^сух(?:ая|ой|ие)?\s+смес/.test(lowFull)) return "сухая смесь";
+    } else if (dept === 3) {
+      if (/^роз(?:\.|$)|^розетк/.test(headTok)) return "розетка";
+      if (/^выкл(?:\.|юч|$)/.test(headTok)) return "выключатель";
+      if (/^авт\.?выкл/.test(headTok)) return "автоматический выключатель";
+    } else if (dept === 12) {
+      if (/^розетк/.test(headTok)) {
+        return /потолочн/.test(lowFull)
+          ? "розетка потолочная (декоративная)"
+          : "розетка для карниза (декоративная)";
+      }
     }
+
     for (let i = 0; i < Math.min(parts.length, 4); i++) {
-      const tok = expandHeadToken(parts[i], erpAbbrev);
-      if (!tok || tok.length < 2 || /^\d/.test(tok) || SYNTH_STOP.has(tok)) continue;
-      if (/^[а-яa-z]+$/.test(tok)) return tok;
+      const rawTok = parts[i].toLowerCase().replace(/ё/g, "е").replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
+      if (!rawTok || rawTok.length < 3 || /^\d/.test(rawTok) || SYNTH_STOP.has(rawTok)) continue;
+      // Skip Latin brand/line names (e.g. Glossa, Ceresit, Litochrom) so brands never become category heads.
+      if (/^[a-z]/.test(rawTok) || LEADING_BRAND_TOKENS.has(rawTok) || brandSet?.has(rawTok)) continue;
+      if (rawTok.includes(".")) continue;
+      // Skip hyphenated ERP abbreviation stubs like "см-ль", "зат-ка", "очист-ль".
+      if (/^[а-я]{1,5}-[а-я]{1,3}$/.test(rawTok)) continue;
+      let tok = expandHeadToken(rawTok, erpAbbrev);
+      if (!tok || tok.length < 3 || ERP_STUBS.has(tok) || SYNTH_STOP.has(tok)) continue;
+      if (/^[а-я]+(?:-[а-я]+)?$/.test(tok)) return tok;
     }
-    return parts[0] ? expandHeadToken(parts[0], erpAbbrev) : "";
+    return "";
   }
 
   function aggregateLocations(rows, mapIndex, departments, dept) {
@@ -925,6 +1020,7 @@
 
   function buildSyntheticCategories(exact, subgroups, mapIndex, periphery, expo, lexData) {
     const erpAbbrev = lexData?.erpAbbrev || {};
+    const brandSet = new Set([...(lexData?.brands || []).map(b => String(b).toLowerCase()), ...LEADING_BRAND_TOKENS]);
     const departments = mapIndex?.departments || DEFAULT_DEPARTMENTS;
     const bySub = new Map();
     const pBySku = periphery?.bySku || {};
@@ -949,13 +1045,15 @@
 
     const categories = [];
     const familiesBySku = Object.create(null);
+    const mergedFamilies = new Map(); // key = `${dept}|${head}` -> merge duplicate families inside one dept
 
     for (const { dept, sub, rows } of bySub.values()) {
       const deptName = departments[dept] || `Отдел ${dept}`;
       const subId = `syn-sub-${dept}-${sub}`;
       const headBuckets = new Map();
       for (const r of rows) {
-        const head = extractHeadLabel(r.e[0], erpAbbrev, dept) || `товар`;
+        const head = extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || "";
+        if (!head) continue;
         if (!headBuckets.has(head)) headBuckets.set(head, []);
         headBuckets.get(head).push(r);
       }
@@ -976,24 +1074,35 @@
       const parentRef = { id: subId, label: subLabel };
       for (const [head, hRows] of rankedHeads) {
         if (hRows.length < 2 && rankedHeads.length > 1) continue;
-        const famId = `syn-fam-${dept}-${sub}-${encodeURIComponent(head)}`;
-        const famLabel = capitalizeRu(head);
-        const famAgg = aggregateLocations(hRows, mapIndex, departments, dept);
-        categories.push({
-          id: famId,
-          kind: "family",
-          label: famLabel,
-          aliases: [],
-          dept,
-          department: deptName,
-          parents: [parentRef],
-          subgroups: [sub],
-          ...famAgg,
-        });
-        for (const r of hRows) {
-          if (!familiesBySku[r.sku]) familiesBySku[r.sku] = [];
-          familiesBySku[r.sku].push(famId);
+        const mergeKey = `${dept}|${head}`;
+        if (!mergedFamilies.has(mergeKey)) {
+          mergedFamilies.set(mergeKey, { dept, deptName, head, subs: new Set(), parents: [], rows: [] });
         }
+        const mf = mergedFamilies.get(mergeKey);
+        mf.subs.add(sub);
+        if (!mf.parents.some(p => p.id === parentRef.id)) mf.parents.push(parentRef);
+        for (const r of hRows) mf.rows.push(r);
+      }
+    }
+
+    for (const { dept, deptName, head, subs, parents, rows } of mergedFamilies.values()) {
+      const famId = `syn-fam-${dept}-${encodeURIComponent(head)}`;
+      const famLabel = capitalizeRu(head);
+      const famAgg = aggregateLocations(rows, mapIndex, departments, dept);
+      categories.push({
+        id: famId,
+        kind: "family",
+        label: famLabel,
+        aliases: [],
+        dept,
+        department: deptName,
+        parents,
+        subgroups: [...subs].sort((a, b) => a - b),
+        ...famAgg,
+      });
+      for (const r of rows) {
+        if (!familiesBySku[r.sku]) familiesBySku[r.sku] = [];
+        if (!familiesBySku[r.sku].includes(famId)) familiesBySku[r.sku].push(famId);
       }
     }
     return { categories, familiesBySku };
