@@ -1,6 +1,6 @@
 import { StoreMap3DV94 } from "./map3d-v94.js?v=974-stage6";
 import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-stage6";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-stage6";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-test1";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -27,7 +27,11 @@ new ResizeObserver(() => {
   map3d?.onLayoutChanged?.();
 }).observe(panel);
 
-const worker = new Worker("./worker.js?v=974-stage6");
+// TEMP TEST MODE (?test=1): pass query param to worker only when explicitly enabled.
+const IS_TEST_MODE = (() => {
+  try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
+})();
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=974-test1&test=1" : "./worker.js?v=974-test1");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -715,6 +719,10 @@ function updateRouteControlsInCard() {
   slot.replaceChildren();
   if (!route || !navigation) {
     if (!routeState) {
+      if (selected?.demoIncompatible) {
+        slot.append(el("p", "Маршрут по демонстрационной карте не строится: адреса загруженного каталога не совместимы с демо-схемой.", "v9-route-precision"));
+        return;
+      }
       if (selected && !selected.infoOnly && (
         !selected.floor || selected.textOnly || selected.unconfirmedSecondaryZone ||
         (!selected.service && !navigation?.departmentDestinations?.[`${(selected.deptLink || selected).dept}:${(selected.deptLink || selected).floor}`])
@@ -1337,7 +1345,11 @@ function populateServiceMenu() {
   get("services-menu").hidden = !list.children.length;
 }
 
+// TEMP TEST MODE (?test=1): helper to detect loaded XLSX catalog.
+const isTestXlsxCatalog = () => catalog?.mode === "test-xlsx";
+
 function destinationSet(item) {
+  const testXlsx = isTestXlsxCatalog();
   const deptName = mapData.departments[item.dept] || item.department || "";
   const levels = departmentFloors(item.dept);
   const out = [];
@@ -1349,16 +1361,16 @@ function destinationSet(item) {
     const key = "K:" + loc.aisle + ":" + loc.floor;
     const staff = meta.access === "staff_assisted" || (item.navigation?.key === key && item.navigation.staff);
     const numeric = typeof loc.aisle === "number";
-    const confirmedFloor = loc.floor || (levels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? levels[0] : null);
+    const confirmedFloor = testXlsx ? (loc.floor || null) : (loc.floor || (levels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? levels[0] : null));
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
     const isCentral = loc.aisle === "C";
-    const podium = navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
+    const podium = testXlsx ? null : navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
     const guide = (meta.guide || "").trim();
     const podiumNote = isPodium ? podium?.note || "Отдельный подиум. Уточните у сотрудника." : "";
     const note = [
       podiumNote,
       guide && !podiumNote.includes(guide) ? guide : "",
-      !confirmedFloor && levels.length > 1 ? "Товар в двухэтажном отделе — уточните этаж у сотрудника." : "",
+      !testXlsx && !confirmedFloor && levels.length > 1 ? "Товар в двухэтажном отделе — уточните этаж у сотрудника." : "",
       staff && !guide.includes("сотрудник") ? "Получение у сотрудника отдела." : "",
     ].filter(Boolean).join(" ");
 
@@ -1372,7 +1384,8 @@ function destinationSet(item) {
       metaLabel: numeric ? (meta.label || "") : "",
       chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
-      textOnly: isPodium && !podium,
+      textOnly: testXlsx ? true : (isPodium && !podium),
+      ...(testXlsx ? { demoIncompatible: true } : {}),
       approximate: Boolean(meta.anchor?.provisional),
       hasSample: false,
       displayType: staff ? "Выдача сотрудником" : isPodium ? "Подиум" : isCentral ? "Центральная аллея" : "Место продажи",
@@ -1383,14 +1396,15 @@ function destinationSet(item) {
   }
 
   if (item.peripheryLocations?.length) {
-    const singleFloor = levels.length === 1 ? levels[0] : null;
+    const singleFloor = testXlsx ? null : (levels.length === 1 ? levels[0] : null);
     out.push({
       chipLabel: "Периферия" + (singleFloor ? ` · ${singleFloor} эт.` : ""),
       key: "P:" + item.peripheryLocations[0].zone,
       dept: item.dept,
       deptName,
       floor: singleFloor,
-      textOnly: false,
+      textOnly: testXlsx,
+      ...(testXlsx ? { demoIncompatible: true } : {}),
       displayType: "Периферия",
       note: singleFloor
         ? "Выкладка по периметру отдела. Уточните у сотрудника."
@@ -1402,9 +1416,9 @@ function destinationSet(item) {
     const meta = loc.aisle ? mapData.locations[item.dept + ":" + loc.aisle] : null;
     if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta?.access === "staff_only") continue;
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
-    const confirmedFloor = loc.floor || (!isPodium && levels.length === 1 ? levels[0] : null);
+    const confirmedFloor = testXlsx ? (loc.floor || null) : (loc.floor || (!isPodium && levels.length === 1 ? levels[0] : null));
     const numeric = Number.isInteger(loc.aisle);
-    const podium = navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
+    const podium = testXlsx ? null : navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
     // Merge duplicate expo chip into existing retail aisle chip (A-14)
     if ((numeric || podium) && confirmedFloor && retailByKey.has(`${confirmedFloor}:${loc.aisle}`)) {
       const existing = retailByKey.get(`${confirmedFloor}:${loc.aisle}`);
@@ -1435,7 +1449,8 @@ function destinationSet(item) {
       metaLabel: numeric ? (meta?.label || "") : (loc.label || ""),
       chipLabel: baseChip + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
-      textOnly: isPodium && !podium,
+      textOnly: testXlsx ? true : (isPodium && !podium),
+      ...(testXlsx ? { demoIncompatible: true } : {}),
       displayType,
       note: [
         loc.label && !numeric && !isPodium ? `${loc.label}.` : "",
@@ -1567,7 +1582,7 @@ function show(item) {
       title,
       deptName: place.deptName || deptName,
       floor: place.floor,
-      aisle: numeric && confirmed ? place.aisle : null,
+      aisle: numeric && (confirmed || place.demoIncompatible) ? place.aisle : null,
       officialName,
       photoUrl: signRecord?.photoUrl || null,
       note: [item.attributeNotice, place.note].filter(Boolean).join(" "),
@@ -1596,7 +1611,7 @@ function show(item) {
       : knownFloors.length > 1
         ? `${knownFloors.join(" и ")} этажи`
         : "Этаж уточняется";
-    const canRouteDept = !isExact && knownFloors.length === 1 &&
+    const canRouteDept = !isTestXlsxCatalog() && !isExact && knownFloors.length === 1 &&
       Boolean(navigation?.departmentDestinations?.[`${item.dept}:${knownFloors[0]}`]);
     renderMinimalResultCard({
       title,
@@ -1847,6 +1862,7 @@ worker.onmessage = async ({ data }) => {
       get("catalog-clear").hidden = data.mode !== "import";
       const openBtn = get("catalog-open");
       if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4");
+      if (IS_TEST_MODE) syncTestCatalogUi(data);
     } else if (previous?.generation !== data.generation) {
       refreshSigns();
     }
@@ -1867,6 +1883,16 @@ worker.onmessage = async ({ data }) => {
   } else if (data.type === "catalog-error") {
     const mode = get("catalog-mode");
     if (mode) mode.textContent = data.message;
+  } else if (IS_TEST_MODE && data.type === "test-catalog-progress") {
+    const st = get("test-catalog-status");
+    const err = get("test-catalog-error");
+    if (st) st.textContent = data.message;
+    if (err) { err.hidden = true; err.textContent = ""; }
+  } else if (IS_TEST_MODE && data.type === "test-catalog-error") {
+    const err = get("test-catalog-error");
+    const st = get("test-catalog-status");
+    if (st) st.textContent = isTestXlsxCatalog() ? "Загружен тестовый каталог (локально в IndexedDB)" : "Активен демонстрационный каталог";
+    if (err) { err.textContent = data.message; err.hidden = false; }
   } else if (data.type === "search-error") {
     if (data.id === sequence) {
       status.textContent = data.message || "Ошибка обработки запроса. Повторите попытку.";
@@ -1911,6 +1937,87 @@ if (catalogFile) {
     request();
     worker.postMessage({ type: "clear-import" });
   };
+}
+
+// TEMP TEST MODE (?test=1): in-browser XLSX test catalog UI wiring.
+function formatTestDate(iso) {
+  if (!iso) return "";
+  try {
+    return new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  } catch {
+    return String(iso);
+  }
+}
+
+function formatSkuCount(n) {
+  return new Intl.NumberFormat("ru-RU").format(Number(n) || 0);
+}
+
+function syncTestCatalogUi(data) {
+  const openBtn = get("test-catalog-open");
+  const badge = get("test-catalog-badge");
+  const statusEl = get("test-catalog-status");
+  const statsEl = get("test-catalog-stats");
+  const errorEl = get("test-catalog-error");
+  const deleteBtn = get("test-catalog-delete");
+  if (!openBtn || !statusEl) return;
+  if (data.mode === "test-xlsx") {
+    const countText = formatSkuCount(data.skuCount);
+    const dateText = formatTestDate(data.loadedAt);
+    openBtn.classList.add("is-loaded");
+    if (badge) {
+      badge.textContent = `${countText} арт. · ${dateText}`;
+      badge.hidden = false;
+    }
+    statusEl.textContent = "Загружен тестовый каталог (локально в IndexedDB)";
+    if (statsEl) {
+      const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";
+      statsEl.textContent = `Артикулов: ${countText} · Загружен: ${dateText}${filePart}`;
+      statsEl.hidden = false;
+    }
+    if (errorEl) { errorEl.hidden = true; errorEl.textContent = ""; }
+    if (deleteBtn) deleteBtn.hidden = false;
+  } else {
+    openBtn.classList.remove("is-loaded");
+    if (badge) { badge.hidden = true; badge.textContent = ""; }
+    statusEl.textContent = "Активен демонстрационный каталог";
+    if (statsEl) { statsEl.hidden = true; statsEl.textContent = ""; }
+    if (deleteBtn) deleteBtn.hidden = true;
+  }
+}
+
+if (IS_TEST_MODE) {
+  const testBar = get("test-catalog-bar");
+  const testDialog = get("test-catalog-dialog");
+  const testFile = get("test-catalog-file");
+  const testDelete = get("test-catalog-delete");
+  if (testBar && testDialog && testFile) {
+    testBar.hidden = false;
+    get("test-catalog-open").onclick = () => testDialog.showModal();
+    get("test-catalog-close").onclick = () => testDialog.close();
+    testDialog.addEventListener("click", e => {
+      if (e.target === testDialog) testDialog.close();
+    });
+    testFile.addEventListener("change", () => {
+      const [file] = testFile.files;
+      testFile.value = "";
+      if (!file) return;
+      const err = get("test-catalog-error");
+      if (err) { err.hidden = true; err.textContent = ""; }
+      get("test-catalog-status").textContent = "Читаем и проверяем XLSX…";
+      clearSelectionAndRoute();
+      closeChoices();
+      worker.postMessage({ type: "import-test-xlsx", file });
+    });
+    testDelete.onclick = () => {
+      clearSelectionAndRoute();
+      closeChoices();
+      query.value = "";
+      request();
+      get("test-catalog-status").textContent = "Удаляем локальный каталог…";
+      worker.postMessage({ type: "clear-test-xlsx" });
+    };
+  }
 }
 
 query.addEventListener("input", () => request());

@@ -6,8 +6,14 @@ async function getJSON(path) {
 export const getNavigation = () => getJSON("./navigation.json?v=974-stage6");
 export const getSigns = async () => ({ signs: {} });
 let cachedRoutes, importedRoutes;
-export function catalogChanged(data) { importedRoutes = data.mode === "import" ? data.routes : null; }
+// TEMP TEST MODE (?test=1): never route real-catalog aisles onto demo plan.
+let testXlsxMode = false;
+export function catalogChanged(data) {
+  importedRoutes = data.mode === "import" ? data.routes : null;
+  testXlsxMode = data.mode === "test-xlsx";
+}
 export async function getRoute(params) {
+  if (testXlsxMode && !params.get("service") && params.get("aisle")) return {status:"ROUTE_UNAVAILABLE"};
   const routes = importedRoutes || (cachedRoutes ||= await getJSON("./routes.json?v=974-stage6"));
   const keys = ["service","department","floor","aisle","start","stepFree"];
   const values = keys.map(k => params.get(k) || "");

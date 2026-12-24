@@ -2235,3 +2235,105 @@ body[data-client-mode="mobile"] #keyboard {
 @media (min-width: 1800px) and (min-height: 2800px) {
   .demo-label { font-size: 24px; padding: 0 22px; }
 }
+
+/* [TEMP TEST MODE ?test=1]: remove this section when temporary XLSX testing ends */
+.test-catalog-bar[hidden],
+.test-catalog-badge[hidden],
+.test-catalog-stats[hidden],
+.test-catalog-error[hidden] {
+  display: none;
+}
+.test-catalog-bar {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+}
+.test-catalog-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(11, 34, 57, 0.12);
+}
+.test-catalog-btn:hover { background: #f5f8fc; }
+.test-catalog-btn.is-loaded {
+  border-color: #6ee7b7;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.test-catalog-badge {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.test-catalog-file-label {
+  display: block;
+  margin-top: 10px;
+  font-weight: 700;
+}
+.test-catalog-stats {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 700;
+}
+.test-catalog-error {
+  margin: 8px 0;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 700;
+}
+.test-catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.test-catalog-danger {
+  color: #b91c1c;
+  border-color: #fca5a5 !important;
+  background: #fef2f2 !important;
+}
+body.vk-open .test-catalog-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  .test-catalog-bar {
+    top: calc(124px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    right: 10px;
+    max-width: calc(100vw - 20px);
+    justify-content: flex-start;
+  }
+  .test-catalog-btn {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .test-catalog-badge {
+    font-size: 11px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

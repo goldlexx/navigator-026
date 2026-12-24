@@ -30,6 +30,7 @@ jobs:
           python3 scripts/generate-routes.py
           python3 tests/test-static.py
           node tests/test-search.cjs
+          node tests/test-catalog-mode.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

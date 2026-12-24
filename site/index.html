@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#0b2239">
   <title>Navigator 026 V9.7.4 · Демонстрация</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=974-stage6">
+  <link rel="stylesheet" href="./style.css?v=974-test1">
   <script defer src="./keyboard.js"></script>
   <script defer src="./search.js"></script>
   <script defer src="./buyer-search.js"></script>
-  <script type="module" src="./app.js?v=974-stage6"></script>
+  <script type="module" src="./app.js?v=974-test1"></script>
 </head>
 <body class="nav-v9">
   <h1 class="sr-only">Демонстрация навигатора магазина Navigator 026</h1>
@@ -93,6 +93,24 @@
     <p id="catalog-mode" role="status">Демонстрационный каталог</p>
     <button id="catalog-clear" type="button" hidden>Очистить и вернуться к демонстрации</button>
     <button id="catalog-close" type="button">Закрыть</button>
+  </dialog>
+  <!-- TEMP TEST MODE (?test=1): delete this block when temporary XLSX testing ends -->
+  <div id="test-catalog-bar" class="test-catalog-bar" hidden>
+    <button id="test-catalog-open" class="test-catalog-btn" type="button" aria-haspopup="dialog">Загрузить адресное хранение</button>
+    <span id="test-catalog-badge" class="test-catalog-badge" hidden></span>
+  </div>
+  <dialog id="test-catalog-dialog" class="catalog-dialog test-catalog-dialog" aria-labelledby="test-catalog-title">
+    <h2 id="test-catalog-title">Адресное хранение (тест)</h2>
+    <p>Файл обрабатывается только в браузере и хранится локально в IndexedDB этого устройства. Каталог, адреса и поисковые запросы наружу не передаются.</p>
+    <p id="test-catalog-status" role="status">Активен демонстрационный каталог</p>
+    <p id="test-catalog-stats" class="test-catalog-stats" hidden></p>
+    <p id="test-catalog-error" class="test-catalog-error" role="alert" hidden></p>
+    <label for="test-catalog-file" class="test-catalog-file-label">Файл выгрузки (.xlsx)</label>
+    <input id="test-catalog-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <div class="test-catalog-actions">
+      <button id="test-catalog-delete" type="button" class="test-catalog-danger" hidden>Удалить загруженный каталог</button>
+      <button id="test-catalog-close" type="button">Закрыть</button>
+    </div>
   </dialog>
 </body>
 </html>

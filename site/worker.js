@@ -2,7 +2,8 @@ importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
   "./query-parser.js?v=974-stage6",
-  "./search-v95.js?v=974-stage6"
+  "./search-v95.js?v=974-stage6",
+  "./test-catalog-xlsx.js?v=974-test1"
 );
 
 let engine;
@@ -16,6 +17,10 @@ let imported = false;
 let operation = 0;
 const PUBLIC_PLAN = "public-demo-v94-v2";
 let authorizedRoutes;
+// TEMP TEST MODE (?test=1): isolated in-browser XLSX test catalog state.
+const TEST_MODE = new URLSearchParams(self.location.search).get("test") === "1";
+let testCatalogActive = false;
+let demoDepartments = null;
 
 // Only bundled, verified public-plan polylines may be rendered on this plan.
 // Array order (especially route vertices and walking legs) matters; object key order does not.
@@ -62,6 +67,7 @@ async function update() {
   const hex = Array.from(new Uint8Array(sum), byte => byte.toString(16).padStart(2, "0")).join("");
   if (hex !== version.sha256) throw new Error("Проверка каталога не прошла");
   const data = JSON.parse(new TextDecoder().decode(content));
+  demoDepartments = data.mapIndex?.departments || demoDepartments;
   if (ticket !== operation || imported) return;
   engine = NavigatorSearchV95.create(
     data.categories,
@@ -94,8 +100,11 @@ function refresh() {
 
 onmessage = ({ data }) => {
   if (data.type === "import") { importDemo(data.file); return; }
+  // TEMP TEST MODE (?test=1)
+  if (TEST_MODE && data.type === "import-test-xlsx") { importTestXlsx(data.file); return; }
+  if (TEST_MODE && data.type === "clear-test-xlsx") { clearTestXlsx(); return; }
   if (data.type === "clear-import") {
-    operation++; imported = false; generation = undefined; engine = undefined; initialized = false;
+    operation++; imported = false; testCatalogActive = false; generation = undefined; engine = undefined; initialized = false;
     Promise.resolve(refreshing).then(refresh); return;
   }
   if (data.type === "refresh") return refresh();
@@ -131,5 +140,106 @@ async function importDemo(file) {
     if (ticket === operation) postMessage({type:"catalog-error",message:error instanceof SyntaxError ? "Файл не удалось прочитать" : error.message});
   }
 }
-refresh();
+// TEMP TEST MODE (?test=1): build search engine from parsed XLSX record, persist in IndexedDB, and activate.
+function buildTestEngine(record) {
+  const d = record && record.catalog;
+  if (!record || record.schema !== "test-xlsx-v1" || !d?.exact || !d?.mapIndex?.departments || !Object.keys(d.exact).length) {
+    throw new Error("Некорректные данные тестового каталога");
+  }
+  const next = NavigatorSearchV95.create(
+    d.categories || [],
+    d.exact,
+    d.subgroups || {},
+    d.mapIndex,
+    d.periphery || null,
+    d.expo || null,
+    null,
+    null,
+    cachedServices,
+    null,
+    null
+  );
+  next.setServices(cachedServices, directionZones);
+  return next;
+}
+
+function activateTestRecord(record, ticket, prebuiltEngine) {
+  const next = prebuiltEngine || buildTestEngine(record);
+  imported = true;
+  testCatalogActive = true;
+  engine = next;
+  generation = "test-xlsx-" + record.loadedAt + "-" + ticket;
+  initialized = true;
+  disconnected = false;
+  postMessage({
+    type: "ready",
+    date: record.loadedAt,
+    loadedAt: record.loadedAt,
+    skuCount: record.skuCount,
+    locatedCount: record.locatedCount,
+    rowCount: record.rowCount,
+    fileName: record.fileName,
+    planVersion: PUBLIC_PLAN,
+    generation,
+    mode: "test-xlsx",
+    map: record.catalog.mapIndex,
+    signs: {},
+  });
+}
+
+async function restoreTestCatalog() {
+  const ticket = operation;
+  try {
+    const saved = await TestCatalogXlsx.loadTestCatalog();
+    if (ticket !== operation) return;
+    if (saved && saved.schema === "test-xlsx-v1" && saved.catalog?.exact && Object.keys(saved.catalog.exact).length) {
+      activateTestRecord(saved, ticket);
+      return;
+    }
+  } catch {
+    // Fallback safely to demo catalog if IndexedDB is unavailable or corrupt.
+  }
+  if (ticket === operation && !testCatalogActive) refresh();
+}
+
+async function importTestXlsx(file) {
+  const ticket = ++operation;
+  try {
+    postMessage({ type: "test-catalog-progress", message: "Читаем и проверяем XLSX…" });
+    const record = await TestCatalogXlsx.parseXlsxCatalog(file, demoDepartments || TestCatalogXlsx.DEFAULT_DEPARTMENTS);
+    if (ticket !== operation) return;
+    // Build index before writing to IndexedDB so invalid/unindexable data never overwrites a working catalog.
+    const nextEngine = buildTestEngine(record);
+    if (ticket !== operation) return;
+    await TestCatalogXlsx.saveTestCatalog(record);
+    if (ticket !== operation) return;
+    activateTestRecord(record, ticket, nextEngine);
+  } catch (error) {
+    if (ticket === operation) {
+      postMessage({
+        type: "test-catalog-error",
+        message: error && error.message ? error.message : "Не удалось импортировать XLSX",
+      });
+    }
+  }
+}
+
+async function clearTestXlsx() {
+  const ticket = ++operation;
+  try {
+    await TestCatalogXlsx.deleteTestCatalog();
+  } catch {
+    // Proceed to revert runtime state even if IndexedDB deletion fails.
+  }
+  if (ticket !== operation) return;
+  imported = false;
+  testCatalogActive = false;
+  generation = undefined;
+  engine = undefined;
+  initialized = false;
+  Promise.resolve(refreshing).then(refresh);
+}
+
+if (TEST_MODE) restoreTestCatalog();
+else refresh();
 setInterval(refresh, 45000);

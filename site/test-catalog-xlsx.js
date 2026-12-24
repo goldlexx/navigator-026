@@ -1,0 +1,838 @@
+/* TEMP TEST MODE (?test=1): Standalone in-browser XLSX parser, validator,
+   address classifier, and IndexedDB store for Navigator 026 public demo.
+   Delete this file and its ?test=1 hooks when temporary testing ends. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory();
+  } else {
+    root.TestCatalogXlsx = factory();
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const DB_NAME = "navigator026_test_catalog_v1";
+  const STORE_NAME = "catalog";
+  const RECORD_KEY = "active";
+  const SCHEMA = "test-xlsx-v1";
+
+  const MAX_FILE_BYTES = 50 * 1024 * 1024;
+  const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+  const MAX_ROWS = 150050;
+  const MAX_COLS = 65;
+  const MAX_CELL_LEN = 4096;
+  const MAX_HEADER_SCAN_LINES = 50;
+
+  const HEADER = [
+    "Магазин №",
+    "Отдел",
+    "Подотдел",
+    "Артикул",
+    "Наименование",
+    "Гамма",
+    "ТОП",
+    "Адрес",
+    "Вместимость",
+    "Кол-во на адресе",
+    "Теор.сток",
+    "CPQ",
+    "Тип адреса",
+    "Тип аллеи",
+    "Признак экспо",
+    "Кол-во артикулов на адресе",
+  ];
+  const REQUIRED = [0, 1, 2, 3, 4, 7, 12, 13, 14];
+
+  const DEFAULT_DEPARTMENTS = {
+    "1": "Стройматериалы",
+    "2": "Столярные изделия",
+    "3": "Электротовары",
+    "4": "Инструменты",
+    "5": "Напольные покрытия",
+    "6": "Плитка",
+    "7": "Сантехника",
+    "8": "Водоснабжение",
+    "9": "Сад",
+    "10": "Скобяные изделия",
+    "11": "Краски",
+    "12": "Декор",
+    "13": "Освещение",
+    "14": "Хранение",
+    "15": "Кухни",
+  };
+
+  const ADDRESS_RE = /^(\d+)-([A-Z0-9]+)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/;
+  const PERIPHERY = new Set(["P", "P2", "P3"]);
+  const PODIUM = new Set(["PM", "SZ", "CC"]);
+  const WAREHOUSE_RE = /-[ER]M(?:-|$)/;
+  const SKU_STR_RE = /^[0-9]{1,40}$/;
+
+  function decodeXmlEntities(text) {
+    if (!text) return "";
+    let out = text.indexOf("&") === -1 ? text : text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (m, ent) => {
+      if (ent === "amp") return "&";
+      if (ent === "lt") return "<";
+      if (ent === "gt") return ">";
+      if (ent === "quot") return '"';
+      if (ent === "apos") return "'";
+      if (ent[1] === "x" || ent[1] === "X") {
+        const cp = parseInt(ent.slice(2), 16);
+        return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+      }
+      const cp = parseInt(ent.slice(1), 10);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    });
+    if (out.indexOf("_x") !== -1) {
+      out = out.replace(/_x([0-9a-fA-F]{4})_/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    }
+    return out;
+  }
+
+  function normalizeZipPath(rawPath) {
+    const p = String(rawPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+    const parts = [];
+    for (const seg of p.split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") parts.pop();
+      else parts.push(seg);
+    }
+    return parts.join("/").toLowerCase();
+  }
+
+  function readUint16LE(bytes, offset) {
+    return bytes[offset] | (bytes[offset + 1] << 8);
+  }
+
+  function readUint32LE(bytes, offset) {
+    return (
+      (bytes[offset] |
+        (bytes[offset + 1] << 8) |
+        (bytes[offset + 2] << 16) |
+        (bytes[offset + 3] << 24)) >>>
+      0
+    );
+  }
+
+  function parseZipDirectory(bytes) {
+    if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+      throw new Error("Поддерживается только формат .xlsx");
+    }
+    const minOffset = Math.max(0, bytes.length - 65557);
+    let eocdOffset = -1;
+    for (let i = bytes.length - 22; i >= minOffset; i--) {
+      if (
+        bytes[i] === 0x50 &&
+        bytes[i + 1] === 0x4b &&
+        bytes[i + 2] === 0x05 &&
+        bytes[i + 3] === 0x06
+      ) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    if (eocdOffset === -1) {
+      throw new Error("Поддерживается только формат .xlsx");
+    }
+    const cdSize = readUint32LE(bytes, eocdOffset + 12);
+    const cdOffset = readUint32LE(bytes, eocdOffset + 16);
+    const entries = new Map();
+    const decoder = new TextDecoder("utf-8");
+    let pos = cdOffset;
+    const end = Math.min(bytes.length, cdOffset + cdSize);
+    while (pos + 46 <= end) {
+      const sig = readUint32LE(bytes, pos);
+      if (sig !== 0x02014b50) break;
+      const method = readUint16LE(bytes, pos + 10);
+      const compSize = readUint32LE(bytes, pos + 20);
+      const uncompSize = readUint32LE(bytes, pos + 24);
+      const nameLen = readUint16LE(bytes, pos + 28);
+      const extraLen = readUint16LE(bytes, pos + 30);
+      const commentLen = readUint16LE(bytes, pos + 32);
+      const localOffset = readUint32LE(bytes, pos + 42);
+      if (pos + 46 + nameLen > bytes.length) {
+        throw new Error("Повреждённый архив .xlsx");
+      }
+      if (uncompSize > MAX_UNCOMPRESSED_BYTES) {
+        throw new Error("Размер распакованного XLSX превышает допустимый лимит");
+      }
+      const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+      entries.set(normalizeZipPath(name), { name, method, compSize, uncompSize, localOffset });
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+    if (!entries.size) {
+      throw new Error("Поддерживается только формат .xlsx");
+    }
+    return entries;
+  }
+
+  function getEntryCompressedSlice(bytes, entry) {
+    const off = entry.localOffset;
+    if (off + 30 > bytes.length || readUint32LE(bytes, off) !== 0x04034b50) {
+      throw new Error("Повреждённый заголовок файла в .xlsx");
+    }
+    const nameLen = readUint16LE(bytes, off + 26);
+    const extraLen = readUint16LE(bytes, off + 28);
+    const start = off + 30 + nameLen + extraLen;
+    const end = start + entry.compSize;
+    if (end > bytes.length) {
+      throw new Error("Повреждённые данные файла в .xlsx");
+    }
+    return bytes.subarray(start, end);
+  }
+
+  function openEntryDecompressedStream(bytes, entry) {
+    const comp = getEntryCompressedSlice(bytes, entry);
+    if (entry.method === 0) {
+      if (comp.byteLength > MAX_UNCOMPRESSED_BYTES) {
+        throw new Error("Размер распакованного XLSX превышает допустимый лимит");
+      }
+      return new ReadableStream({
+        start(controller) {
+          controller.enqueue(comp);
+          controller.close();
+        },
+      });
+    }
+    if (entry.method === 8) {
+      if (typeof DecompressionStream !== "function") {
+        throw new Error("Браузер не поддерживает распаковку XLSX (DecompressionStream)");
+      }
+      const ds = new DecompressionStream("deflate-raw");
+      const source = new ReadableStream({
+        start(controller) {
+          controller.enqueue(comp);
+          controller.close();
+        },
+      });
+      return source.pipeThrough(ds);
+    }
+    throw new Error("Неподдерживаемый метод сжатия внутри .xlsx");
+  }
+
+  async function readEntryText(bytes, entry) {
+    const stream = openEntryDecompressedStream(bytes, entry);
+    const reader = stream.getReader();
+    const decoder = new TextDecoder("utf-8");
+    const chunks = [];
+    let totalBytes = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+        await reader.cancel();
+        throw new Error("Размер распакованного XLSX превышает допустимый лимит");
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  }
+
+  // Stream XML top-level elements matching local tag name (with optional namespace prefix like x:row).
+  async function iterateXmlElements(bytes, entry, tagName, onElement) {
+    const stream = openEntryDecompressedStream(bytes, entry);
+    const reader = stream.getReader();
+    const decoder = new TextDecoder("utf-8");
+    const openRe = new RegExp(`<(?:[A-Za-z_][\\w.-]*:)?${tagName}(?=[\\s/>])`, "g");
+    const closeRe = new RegExp(`<\\/(?:[A-Za-z_][\\w.-]*:)?${tagName}\\s*>`, "g");
+
+    let buffer = "";
+    let totalBytes = 0;
+    let inElem = false;
+    let elemStart = 0;
+
+    function scan(flush) {
+      while (true) {
+        if (!inElem) {
+          openRe.lastIndex = 0;
+          const m = openRe.exec(buffer);
+          if (!m) {
+            if (flush) buffer = "";
+            else {
+              // Keep tail large enough to preserve any partial opening tag split across chunks.
+              const keep = Math.max(0, buffer.length - (tagName.length + 24));
+              buffer = buffer.slice(keep);
+            }
+            return;
+          }
+          elemStart = m.index;
+          // Detect self-closing tag immediately if '>' appears before close tag.
+          const gtIdx = buffer.indexOf(">", m.index + m[0].length);
+          if (gtIdx === -1) {
+            buffer = buffer.slice(elemStart);
+            return;
+          }
+          const openHeader = buffer.slice(elemStart, gtIdx + 1);
+          if (openHeader.endsWith("/>")) {
+            onElement(openHeader);
+            buffer = buffer.slice(gtIdx + 1);
+            continue;
+          }
+          inElem = true;
+          closeRe.lastIndex = gtIdx + 1;
+          const cm = closeRe.exec(buffer);
+          if (!cm) {
+            buffer = buffer.slice(elemStart);
+            elemStart = 0;
+            return;
+          }
+          const elemEnd = cm.index + cm[0].length;
+          onElement(buffer.slice(elemStart, elemEnd));
+          buffer = buffer.slice(elemEnd);
+          inElem = false;
+        } else {
+          closeRe.lastIndex = 0;
+          const cm = closeRe.exec(buffer);
+          if (!cm) {
+            if (buffer.length > MAX_UNCOMPRESSED_BYTES) {
+              throw new Error("Превышен размер XML-элемента XLSX");
+            }
+            return;
+          }
+          const elemEnd = cm.index + cm[0].length;
+          onElement(buffer.slice(0, elemEnd));
+          buffer = buffer.slice(elemEnd);
+          inElem = false;
+        }
+      }
+    }
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
+        await reader.cancel();
+        throw new Error("Размер распакованного XLSX превышает допустимый лимит");
+      }
+      buffer += decoder.decode(value, { stream: true });
+      scan(false);
+    }
+    buffer += decoder.decode();
+    scan(true);
+  }
+
+  function extractAttr(attrsStr, attrName) {
+    const re = new RegExp(`(?:^|\\s)${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`);
+    const m = re.exec(attrsStr);
+    return m ? (m[1] !== undefined ? m[1] : m[2]) : null;
+  }
+
+  function extractAllTText(xmlFragment) {
+    const tRe = /<(?:[A-Za-z_][\w.-]*:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t\s*>/g;
+    let out = "";
+    let m;
+    while ((m = tRe.exec(xmlFragment)) !== null) {
+      out += decodeXmlEntities(m[1]);
+    }
+    return out;
+  }
+
+  function colRefToIndex(ref) {
+    if (!ref) return -1;
+    let idx = 0;
+    let seen = false;
+    for (let i = 0; i < ref.length; i++) {
+      const code = ref.charCodeAt(i);
+      if (code >= 65 && code <= 90) {
+        idx = idx * 26 + (code - 64);
+        seen = true;
+      } else if (code >= 97 && code <= 122) {
+        idx = idx * 26 + (code - 96);
+        seen = true;
+      } else {
+        break;
+      }
+    }
+    return seen ? idx - 1 : -1;
+  }
+
+  function parseRowCells(rowXml, lineNum, sharedStrings) {
+    const values = new Array(MAX_COLS).fill(null);
+    const cellRe = /<(?:[A-Za-z_][\w.-]*:)?c(?=\s|\/?>)([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?c\s*>)/g;
+    const fRe = /<(?:[A-Za-z_][\w.-]*:)?f(?:\s|\/?>)/;
+    const vRe = /<(?:[A-Za-z_][\w.-]*:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?v\s*>/;
+    const isRe = /<(?:[A-Za-z_][\w.-]*:)?is(?:\s[^>]*)?>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?is\s*>/;
+
+    let nextCol = 0;
+    let m;
+    while ((m = cellRe.exec(rowXml)) !== null) {
+      const attrs = m[1] || "";
+      const body = m[2] || "";
+      const ref = extractAttr(attrs, "r");
+      const col = ref ? colRefToIndex(ref) : nextCol;
+      if (col < 0 || col >= MAX_COLS - 1) {
+        // Keep values[MAX_COLS - 1] strictly reserved to match importer.py max_col=65 check.
+        if (col === MAX_COLS - 1 || col >= MAX_COLS) {
+          throw new Error("Превышены ограничения строк, столбцов или длины ячеек");
+        }
+        continue;
+      }
+      nextCol = col + 1;
+      const t = extractAttr(attrs, "t");
+      if (t === "e" || (body && fRe.test(body))) {
+        throw new Error(`Строка ${lineNum} содержит формулу или ошибку Excel`);
+      }
+      let val = null;
+      if (t === "s") {
+        const vm = vRe.exec(body);
+        if (vm) {
+          const sIdx = Number(vm[1].trim());
+          val = Number.isInteger(sIdx) && sIdx >= 0 && sIdx < sharedStrings.length ? sharedStrings[sIdx] : "";
+        }
+      } else if (t === "inlineStr") {
+        const ism = isRe.exec(body);
+        val = ism ? extractAllTText(ism[1]) : extractAllTText(body);
+      } else if (t === "str") {
+        const vm = vRe.exec(body);
+        val = vm ? decodeXmlEntities(vm[1]) : "";
+      } else if (t === "b") {
+        const vm = vRe.exec(body);
+        if (vm) {
+          const raw = vm[1].trim().toLowerCase();
+          if (raw === "1" || raw === "true") val = true;
+          else if (raw === "0" || raw === "false") val = false;
+        }
+      } else {
+        const vm = vRe.exec(body);
+        if (vm) {
+          const raw = vm[1].trim();
+          if (raw !== "") {
+            const num = Number(raw);
+            if (!Number.isFinite(num)) {
+              throw new Error(`Строка ${lineNum}. Некорректное числовое значение`);
+            }
+            val = num;
+          }
+        }
+      }
+      if (typeof val === "string" && val.length > MAX_CELL_LEN) {
+        throw new Error("Превышены ограничения строк, столбцов или длины ячеек");
+      }
+      values[col] = val;
+    }
+    return values;
+  }
+
+  function resolveSheetPath(workbookXml, relsXml, entries) {
+    const sheetTags = workbookXml.match(/<(?:[A-Za-z_][\w.-]*:)?sheet(?=\s)[^>]*>/g) || [];
+    if (sheetTags.length !== 1) {
+      throw new Error("Выгрузка должна содержать один лист");
+    }
+    const rId = extractAttr(sheetTags[0], "r:id");
+    if (rId && relsXml) {
+      const relRe = /<(?:[A-Za-z_][\w.-]*:)?Relationship(?=\s)[^>]*>/g;
+      let m;
+      while ((m = relRe.exec(relsXml)) !== null) {
+        if (extractAttr(m[0], "Id") === rId) {
+          const target = extractAttr(m[0], "Target");
+          if (target) {
+            const normalized = target.replace(/\\/g, "/").startsWith("/")
+              ? normalizeZipPath(target)
+              : normalizeZipPath("xl/" + target);
+            if (entries.has(normalized)) return normalized;
+          }
+        }
+      }
+    }
+    if (entries.has("xl/worksheets/sheet1.xml")) return "xl/worksheets/sheet1.xml";
+    for (const key of entries.keys()) {
+      if (key.startsWith("xl/worksheets/") && key.endsWith(".xml")) return key;
+    }
+    throw new Error("Лист с данными не найден внутри .xlsx");
+  }
+
+  function validateSku(value) {
+    if (typeof value === "number" && Number.isInteger(value) && value > 0 && value < 1e15) {
+      return String(value);
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (SKU_STR_RE.test(trimmed) && BigInt(trimmed) > 0n) {
+        return trimmed;
+      }
+    }
+    throw new Error("Артикул должен быть целым числом до 15 цифр или строкой из цифр");
+  }
+
+  function classifyAddress(dept, raw, addressType, alleyType, expo) {
+    if (addressType !== "K") return ["not_customer_K", null];
+    const m = raw ? ADDRESS_RE.exec(raw.trim()) : null;
+    if (!m) return [alleyType === "Промо" ? "unconfirmed_promo" : "unrecognized_address", null];
+    const own = Number(m[1]);
+    if (own !== dept) return ["foreign_department", null];
+    const rawCode = m[2];
+    const code = /^\d+$/.test(rawCode) ? Number(rawCode) : rawCode;
+    if (alleyType === "Промо") return ["unconfirmed_promo", null];
+    if (typeof expo !== "boolean") return ["unknown_expo_flag", null];
+
+    if (PERIPHERY.has(String(code))) {
+      if (alleyType !== "Периферийная") return ["wrong_alley_type", null];
+      const zone = `${dept}-P`;
+      return expo
+        ? ["accepted_expo", { kind: "periphery", zone, key: `EP:${zone}` }]
+        : ["accepted_P", { zone }];
+    }
+    if (code === "C" || PODIUM.has(String(code))) {
+      return expo
+        ? ["accepted_expo", { kind: "aisle", aisle: code, floor: null, key: `E:${code}:null` }]
+        : ["accepted_K", [code, null]];
+    }
+    if (typeof code === "number") {
+      if (alleyType !== "Обычная" && !expo) return ["wrong_alley_type", null];
+      return expo
+        ? ["accepted_expo", { kind: "aisle", aisle: code, floor: null, key: `E:${code}:null` }]
+        : ["accepted_K", [code, null]];
+    }
+    return ["unconfirmed_aisle", null];
+  }
+
+  function aisleOrder(pair) {
+    const [aisle, floor] = pair;
+    return [typeof aisle === "number" ? 0 : 1, aisle, floor || 0];
+  }
+
+  function compareAisleOrder(a, b) {
+    const ka = aisleOrder(a);
+    const kb = aisleOrder(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] < kb[1]) return -1;
+    if (ka[1] > kb[1]) return 1;
+    return ka[2] - kb[2];
+  }
+
+  function expoOrderKey(place) {
+    if (typeof place.aisle === "number") return [0, place.aisle, place.floor || 0];
+    const rank = { periphery: 1, area: 2, aisle: 3 };
+    return [rank[place.kind] ?? 4, place.key, 0];
+  }
+
+  function compareExpoOrder(a, b) {
+    const ka = expoOrderKey(a);
+    const kb = expoOrderKey(b);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] < kb[1]) return -1;
+    if (ka[1] > kb[1]) return 1;
+    return ka[2] - kb[2];
+  }
+
+  function computeNavigation(ordinary, peripheral, expo, positive, unknown, theoretical, warehouse) {
+    const main = [];
+    const special = [];
+    for (const [code, floor] of ordinary) {
+      const k = `K:${code}:${floor === null || floor === undefined ? "null" : floor}`;
+      if (PODIUM.has(String(code))) special.push(k);
+      else main.push(k);
+    }
+    const retail = main.concat(peripheral.map(p => `P:${p.zone}`), special);
+    let chosen = main.find(k => positive.has(k)) || main[0] || null;
+    if (!chosen) chosen = retail.find(k => positive.has(k)) || null;
+    if (!chosen && theoretical) chosen = retail.find(k => unknown.has(k)) || null;
+    if (!chosen && expo.length) return { kind: "expo", key: expo[0].key };
+    if (!chosen) chosen = retail[0] || null;
+    if (!chosen) return { kind: "none", key: null };
+    return { kind: chosen[0], key: chosen, staff: Boolean(warehouse && !positive.has(chosen) && main.includes(chosen)) };
+  }
+
+  async function toUint8Array(input) {
+    if (!input) throw new Error("Файл не выбран");
+    if (input instanceof Uint8Array) return input;
+    if (input instanceof ArrayBuffer) return new Uint8Array(input);
+    if (typeof input.arrayBuffer === "function") {
+      if (input.size === 0) throw new Error("Файл пуст");
+      if (input.size > MAX_FILE_BYTES) throw new Error("Размер файла превышает 50 МБ");
+      return new Uint8Array(await input.arrayBuffer());
+    }
+    throw new Error("Не удалось прочитать файл");
+  }
+
+  async function parseXlsxCatalog(fileOrBuffer, departmentsInput) {
+    const departments = { ...(departmentsInput || DEFAULT_DEPARTMENTS) };
+    const fileName = typeof fileOrBuffer?.name === "string" ? fileOrBuffer.name : "catalog.xlsx";
+    const bytes = await toUint8Array(fileOrBuffer);
+    if (!bytes.byteLength) throw new Error("Файл пуст");
+    if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("Размер файла превышает 50 МБ");
+
+    const entries = parseZipDirectory(bytes);
+    const wbEntry = entries.get("xl/workbook.xml");
+    if (!wbEntry) throw new Error("Некорректный файл .xlsx (отсутствует workbook.xml)");
+    const workbookXml = await readEntryText(bytes, wbEntry);
+    const relsEntry = entries.get("xl/_rels/workbook.xml.rels");
+    const relsXml = relsEntry ? await readEntryText(bytes, relsEntry) : "";
+    const sheetPath = resolveSheetPath(workbookXml, relsXml, entries);
+
+    const sharedStrings = [];
+    const ssEntry = entries.get("xl/sharedstrings.xml");
+    if (ssEntry) {
+      await iterateXmlElements(bytes, ssEntry, "si", siXml => {
+        sharedStrings.push(extractAllTText(siXml));
+      });
+    }
+
+    const exact = Object.create(null);
+    const subgroups = Object.create(null);
+    const ordinary = new Map();
+    const peripheral = new Map();
+    const expo = new Map();
+    const positive = new Map();
+    const unknown = new Map();
+    const reservePositive = new Set();
+    const warehouse = new Set();
+    const theoretical = new Set();
+    const locations = Object.create(null);
+
+    let columns = null;
+    let line = 0;
+    let rowCount = 0;
+
+    const addSetItem = (map, sku, item) => {
+      let s = map.get(sku);
+      if (!s) {
+        s = new Set();
+        map.set(sku, s);
+      }
+      s.add(item);
+    };
+
+    const addDictItem = (map, sku, key, item) => {
+      let obj = map.get(sku);
+      if (!obj) {
+        obj = new Map();
+        map.set(sku, obj);
+      }
+      obj.set(key, item);
+    };
+
+    await iterateXmlElements(bytes, entries.get(sheetPath), "row", rowXml => {
+      line++;
+      if (line > MAX_ROWS) {
+        throw new Error("Превышены ограничения строк, столбцов или длины ячеек");
+      }
+      const values = parseRowCells(rowXml, line, sharedStrings);
+      if (columns === null) {
+        const labels = values.map(v => String(v ?? "").trim());
+        const hasAllRequired = REQUIRED.every(idx => labels.includes(HEADER[idx]));
+        if (hasAllRequired) {
+          for (const h of HEADER) {
+            if (labels.filter(l => l === h).length > 1) {
+              throw new Error(`Строка ${line} содержит повторяющиеся заголовки`);
+            }
+          }
+          columns = HEADER.map(h => {
+            const idx = labels.indexOf(h);
+            return idx >= 0 ? idx : null;
+          });
+        } else if (line >= MAX_HEADER_SCAN_LINES) {
+          throw new Error("Обязательные заголовки XLSX не найдены");
+        }
+        return;
+      }
+
+      if (values.every(v => v === null)) return;
+      rowCount++;
+
+      const row = columns.map(i => (i !== null ? values[i] : null));
+      const [storeNo, dept, subgroup, rawSku, rawName, , , address, cap, shelf, stock, cpq, addrType, alleyType, expoFlag, skuOnAddr] = row;
+
+      if (typeof storeNo !== "number" || !Number.isInteger(storeNo) || storeNo !== 26) {
+        throw new Error(`Строка ${line}. Выгрузка содержит запись другого магазина`);
+      }
+      if (
+        typeof dept !== "number" || !Number.isInteger(dept) || !Object.prototype.hasOwnProperty.call(departments, String(dept)) ||
+        typeof subgroup !== "number" || !Number.isInteger(subgroup) || subgroup <= 0
+      ) {
+        throw new Error(`Строка ${line}. Недопустимый отдел или подотдел`);
+      }
+      let sku;
+      try {
+        sku = validateSku(rawSku);
+      } catch (err) {
+        throw new Error(`Строка ${line}. ${err.message}`);
+      }
+      if (typeof rawName !== "string" || !rawName.trim()) {
+        throw new Error(`Строка ${line}. Не заполнено наименование`);
+      }
+      const name = rawName;
+      if ([address, addrType, alleyType].some(v => v !== null && typeof v !== "string")) {
+        throw new Error(`Строка ${line}. Поля адреса и его типа должны быть текстом`);
+      }
+      if (expoFlag !== null && typeof expoFlag !== "boolean") {
+        throw new Error(`Строка ${line}. Признак экспозиции должен быть логическим`);
+      }
+      if ([cap, shelf, stock, cpq, skuOnAddr].some(v => v !== null && (typeof v !== "number" || !Number.isFinite(v)))) {
+        throw new Error(`Строка ${line}. Некорректное числовое поле адреса или запаса`);
+      }
+
+      const prev = exact[sku];
+      if (prev && (prev[0] !== name || prev[1] !== dept || subgroups[sku] !== subgroup)) {
+        throw new Error(`Строка ${line}. Конфликт наименования, отдела или подотдела артикула ${sku}`);
+      }
+      if (!prev) {
+        exact[sku] = [name, dept];
+        subgroups[sku] = subgroup;
+      }
+
+      if (stock !== null && stock > 0) theoretical.add(sku);
+      if (addrType === "Z" && shelf !== null && shelf > 0) {
+        reservePositive.add(sku);
+        if (address && WAREHOUSE_RE.test(address)) warehouse.add(sku);
+      }
+
+      const [decision, place] = classifyAddress(dept, address, addrType, alleyType, expoFlag);
+      if (decision === "accepted_K") {
+        const key = `${place[0]}:null`;
+        addDictItem(ordinary, sku, key, place);
+        const locKey = `K:${place[0]}:null`;
+        if (shelf === null) addSetItem(unknown, sku, locKey);
+        else if (shelf > 0) addSetItem(positive, sku, locKey);
+        locations[`${dept}:${place[0]}`] = { aisle: place[0], floor: null, testImported: true };
+      } else if (decision === "accepted_P") {
+        addDictItem(peripheral, sku, place.zone, place);
+        const locKey = `P:${place.zone}`;
+        if (shelf === null) addSetItem(unknown, sku, locKey);
+        else if (shelf > 0) addSetItem(positive, sku, locKey);
+      } else if (decision === "accepted_expo") {
+        addDictItem(expo, sku, place.key, place);
+        if (place.aisle !== undefined) {
+          locations[`${dept}:${place.aisle}`] = { aisle: place.aisle, floor: null, testImported: true };
+        }
+      }
+    });
+
+    if (columns === null) {
+      throw new Error("Обязательные заголовки XLSX не найдены");
+    }
+    const skuKeys = Object.keys(exact);
+    if (!skuKeys.length) {
+      throw new Error("Выгрузка не содержит товаров");
+    }
+
+    const pBySku = Object.create(null);
+    const xBySku = Object.create(null);
+    const navBySku = Object.create(null);
+    const stockTierBySku = Object.create(null);
+    let locatedCount = 0;
+
+    for (const sku of skuKeys) {
+      const ordMap = ordinary.get(sku);
+      const ordList = ordMap ? Array.from(ordMap.values()).sort(compareAisleOrder) : [];
+      exact[sku].push(ordList);
+
+      const perMap = peripheral.get(sku);
+      const perList = perMap ? Array.from(perMap.values()).sort((a, b) => (a.zone < b.zone ? -1 : a.zone > b.zone ? 1 : 0)) : [];
+      if (perList.length) pBySku[sku] = perList;
+
+      const expMap = expo.get(sku);
+      const expList = expMap ? Array.from(expMap.values()).sort(compareExpoOrder) : [];
+      if (expList.length) xBySku[sku] = expList;
+
+      const posSet = positive.get(sku) || new Set();
+      const unkSet = unknown.get(sku) || new Set();
+      const nav = computeNavigation(ordList, perList, expList, posSet, unkSet, theoretical.has(sku), warehouse.has(sku));
+      navBySku[sku] = nav;
+      if (nav.kind !== "none") locatedCount++;
+
+      // Privacy-safe availability tier only (never stores raw stock, Gamma, TOP, or CPQ).
+      stockTierBySku[sku] = posSet.size > 0 || reservePositive.has(sku) ? 2 : theoretical.has(sku) ? 1 : 0;
+    }
+
+    const plainExact = Object.assign({}, exact);
+    const plainSubgroups = Object.assign({}, subgroups);
+    const plainLocations = Object.assign({}, locations);
+    const plainP = Object.assign({}, pBySku);
+    const plainX = Object.assign({}, xBySku);
+    const plainNav = Object.assign({}, navBySku);
+    const plainStockTier = Object.assign({}, stockTierBySku);
+
+    return {
+      schema: SCHEMA,
+      fileName,
+      loadedAt: new Date().toISOString(),
+      skuCount: skuKeys.length,
+      locatedCount,
+      rowCount,
+      catalog: {
+        exact: plainExact,
+        subgroups: plainSubgroups,
+        categories: [],
+        mapIndex: { departments, locations: plainLocations },
+        periphery: { bySku: plainP },
+        expo: { bySku: plainX, navigation: plainNav, stockTierBySku: plainStockTier },
+      },
+    };
+  }
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") {
+        reject(new Error("IndexedDB недоступен в этом браузере"));
+        return;
+      }
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Не удалось открыть IndexedDB"));
+    });
+  }
+
+  async function loadTestCatalog() {
+    const db = await openDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).get(RECORD_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error("Ошибка чтения IndexedDB"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function saveTestCatalog(record) {
+    const db = await openDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(record, RECORD_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("Ошибка сохранения в IndexedDB"));
+        tx.onabort = () => reject(tx.error || new Error("Запись в IndexedDB прервана"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function deleteTestCatalog() {
+    const db = await openDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("Ошибка очистки IndexedDB"));
+        tx.onabort = () => reject(tx.error || new Error("Очистка IndexedDB прервана"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  return {
+    DB_NAME,
+    STORE_NAME,
+    RECORD_KEY,
+    SCHEMA,
+    DEFAULT_DEPARTMENTS,
+    parseXlsxCatalog,
+    loadTestCatalog,
+    saveTestCatalog,
+    deleteTestCatalog,
+  };
+});
