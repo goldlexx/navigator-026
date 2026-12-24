@@ -6,36 +6,41 @@
   <meta name="theme-color" content="#0b2239">
   <title>Navigator 026 V9.7.4 · Демонстрация</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=974-mobile-2">
+  <link rel="stylesheet" href="./style.css?v=974-stage6">
   <script defer src="./keyboard.js"></script>
   <script defer src="./search.js"></script>
   <script defer src="./buyer-search.js"></script>
-  <script type="module" src="./app.js?v=974-mobile-2"></script>
+  <script type="module" src="./app.js?v=974-stage6"></script>
 </head>
 <body class="nav-v9">
+  <h1 class="sr-only">Демонстрация навигатора магазина Navigator 026</h1>
   <div class="v9-top-left">
     <div class="v9-search-capsule" role="search">
-      <span class="v9-brand">Navigator 026</span>
+      <span class="v9-brand"><span class="v9-brand-full">Navigator </span><span class="v9-brand-code">026</span></span>
       <span class="v9-brand-slash" aria-hidden="true"></span>
       <div class="v9-search-field">
         <svg class="v9-search-ico" aria-hidden="true"><use href="./icons.svg#search"/></svg>
-        <input id="query" type="text" aria-label="Поиск товара или артикула" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" placeholder="Товар или артикул" autocomplete="off" maxlength="120">
+        <input id="query" type="text" inputmode="search" enterkeyhint="search" aria-label="Поиск товара или артикула" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" placeholder="Товар или артикул" autocomplete="off" maxlength="120">
         <button id="clear" class="v9-icon-btn v9-clear-btn" type="button" aria-label="Очистить поиск" hidden><svg aria-hidden="true"><use href="./icons.svg#close"/></svg></button>
         <button id="toggle-keyboard" class="v9-icon-btn v9-kbd-btn" type="button" aria-label="Экранная клавиатура" title="Экранная клавиатура" aria-controls="keyboard" aria-expanded="false"><svg aria-hidden="true"><use href="./icons.svg#keyboard"/></svg></button>
       </div>
     </div>
 
-    <section id="keyboard" class="v9-keyboard" aria-label="Экранная клавиатура" hidden></section>
     <div id="suggestions" class="v9-suggestions" role="listbox" aria-label="Подсказки" hidden></div>
-    <button id="more-results" class="v9-more-results" type="button" hidden></button>
+    <button id="more-results" class="v9-more-results" type="button" aria-label="Показать ещё результаты" hidden></button>
     <p id="search-status" class="v9-search-status" role="status" hidden></p>
     <span id="catalog-date" class="sr-only" role="status">Загружаем каталог…</span>
   </div>
 
   <div class="v9-top-right">
-    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog" aria-label="Демонстрационная версия V9.7.4"><span class="wide-caption">Демонстрационная версия V9.7.4</span><span class="compact-caption" aria-hidden="true">Демо</span></button>
+    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog" aria-label="Демонстрационная версия V9.7.4"><span class="wide-caption">Демо V9.7.4</span><span class="compact-caption" aria-hidden="true">Демо</span></button>
     <details id="services-menu" class="v9-services" hidden>
-      <summary>Услуги</summary>
+      <summary>
+        <svg class="v9-btn-ico" aria-hidden="true"><use href="./icons.svg#menu-services"/></svg>
+        <span class="v9-svc-label-full">Услуги и консультации</span>
+        <span class="v9-svc-label-short" aria-hidden="true">Услуги</span>
+        <svg class="v9-chev-ico" aria-hidden="true"><use href="./icons.svg#chevron-down"/></svg>
+      </summary>
       <div id="service-list" class="v9-service-menu"></div>
     </details>
     <div class="v9-floor-switcher" role="group" aria-label="Выбор этажа">
@@ -54,10 +59,10 @@
   <div class="v9-bottom-right" role="group" aria-label="Управление картой">
     <button id="zoom-in" class="v9-ctrl-btn" type="button" aria-label="Увеличить" title="Увеличить" disabled><svg aria-hidden="true"><use href="./icons.svg#plus"/></svg></button>
     <button id="zoom-out" class="v9-ctrl-btn" type="button" aria-label="Уменьшить" title="Уменьшить" disabled><svg aria-hidden="true"><use href="./icons.svg#minus"/></svg></button>
-    <button id="map-reset" class="v9-ctrl-btn v9-ctrl-text" type="button" disabled>Общий вид</button>
-    <button id="toggle-split" class="v9-ctrl-btn v9-ctrl-text" type="button" aria-pressed="false" disabled>Оба этажа</button>
-    <button id="toggle-view" class="v9-ctrl-btn" type="button" disabled>2D</button>
-    <button id="restart-session" class="v9-ctrl-btn v9-ctrl-text" type="button">Начать заново</button>
+    <button id="map-reset" class="v9-ctrl-btn v9-ctrl-text" type="button" aria-label="Общий вид" title="Общий вид" disabled><svg aria-hidden="true"><use href="./icons.svg#fit"/></svg><span class="v9-ctrl-label">Общий вид</span></button>
+    <button id="toggle-split" class="v9-ctrl-btn v9-ctrl-text" type="button" aria-label="Оба этажа" title="Оба этажа" aria-pressed="false" disabled><svg aria-hidden="true"><use href="./icons.svg#layers"/></svg><span class="v9-ctrl-label">Оба этажа</span></button>
+    <button id="toggle-view" class="v9-ctrl-btn v9-ctrl-view" type="button" disabled>2D</button>
+    <button id="restart-session" class="v9-ctrl-btn v9-ctrl-text v9-ctrl-reset" type="button" aria-label="Начать заново" title="Начать заново"><svg aria-hidden="true"><use href="./icons.svg#reset"/></svg><span class="v9-ctrl-label">Начать заново</span></button>
   </div>
 
   <main id="stage" class="v9-stage" aria-label="Интерактивная карта магазина Navigator 026">
@@ -65,8 +70,13 @@
     <div id="map-3d-host" class="v9-map-host"></div>
     <svg id="map-svg-v9" class="v9-map-svg" role="group" aria-label="Схема отделов магазина" hidden></svg>
     <div id="split-divider" class="v9-split-divider" aria-hidden="true" hidden></div>
-    <button id="split-bridge" class="v9-split-bridge" type="button" hidden></button>
+    <button id="split-bridge" class="v9-split-bridge" type="button" aria-label="Переход между этажами" hidden></button>
   </main>
+
+  <section id="keyboard" class="v9-keyboard" aria-label="Экранная клавиатура" hidden></section>
+
+  <div id="idle-warning" class="v9-toast v9-idle-warning" role="alertdialog" aria-live="assertive" hidden></div>
+  <div id="undo-toast" class="v9-toast v9-undo-toast" role="status" aria-live="polite" hidden></div>
 
   <dialog id="photo-dialog" class="photo-dialog" aria-labelledby="photo-dialog-title">
     <div class="photo-dialog-head">

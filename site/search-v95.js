@@ -15,7 +15,267 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (MiniSearch, SnowballRu, QueryParser) {
   const { norm, tokens, cleanTitleForIndex, extractSpecs, skuMatchesConstraint, parseQuery } = QueryParser;
 
-  // Generic demonstration department aliases.
+  // Curated UX-13 brand, product-line and model registry (live-verified against `exact` at create() time;
+  // no hardcoded department lists or addresses).
+  const UX13_ENTITIES = [
+    ["knauf", "brand", "Knauf", ["knauf", "кнауф"], ["knauf", "кнауф"], "token"],
+    ["iek", "brand", "IEK", ["iek", "иэк"], ["iek", "иэк"], "token"],
+    ["unis", "brand", "Unis", ["unis", "юнис"], ["unis", "юнис"], "token"],
+    ["makita", "brand", "Makita", ["makita", "макита"], ["makita"], "token"],
+    ["ceresit", "brand", "Ceresit", ["ceresit", "церезит"], ["ceresit", "церезит"], "token"],
+    ["vetonit", "brand", "Vetonit", ["vetonit", "ветонит"], ["vetonit"], "token"],
+    ["plitonit", "brand", "Plitonit", ["plitonit", "плитонит"], ["plitonit", "плитонит"], "token"],
+    ["cemmix", "brand", "Cemmix", ["cemmix", "цеммикс"], ["cemmix"], "token"],
+    ["glims", "brand", "Glims", ["glims", "глимс"], ["glims"], "token"],
+    ["технониколь", "brand", "Технониколь", ["технониколь", "technonicol"], ["технониколь"], "token"],
+    ["пеноплэкс", "brand", "Пеноплэкс", ["пеноплэкс", "пеноплекс", "penoplex"], ["пеноплэкс", "penoplex", "пеноплекс"], "contextual"],
+    ["axton", "brand", "Axton", ["axton", "акстон"], ["axton"], "token"],
+    ["monlid", "brand", "Monlid", ["monlid", "монлид"], ["monlid", "монлид"], "token"],
+    ["artens", "brand", "Artens", ["artens", "артенс"], ["artens"], "token"],
+    ["standers", "brand", "Standers", ["standers", "стандерс"], ["standers"], "token"],
+    ["kreaforta", "brand", "Kreaforta", ["kreaforta", "креафорта"], ["kreaforta"], "token"],
+    ["dilwis", "brand", "Dilwis", ["dilwis", "дилвис"], ["dilwis"], "token"],
+    ["quick-deck", "brand", "Quick Deck", ["quick deck", "quickdeck", "квик дек"], ["quickdeck", "quick deck"], "token"],
+    ["docke", "brand", "Docke", ["docke", "döcke", "деке"], ["docke"], "token"],
+    ["ultralam", "brand", "Ultralam", ["ultralam", "ультралам"], ["ultralam"], "token"],
+    ["roto", "brand", "Roto", ["roto", "рото"], ["roto"], "contextual"],
+    ["palladium", "brand", "Palladium", ["palladium", "палладиум"], ["palladium"], "token"],
+    ["legrand", "brand", "Legrand", ["legrand", "легранд"], ["legrand"], "token"],
+    ["lezard", "brand", "Lezard", ["lezard", "лезард"], ["lezard"], "token"],
+    ["lexman", "brand", "Lexman", ["lexman", "лексман"], ["lexman"], "token"],
+    ["duwi", "brand", "Duwi", ["duwi", "дюви"], ["duwi"], "token"],
+    ["ekf", "brand", "EKF", ["ekf", "екф", "экф"], ["ekf"], "token"],
+    ["dekraft", "brand", "Dekraft", ["dekraft", "декрафт"], ["dekraft"], "token"],
+    ["rexant", "brand", "Rexant", ["rexant", "рексант"], ["rexant"], "token"],
+    ["equation", "brand", "Equation", ["equation", "эквейшн"], ["equation"], "token"],
+    ["oxion", "brand", "Oxion", ["oxion", "оксион"], ["oxion"], "token"],
+    ["elitech", "brand", "Elitech", ["elitech", "элитеч"], ["elitech"], "token"],
+    ["dexter", "brand", "Dexter", ["dexter", "декстер"], ["dexter"], "token"],
+    ["вихрь", "brand", "Вихрь", ["вихрь", "vihr"], ["вихрь"], "contextual"],
+    ["ресанта", "brand", "Ресанта", ["ресанта", "resanta"], ["ресанта"], "token"],
+    ["deko", "brand", "Deko", ["deko", "деко"], ["deko", "деко"], "token"],
+    ["einhell", "brand", "Einhell", ["einhell", "айнхель", "эйнхель"], ["einhell"], "token"],
+    ["denzel", "brand", "Denzel", ["denzel", "дензел"], ["denzel"], "token"],
+    ["kwb", "brand", "KWB", ["kwb", "квб"], ["kwb"], "token"],
+    ["vira", "brand", "Vira", ["vira", "вира"], ["vira"], "token"],
+    ["kranz", "brand", "Kranz", ["kranz", "кранц"], ["kranz"], "token"],
+    ["matrix", "brand", "Matrix", ["matrix", "матрикс"], ["matrix"], "contextual"],
+    ["bellota", "brand", "Bellota", ["bellota", "беллота"], ["bellota"], "token"],
+    ["felo", "brand", "Felo", ["felo", "фело"], ["felo"], "token"],
+    ["sparta", "brand", "Sparta", ["sparta", "спарта"], ["sparta"], "token"],
+    ["oasis", "brand", "Oasis", ["oasis", "оазис"], ["oasis", "оазис"], "contextual"],
+    ["abgres", "brand", "ABGRES", ["abgres", "абгрес"], ["abgres"], "token"],
+    ["litokol", "brand", "Litokol", ["litokol", "литокол"], ["litokol"], "token"],
+    ["cersanit", "brand", "Cersanit", ["cersanit", "церсанит"], ["cersanit"], "token"],
+    ["iddis", "brand", "Iddis", ["iddis", "иддис"], ["iddis"], "token"],
+    ["frap", "brand", "Frap", ["frap", "фрап"], ["frap"], "token"],
+    ["gappo", "brand", "Gappo", ["gappo", "гаппо"], ["gappo"], "token"],
+    ["sensea", "brand", "Sensea", ["sensea", "сенсеа"], ["sensea"], "token"],
+    ["konsensa", "brand", "Konsensa", ["konsensa", "консенса"], ["konsensa"], "token"],
+    ["osgard", "brand", "OSGARD", ["osgard", "осгард"], ["osgard"], "token"],
+    ["am.pm", "brand", "AM.PM", ["am.pm", "ам.пм"], ["am pm"], "token"],
+    ["stout", "brand", "Stout", ["stout", "стаут"], ["stout"], "token"],
+    ["valfex", "brand", "Valfex", ["valfex", "валфекс"], ["valfex"], "token"],
+    ["valtec", "brand", "Valtec", ["valtec", "валтек"], ["valtec"], "token"],
+    ["uni-fitt", "brand", "Uni-Fitt", ["uni-fitt", "юни-фитт"], ["uni fitt"], "token"],
+    ["rifar", "brand", "Rifar", ["rifar", "рифар"], ["rifar", "рифар"], "token"],
+    ["rommer", "brand", "Rommer", ["rommer", "роммер"], ["rommer"], "token"],
+    ["mcalpine", "brand", "McAlpine", ["mcalpine", "макалпайн"], ["mcalpine"], "token"],
+    ["bugatti", "brand", "Bugatti", ["bugatti", "бугатти"], ["bugatti"], "token"],
+    ["аквафор", "brand", "Аквафор", ["аквафор", "aquaphor"], ["аквафор"], "token"],
+    ["гейзер", "brand", "Гейзер", ["гейзер", "geyser"], ["гейзер"], "contextual"],
+    ["барьер", "brand", "Барьер", ["барьер", "barrier"], ["барьер", "barrier"], "contextual"],
+    ["gardena", "brand", "Gardena", ["gardena", "гардена"], ["gardena"], "token"],
+    ["geolia", "brand", "Geolia", ["geolia", "геолия"], ["geolia"], "token"],
+    ["seminis", "brand", "Seminis", ["seminis", "семинис"], ["seminis"], "token"],
+    ["plantic", "brand", "Plantic", ["plantic", "плантик"], ["plantic"], "token"],
+    ["bona-forte", "brand", "Bona Forte", ["bona forte", "бона форте"], ["bona forte"], "token"],
+    ["patriot", "brand", "Patriot", ["patriot", "патриот"], ["patriot", "патриот"], "token"],
+    ["forester", "brand", "Forester", ["forester", "форестер"], ["forester"], "token"],
+    ["ingreen", "brand", "Ingreen", ["ingreen", "ингрин"], ["ingreen"], "token"],
+    ["greenworks", "brand", "Greenworks", ["greenworks", "гринворкс"], ["greenworks"], "token"],
+    ["worx", "brand", "Worx", ["worx", "воркс"], ["worx"], "token"],
+    ["daewoo", "brand", "Daewoo", ["daewoo", "дэу"], ["daewoo"], "token"],
+    ["mosquitall", "brand", "Mosquitall", ["mosquitall", "москитол"], ["mosquitall", "москитол"], "token"],
+    ["sormat", "brand", "Sormat", ["sormat", "сормат"], ["sormat"], "token"],
+    ["apecs", "brand", "Apecs", ["apecs", "апекс"], ["apecs", "апекс"], "token"],
+    ["armex", "brand", "Armex", ["armex", "армекс"], ["armex"], "token"],
+    ["luxens", "brand", "Luxens", ["luxens", "люксенс"], ["luxens"], "token"],
+    ["dali", "brand", "Dali", ["dali", "дали"], ["dali", "дали"], "contextual"],
+    ["synergetic", "brand", "Synergetic", ["synergetic", "синергетик"], ["synergetic"], "token"],
+    ["prosept", "brand", "Prosept", ["prosept", "просепт"], ["prosept"], "token"],
+    ["linnimax", "brand", "Linnimax", ["linnimax", "линнимакс"], ["linnimax"], "token"],
+    ["parade", "brand", "Parade", ["parade", "парад"], ["parade"], "contextual"],
+    ["dufa", "brand", "Dufa", ["dufa", "düfa", "дюфа"], ["dufa"], "token"],
+    ["jobi", "brand", "Jobi", ["jobi", "йоби"], ["jobi"], "token"],
+    ["tytan", "brand", "Tytan", ["tytan"], ["tytan"], "token"],
+    ["kudo", "brand", "Kudo", ["kudo", "кудо"], ["kudo"], "token"],
+    ["vixen", "brand", "Vixen", ["vixen", "виксен"], ["vixen"], "token"],
+    ["unibob", "brand", "Unibob", ["unibob", "юнибоб"], ["unibob"], "token"],
+    ["inspire", "brand", "Inspire", ["inspire", "инспайр"], ["inspire"], "token"],
+    ["breesal", "brand", "Breesal", ["breesal", "бризаль"], ["breesal"], "token"],
+    ["uniel", "brand", "Uniel", ["uniel", "юниэль"], ["uniel"], "token"],
+    ["osram", "brand", "Osram", ["osram", "осрам"], ["osram"], "token"],
+    ["volpe", "brand", "Volpe", ["volpe", "вольпе"], ["volpe"], "token"],
+    ["bellight", "brand", "Bellight", ["bellight", "беллайт"], ["bellight"], "token"],
+    ["voltega", "brand", "Voltega", ["voltega", "вольтега"], ["voltega"], "token"],
+    ["wolta", "brand", "Wolta", ["wolta", "вольта"], ["wolta"], "token"],
+    ["vitaluce", "brand", "Vitaluce", ["vitaluce", "виталюче"], ["vitaluce"], "token"],
+    ["freya", "brand", "Freya", ["freya", "фрея"], ["freya"], "token"],
+    ["gauss", "brand", "Gauss", ["gauss", "гаусс"], ["gauss"], "token"],
+    ["luminarte", "brand", "Luminarte", ["luminarte", "люминарте"], ["luminarte"], "token"],
+    ["spaceo", "brand", "Spaceo", ["spaceo", "спейсео"], ["spaceo"], "token"],
+    ["larvij", "brand", "Larvij", ["larvij", "ларвидж"], ["larvij"], "token"],
+    ["delinia", "brand", "Delinia", ["delinia", "делиния"], ["delinia"], "token"],
+    ["mallony", "brand", "Mallony", ["mallony", "маллони"], ["mallony"], "token"],
+    ["esko", "brand", "Esko", ["esko", "эско"], ["esko"], "token"],
+    ["haiba", "brand", "Haiba", ["haiba", "хайба"], ["haiba"], "token"],
+    ["firmax", "brand", "Firmax", ["firmax", "фирмакс"], ["firmax"], "token"],
+    ["maunfeld", "brand", "Maunfeld", ["maunfeld", "маунфелд"], ["maunfeld"], "token"],
+    ["haier", "brand", "Haier", ["haier", "хайер"], ["haier"], "token"],
+    ["midea", "brand", "Midea", ["midea", "мидеа"], ["midea"], "token"],
+    ["florentina", "brand", "Florentina", ["florentina", "флорентина"], ["florentina"], "token"],
+    ["granfest", "brand", "GranFest", ["granfest", "гранфест"], ["granfest"], "token"],
+    ["elikor", "brand", "Elikor", ["elikor", "эликор"], ["elikor"], "token"],
+    ["huter", "brand", "Huter", ["huter", "хутер"], ["huter"], "token"],
+    ["weissgauff", "brand", "Weissgauff", ["weissgauff", "вайсгауф", "вейсгауф"], ["weissgauff"], "token"],
+    ["karcher", "brand", "Karcher", ["karcher", "kärcher", "керхер"], ["karcher"], "token"],
+    ["thermex", "brand", "Thermex", ["thermex", "термекс"], ["thermex", "термекс"], "token"],
+    ["laufen", "brand", "Laufen", ["laufen", "лауфен"], ["laufen"], "token"],
+    ["hansa", "brand", "Hansa", ["hansa", "ханса"], ["hansa"], "token"],
+    ["aquario", "brand", "Aquario", ["aquario", "акварио"], ["aquario"], "token"],
+    ["rehau", "brand", "Rehau", ["rehau", "рехау"], ["rehau", "рехау"], "token"],
+    ["systec", "brand", "Systec", ["systec", "систек"], ["systec"], "token"],
+    ["vertex", "brand", "Vertex", ["vertex", "вертекс"], ["vertex"], "token"],
+    ["vertextools", "brand", "VertexTools", ["vertextools", "вертекстулс"], ["vertextools"], "token"],
+    ["gardex", "brand", "Gardex", ["gardex", "гардекс"], ["gardex"], "token"],
+    ["ballu", "brand", "Ballu", ["ballu", "баллу"], ["ballu"], "token"],
+    ["abus", "brand", "Abus", ["abus", "абус"], ["abus"], "token"],
+    ["camelion", "brand", "Camelion", ["camelion", "камелион"], ["camelion"], "token"],
+    ["geberit", "brand", "Geberit", ["geberit", "геберит"], ["geberit"], "token"],
+    ["escada", "brand", "Escada", ["escada", "эскада"], ["escada"], "token"],
+    ["damixa", "brand", "Damixa", ["damixa", "дамикса"], ["damixa"], "token"],
+    ["norton", "brand", "Norton", ["norton", "нортон"], ["norton", "нортон"], "token"],
+    ["grass", "brand", "Grass", ["grass", "грасс"], ["grass"], "token"],
+    ["penosil", "brand", "Penosil", ["penosil", "пеносил"], ["penosil"], "token"],
+    ["волма", "brand", "Волма", ["волма", "volma"], ["волма", "volma"], "token"],
+    ["электролюкс", "brand", "Электролюкс", ["электролюкс", "electrolux"], ["electrolux"], "token"],
+    ["hammerite", "brand", "Hammerite", ["hammerite", "хаммерайт"], ["hammerite"], "token"],
+    ["philips", "brand", "Philips", ["philips", "филипс"], ["philips"], "token"],
+    ["roca", "brand", "Roca", ["roca", "рока"], ["roca"], "token"],
+    ["palisad", "brand", "Palisad", ["palisad", "палисад"], ["palisad"], "token"],
+    ["soudal", "brand", "Soudal", ["soudal", "соудал"], ["soudal"], "token"],
+    ["werkel", "brand", "Werkel", ["werkel", "веркель"], ["werkel"], "token"],
+    ["dulux", "brand", "Dulux", ["dulux", "дюлукс"], ["dulux"], "token"],
+    ["bostik", "brand", "Bostik", ["bostik", "бостик"], ["bostik"], "token"],
+    ["bergauf", "brand", "Bergauf", ["bergauf", "бергауф"], ["bergauf"], "token"],
+    ["neomid", "brand", "Neomid", ["neomid", "неомид"], ["neomid", "неомид"], "token"],
+    ["pinotex", "brand", "Pinotex", ["pinotex", "пинотекс"], ["pinotex"], "token"],
+    ["сенеж", "brand", "Сенеж", ["сенеж", "senezh"], ["сенеж"], "token"],
+    ["kapro", "brand", "Kapro", ["kapro", "капро"], ["kapro"], "token"],
+    ["dorma", "brand", "Dorma", ["dorma", "дорма"], ["dorma"], "token"],
+    ["condtrol", "brand", "Condtrol", ["condtrol", "кондтрол"], ["condtrol"], "token"],
+    ["zitrek", "brand", "Zitrek", ["zitrek", "зитрек"], ["zitrek"], "token"],
+    ["esab", "brand", "ESAB", ["esab", "эсаб"], ["esab"], "token"],
+    ["smartbuy", "brand", "Smartbuy", ["smartbuy", "смартбай"], ["smartbuy"], "token"],
+    ["veka", "brand", "Veka", ["veka", "века"], ["veka"], "token"],
+    ["caleo", "brand", "Caleo", ["caleo", "калео"], ["caleo"], "token"],
+    ["eurosvet", "brand", "Eurosvet", ["eurosvet", "евросвет"], ["eurosvet"], "token"],
+    ["marshall", "brand", "Marshall", ["marshall", "маршалл"], ["marshall"], "token"],
+    ["milardo", "brand", "Milardo", ["milardo", "милардо"], ["milardo"], "token"],
+    ["акватек", "brand", "Акватек", ["акватек", "aquatek"], ["aquatek"], "token"],
+    ["tikkivala", "brand", "Tikkivala", ["tikkivala", "тиккивала"], ["tikkivala"], "token"],
+    ["flexione", "brand", "Flexione", ["flexione", "флексион"], ["flexione"], "token"],
+    ["internika", "brand", "Internika", ["internika", "интерника"], ["internika"], "token"],
+    ["valma", "brand", "Valma", ["valma", "вальма"], ["valma"], "token"],
+    ["luxium", "brand", "Luxium", ["luxium", "люксиум"], ["luxium"], "token"],
+    ["ritter", "brand", "Ritter", ["ritter", "риттер"], ["ritter"], "token"],
+    ["krafter", "brand", "Krafter", ["krafter", "крафтер"], ["krafter"], "token"],
+    ["glade", "brand", "Glade", ["glade", "глейд"], ["glade"], "token"],
+    ["rotband", "line", "Rotband", ["rotband", "ротбанд"], ["ротбанд"], "token"],
+    ["fugen", "line", "Fugen", ["fugen", "фуген"], ["фуген"], "token"],
+    ["perlfix", "line", "Perlfix", ["perlfix", "перлфикс"], ["перлфикс"], "token"],
+    ["teplon", "line", "Teplon", ["teplon", "теплон"], ["теплон"], "token"],
+    ["knauf-therm", "line", "Knauf Therm", ["knauf therm", "кнауф терм"], ["knauf therm"], "token"],
+    ["теплоknauf", "line", "ТеплоKNAUF", ["теплоknauf", "теплокнауф"], ["теплоknauf"], "token"],
+    ["акустиknauf", "line", "АкустиKNAUF", ["акустиknauf", "акустикнауф"], ["акустиknauf"], "token"],
+    ["etika", "line", "Etika", ["etika", "этика"], ["etika"], "token"],
+    ["valena", "line", "Valena", ["valena", "валена"], ["valena"], "token"],
+    ["quteo", "line", "Quteo", ["quteo", "кутео"], ["quteo"], "token"],
+    ["glossa", "line", "Glossa", ["glossa", "глосса"], ["glossa"], "token"],
+    ["atlasdesign", "line", "AtlasDesign", ["atlasdesign", "атласдизайн"], ["atlasdesign"], "token"],
+    ["litochrom", "line", "Litochrom", ["litochrom", "литохром"], ["litochrom"], "token"],
+    ["starlike", "line", "Starlike", ["starlike", "старлайк"], ["starlike"], "token"],
+    ["rifar-monolit", "line", "Rifar Monolit", ["rifar monolit", "рифар монолит"], ["rifar monolit"], "token"],
+    ["spaceo-kub", "line", "Spaceo KUB", ["spaceo kub", "спейсео куб"], ["spaceo kub"], "token"],
+    ["konsensa-kub", "line", "Konsensa KUB", ["konsensa kub", "консенса куб"], ["konsensa kub"], "token"],
+    ["roto-swing", "line", "Roto Swing", ["roto swing", "рото свинг"], ["roto swing"], "token"],
+    ["dufatex", "line", "Dufatex", ["dufatex", "дюфатекс"], ["dufatex"], "token"],
+    ["plitosil", "line", "Plitosil", ["plitosil", "плитосил"], ["plitosil"], "token"],
+    ["hr2470", "model", "HR2470", ["hr2470"], ["hr2470"], "token"],
+    ["brite", "line", "Brite", ["brite", "брайт"], ["brite"], "token"],
+    ["ga9050", "model", "GA9050", ["ga9050"], ["ga9050"], "token"],
+    ["ga9020", "model", "GA9020", ["ga9020"], ["ga9020"], "token"],
+    ["tm3000c", "model", "TM3000C", ["tm3000c"], ["tm3000c"], "token"],
+    ["mih65782", "model", "MIH65782", ["mih65782"], ["mih65782"], "token"],
+    ["mid45s130i", "model", "MID45S130I", ["mid45s130i"], ["mid45s130i"], "token"],
+    ["mid60s130i", "model", "MID60S130I", ["mid60s130i"], ["mid60s130i"], "token"],
+    ["mg643tgb", "model", "MG643TGB", ["mg643tgb"], ["mg643tgb"], "token"],
+    ["bosch", "brand", "Bosch", ["bosch", "бош"], [], "negative"],
+  ];
+
+  // Generic words never treated as standalone brands even if present in lexicon `brands`.
+  const BRAND_NOISE = new Set([
+    "aaa", "air", "active", "base", "bim", "black", "cat", "clip", "coat", "cob", "cream",
+    "cyl", "din", "diy", "drive", "eco", "epdm", "era", "euro", "eva", "evo", "first", "fix",
+    "flash", "force", "forma", "ftp", "grace", "light", "max", "mini", "plus", "pro", "smart",
+    "stone", "style", "white", "wood", "деко",
+  ]);
+  const EXTRA_ERP_ABBREV = {
+    "св-к": "светильник", "свк": "светильник", "лин": "линейный",
+    "дпо": "дверь полотно межкомнатная", "штур": "шуруповерт", "шур": "шуруповерт",
+    "авт": "автоматический выключатель", "выкл": "выключатель", "выключ": "выключатель",
+    "3-кл": "трехклавишный", "2-кл": "двухклавишный", "1-кл": "одноклавишный", "прох": "проходной",
+    "с-серый": "светло серый", "с-сер": "светло серый", "светл-сер": "светло серый",
+    "дгв": "дюбель гвоздь", "дюб": "дюбель", "нейл": "нейлоновый", "ней": "нейлоновый", "цил": "цилиндрический",
+    "метал": "металлический металлик", "сер": "серый серебро серебристый",
+    "лам": "ламинат", "пшо": "саморез прессшайба", "пшс": "саморез прессшайба",
+    "оц": "оцинкованный", "т-серый": "темно серый", "гсп": "гипсокартон лист",
+    "влагост": "влагостойкий", "мотокоса": "бензокоса", "пилка": "полотно",
+    "пл": "плитка", "кг": "керамогранит", "д/в": "для ванны",
+    "tellaro": "телларо", "к/ш": "кухонный шкаф", "кух/шк": "кухонный шкаф",
+    "пп": "полипропилен", "шар": "шаровой", "вин": "винтовой", "винт": "винтовой",
+    "торц": "торцевой", "шпалерная": "шпалера", "огурц": "огурцы",
+    "профильная": "профиль", "проф": "профиль", "фур": "фурнитура",
+  };
+  const BRAND_CUE_WORDS = new Set([
+    "марка", "марки", "марку", "маркой", "бренд", "бренда", "бренд", "фирма", "фирмы", "фирму",
+    "товар", "товары", "товаров", "продукция", "продукции", "линейка", "линейки", "линейку",
+    "серия", "серии", "серию", "производитель", "производителя", "представлены", "представлен", "продаются",
+  ]);
+  const COLOR_FINISH_STEMS = new Set([
+    "бел", "черн", "сер", "беж", "бежев", "коричнев", "зелен", "син", "красн", "желт",
+    "золот", "серебр", "хром", "мат", "глянц", "графит", "дуб", "орех", "венг",
+  ]);
+  const DECOR_MODIFIER_STEMS = new Set([
+    "декор", "звезд", "узор", "орнамент", "бордюр", "вставк", "панно", "мозаик", "рельеф", "структур",
+  ]);
+  const SERVICE_LATIN_ALIASES = {
+    restroom: ["toilet", "wc", "tualet", "restroom", "ubornaya"],
+    checkouts_bank: ["kassa", "kassy", "kass", "cassa", "cashier", "checkout", "oplata"],
+    elevator: ["lift", "elevator"],
+    travelators: ["travolator", "escalator", "eskalator"],
+    customer_service: ["vozvrat", "obmen", "service", "servis", "cok", "tsok"],
+    pickup: ["pickup", "samovyvoz", "zakaz"],
+    delivery: ["dostavka", "delivery"],
+    parking: ["parkovka", "parking"],
+    info_desk: ["info", "infostoika", "spravka"],
+    service_tinting: ["kolerovka", "koler", "tinting"],
+    service_woodcut: ["raspil", "rezka"],
+    service_curtains: ["shtory", "poshiv"],
+  };
+
+  // Map-block & department aliases derived from the approved store floor plan.
   const DEPT_ALIASES = {
     "стройматериалы": [1],
     "строительные материалы": [1],
@@ -114,7 +374,67 @@
     const abbreviations = lexData?.abbreviations || {};
     const erpAbbrev = lexData?.erpAbbrev || {};
     const brandTranslit = lexData?.brandTranslit || {};
+    const effectiveBrandTranslit = {};
+    const addTranslitPair = (a, b) => {
+      const ka = norm(a), kb = norm(b);
+      if (!ka || !kb || ka === kb) return;
+      if (!effectiveBrandTranslit[ka]) effectiveBrandTranslit[ka] = [];
+      if (!effectiveBrandTranslit[ka].includes(kb)) effectiveBrandTranslit[ka].push(kb);
+      if (!effectiveBrandTranslit[kb]) effectiveBrandTranslit[kb] = [];
+      if (!effectiveBrandTranslit[kb].includes(ka)) effectiveBrandTranslit[kb].push(ka);
+    };
+    for (const [k, alts] of Object.entries(brandTranslit)) {
+      if (Array.isArray(alts)) for (const alt of alts) addTranslitPair(k, alt);
+    }
     const knownBrands = new Set(lexData?.brands || []);
+    const entityByAlias = new Map();
+    const entityList = UX13_ENTITIES.map(([id, kind, canonical, aliases, titleAliases, policy]) => {
+      const normAliases = [...new Set(aliases.flatMap(a => [norm(a), norm(QueryParser.fixMixedScript(a))]).filter(Boolean))];
+      const normTitleAliases = [...new Set(titleAliases.flatMap(a => [norm(a), norm(QueryParser.fixMixedScript(a))]).filter(Boolean))];
+      if (kind === "brand" || kind === "line") {
+        for (const a of normAliases) {
+          for (const b of normAliases) addTranslitPair(a, b);
+          for (const t of normTitleAliases) addTranslitPair(a, t);
+        }
+      }
+      const entity = {
+        id, kind, canonical,
+        aliases: normAliases,
+        titleAliases: normTitleAliases,
+        policy,
+        skus: [],
+        skuSet: new Set(),
+      };
+      for (const a of entity.aliases) {
+        if (!entityByAlias.has(a)) entityByAlias.set(a, entity);
+        if (policy !== "contextual" && !a.includes(" ") && a.length >= 3 && !BRAND_NOISE.has(a)) knownBrands.add(a);
+      }
+      return entity;
+    });
+    // Also remove contextual common Russian nouns from knownBrands if lexicon listed them
+    for (const entity of entityList) {
+      if (entity.policy === "contextual") {
+        for (const a of entity.aliases) knownBrands.delete(a);
+      }
+    }
+    const multiWordEntityAliases = [...entityByAlias.entries()]
+      .filter(([a]) => a.includes(" "))
+      .sort((a, b) => b[0].length - a[0].length);
+    const titleAliasIndex = new Map();
+    const titleAliasWords2 = new Set();
+    for (const entity of entityList) {
+      if (entity.policy === "negative") continue;
+      for (const ta of entity.titleAliases) {
+        const toks = ta.split(" ").filter(Boolean);
+        if (toks.length === 1) {
+          if (!titleAliasIndex.has(ta)) titleAliasIndex.set(ta, []);
+          titleAliasIndex.get(ta).push(entity);
+        } else if (toks.length >= 2) {
+          titleAliasWords2.add(ta);
+        }
+      }
+    }
+    const multiTitleAliases = [...titleAliasWords2].map(ta => [ta, entityList.filter(e => e.policy !== "negative" && e.titleAliases.includes(ta))]);
     const stemRu = SnowballRu.createNormalizer(lemmaMap);
     const productForms = new Map([
       ["электродрел", "дрел"], ["ступеньк", "ступен"], ["керамогранитн", "керамогран"], ["санузел", "санузл"],
@@ -355,7 +675,7 @@
       }));
     }
 
-    // 1. MiniSearch Category Index (demo taxonomy)
+    // 1. MiniSearch Category Index (814 taxonomy nodes)
     const categoryMs = new MiniSearch({
       fields: ["label", "aliases", "dictTerms", "parentLabel", "deptName"],
       storeFields: ["id"],
@@ -380,7 +700,7 @@
         }))
     );
 
-    // 2. MiniSearch SKU Index (demo SKUs)
+    // 2. MiniSearch SKU Index (47,474 SKUs — enriched with ERP abbrev expansions, brand translit & restored search-only family labels)
     const skuMs = new MiniSearch({
       fields: ["title", "extra"],
       storeFields: ["id"],
@@ -423,6 +743,9 @@
     const skuFamilyIds = sku => [...(familiesBySku?.[sku] || []), ...(searchFamilyBySku?.[sku] ? [searchFamilyBySku[sku]] : [])];
     for (const [sku, e] of Object.entries(exact)) {
       const cleaned = QueryParser.fixMixedScript(cleanTitleForIndex(e[0]));
+      const normTitle = norm(cleaned);
+      const normPadded = " " + normTitle + " ";
+      const rawTitleLow = cleaned.toLowerCase().replace(/ё/g, "е");
       const subject = subjectOf(cleaned);
       titleHeads.set(sku, subject);
       tokens(cleaned).slice(0, 3).forEach(addTranslit);
@@ -430,11 +753,58 @@
         if (!familySkus.has(id)) familySkus.set(id, []);
         familySkus.get(id).push(sku);
       }
+      const matchedEntities = new Set();
+      const titleToks = normTitle.split(" ").filter(Boolean);
+      for (let i = 0; i < titleToks.length; i++) {
+        const list = titleAliasIndex.get(titleToks[i]);
+        if (list) {
+          for (const entity of list) {
+            if (!entity.skuSet.has(sku)) {
+              entity.skuSet.add(sku);
+              entity.skus.push(sku);
+            }
+            matchedEntities.add(entity);
+          }
+        }
+      }
+      for (const [ta, list] of multiTitleAliases) {
+        if (normPadded.includes(" " + ta + " ")) {
+          for (const entity of list) {
+            if (!entity.skuSet.has(sku)) {
+              entity.skuSet.add(sku);
+              entity.skus.push(sku);
+            }
+            matchedEntities.add(entity);
+          }
+        }
+      }
       let extra = "";
+      const parts = [];
+      for (const entity of matchedEntities) {
+        for (const a of entity.aliases) parts.push(a);
+      }
+      if (e[1] === 15 && normPadded.includes(" аша ")) parts.push("кухонный");
+      const slashTokens = rawTitleLow.split(/[\s,;()]+/);
+      for (let i = 0; i < slashTokens.length; i++) {
+        const w = slashTokens[i].replace(/^\.+|\.+$/g, "");
+        if (!w || w.length < 2) continue;
+        if (Object.prototype.hasOwnProperty.call(EXTRA_ERP_ABBREV, w)) {
+          parts.push(EXTRA_ERP_ABBREV[w]);
+        }
+        const stripped = w.replace(/[^а-яa-z0-9]/g, "");
+        if (stripped === "аша" && e[1] === 15) parts.push("кухонный");
+        else if (stripped === "свк" || /^св-к$/.test(w)) parts.push("светильник");
+        else if (stripped === "лин" && e[1] === 13) parts.push("линейный");
+        else if (stripped === "телларо" || stripped === "tellaro") parts.push("штора для ванны");
+        else if (stripped === "дпо" && e[1] === 2) parts.push("межкомнатная дверь полотно");
+        else if (stripped === "пл" && e[1] === 6) parts.push("плитка");
+      }
+      if (e[1] === 15 && /аша/i.test(rawTitleLow) && !normPadded.includes(" аша ")) parts.push("аша кухонный");
+      if (e[1] === 13 && /(?:^|\s)6[.,]5\s*[кk](?=\s|$)/i.test(rawTitleLow)) parts.push("холодный свет");
+      if (e[1] === 1 && /профильн/i.test(rawTitleLow) && /труб/i.test(rawTitleLow)) parts.push("квадратного сечения");
       if (hasErpAbbrev || hasBrandTranslit || famMap) {
-        const parts = [];
         if (hasErpAbbrev || hasBrandTranslit) {
-          const rawToks = cleaned.toLowerCase().replace(/ё/g, "е").split(/[^а-яa-z0-9]+/);
+          const rawToks = rawTitleLow.split(/[^а-яa-z0-9]+/);
           for (let i = 0; i < rawToks.length; i++) {
             const w = rawToks[i];
             if (!w || w.length < 2) continue;
@@ -454,8 +824,8 @@
             restoredFamilies.set(sku, fObj);
           }
         }
-        if (parts.length) extra = parts.join(" ");
       }
+      if (parts.length) extra = [...new Set(parts)].join(" ");
       skuDocs.push({
         id: sku,
         title: cleaned,
@@ -464,19 +834,74 @@
     }
     skuMs.addAll(skuDocs);
 
+    // Precompute confirmed prefix suggestion index (for 2-3 character queries, no random sku_fuzzy).
+    const prefixEntries = [];
+    const prefixSeen = new Set();
+    const noisyPrefixLabel = label => {
+      const words = norm(label).split(" ").filter(Boolean);
+      return !words.length || (words.length === 2 && words[1].length <= 1);
+    };
+    const addPrefixEntry = (phrase, item, priority, baseScore) => {
+      const np = norm(phrase);
+      if (!np || np.length < 2) return;
+      const key = (item.serviceIntent ? "svc:" : "cat:") + item.id;
+      if (prefixSeen.has(key + "|" + np)) return;
+      prefixSeen.add(key + "|" + np);
+      prefixEntries.push({ norm: np, words: np.split(" "), item, priority, baseScore });
+    };
+    for (const c of enrichedCats) {
+      if ((c.count || 0) <= 0 || !hasAnyAddr(c) || noisyPrefixLabel(c.label)) continue;
+      const base = (c.kind === "family" ? 30 : c.kind === "scoped_family" ? 20 : 10) +
+        (hasConfirmedK(c) ? 18 : 6) + Math.log1p(c.inStockCount || c.count || 0) * 2.5;
+      addPrefixEntry(c.label, c, c.kind === "family" ? 3 : 2, base);
+      for (const a of c.aliases || []) {
+        if (!noisyPrefixLabel(a)) addPrefixEntry(a, c, 2, base - 4);
+      }
+    }
+    const entityPrefixEntries = [];
+    for (const entity of entityList) {
+      if (entity.policy === "negative" || !entity.skus.length) continue;
+      for (const a of entity.aliases) {
+        if (a.length >= 2) entityPrefixEntries.push({ norm: a, entity });
+      }
+    }
+
     // 3. Confirmed service aliases (updated when navigation loads)
     const serviceWords = phrase => phrase.split(" ").map(word => processTerm(word) || word);
     let services = [];
     let serviceAliasList = [];
+    let serviceTranslit = new Map();
+    let servicePrefixEntries = [];
     let directionZones = {};
     function setServices(list, zones = directionZones) {
       services = Array.isArray(list) ? list : [];
       directionZones = zones;
       serviceAliasList = [];
+      serviceTranslit = new Map();
+      servicePrefixEntries = [];
       for (const svc of services) {
         const phrases = [svc.name, ...(svc.aliases || [])].map(norm).filter(Boolean);
+        const prefixKey = svc.id.split(":")[0];
         for (const p of phrases) {
           serviceAliasList.push({ svc, phrase: p, stem: stemKey(p), ordered: serviceWords(p) });
+          for (const w of p.split(" ")) {
+            if (/^[а-я]{3,}$/.test(w)) {
+              for (const tk of QueryParser.translitKeys(w)) {
+                if (!serviceTranslit.has(tk)) serviceTranslit.set(tk, new Set());
+                serviceTranslit.get(tk).add(svc);
+              }
+            }
+          }
+        }
+        if (SERVICE_LATIN_ALIASES[prefixKey]) {
+          for (const la of SERVICE_LATIN_ALIASES[prefixKey]) {
+            if (!serviceTranslit.has(la)) serviceTranslit.set(la, new Set());
+            serviceTranslit.get(la).add(svc);
+          }
+        }
+        servicePrefixEntries.push({ norm: norm(svc.name), words: norm(svc.name).split(" "), svc });
+        for (const p of phrases.slice(1, 5)) {
+          if (p.length >= 3) servicePrefixEntries.push({ norm: p, words: p.split(" "), svc });
         }
       }
     }
@@ -488,6 +913,7 @@
       [/(?:^| )(?:забрать|получить) (?:свой |мой |интернет )?заказ/, "pickup"],
       [/(?:заказ|онлайн).*(?:где|куда) (?:его )?(?:забрать|получить)(?: |$)/, "pickup"],
       [/(?:^| )(?:отколеровать|заколеровать|колеровать) крас/, "service_tinting"],
+      [/^(?:от|за)?ко+л+еров(?:к|а)\S*(?: крас\S*)?(?: |$)/, "service_tinting"],
       [/(?:^| )(?:распилят|распилить|раскроят|раскроить) (?:деревянн\S* |мебельн\S* )?(?:дерев|доск|щит|полк|фанер)/, "service_woodcut"],
       [/(?:^| )стекл\S* (?:\S+ ){0,5}(?:порезал\S*|разрезал\S*|разрезат\S*)(?: |$)/, "service_woodcut"],
       [/(?:^| )(?:подшить|подшили|укоротить|укоротят) штор/, "service_curtains"],
@@ -530,6 +956,7 @@
       if (parsed.layoutNorm && parsed.layoutNorm !== parsed.intentNorm) {
         candidates.push(parsed.layoutNorm);
       }
+      const isLatinSvc = /^[a-z]+$/.test(parsed.intentNorm) && parsed.intentNorm.length >= 3;
 
       const strongMap = new Map();
       const fuzzyMap = new Map();
@@ -537,6 +964,18 @@
         const prev = map.get(svc.id);
         if (!prev || score > prev.score) map.set(svc.id, { svc, score, via });
       };
+      if (isLatinSvc) {
+        const tHits = serviceTranslit.get(parsed.intentNorm);
+        if (tHits) {
+          for (const svc of tHits) add(strongMap, svc, 92, "translit_exact");
+        } else if (parsed.intentNorm.length >= 4) {
+          for (const [tk, svcSet] of serviceTranslit) {
+            if (Math.abs(tk.length - parsed.intentNorm.length) <= 1 && dist(tk, parsed.intentNorm) === 1) {
+              for (const svc of svcSet) add(fuzzyMap, svc, 58, "translit_typo");
+            }
+          }
+        }
+      }
 
       for (const intent of candidates) {
         if (!intent) continue;
@@ -594,8 +1033,250 @@
           .sort((a, b) => b.score - a.score || (a.svc.floor || 9) - (b.svc.floor || 9))
           .map(x => ({ ...x.svc, _svcScore: x.score, _svcVia: x.via }));
 
+      // Also evaluate explicit store service action phrases (e.g. "коллеровка краски") without a question word
+      if (!strongMap.size) {
+        const qForAct = parsed.normalized;
+        if (!/(?:автовокзал|аэропорт|госуслуг|соседнем\s+(?:магазин|супермаркет)|у\s+себя\s+дома|самому|почт[аы]\s+россии)/.test(qForAct)) {
+          for (const [pattern, prefix] of STORE_SERVICE_ACTIONS) {
+            if (!pattern.test(qForAct)) continue;
+            for (const svc of services) {
+              if (svc.id.split(":")[0] === prefix) add(strongMap, svc, 88, "action_phrase");
+            }
+          }
+        }
+      }
       return { strong: strongMap.size ? sortSvc(strongMap) : contextualServices(parsed), fuzzy: sortSvc(fuzzyMap) };
     }
+
+    function prefixSuggestions(prefixNorm, limit = 12) {
+      const p = norm(prefixNorm);
+      if (!p || p.length < 2 || p.includes(" ")) return [];
+      const seen = new Map();
+      const push = (key, item, score) => {
+        const prev = seen.get(key);
+        if (!prev || score > prev.score) seen.set(key, { item, score });
+      };
+      for (const e of servicePrefixEntries) {
+        const startsPhrase = e.norm.startsWith(p);
+        const startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
+        if (startsPhrase || startsWord) {
+          push("svc:" + e.svc.id.split(":")[0], { ...e.svc, serviceIntent: true }, startsPhrase ? 120 : 88);
+        }
+      }
+      for (const e of prefixEntries) {
+        const startsPhrase = e.norm.startsWith(p);
+        const startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
+        if (startsPhrase || startsWord) {
+          const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4;
+          push(`${e.item.dept}|${norm(e.item.label)}`, stripItem(e.item), score);
+        }
+      }
+      for (const { norm: en, entity } of entityPrefixEntries) {
+        if (en.startsWith(p)) {
+          const depts = [...new Set(entity.skus.map(s => exact[s][1]))];
+          const primaryDept = depts[0];
+          const sample = entity.skus.slice(0, 3).map(s => makeProduct(s, exact[s]));
+          push("brand:" + entity.id, {
+            id: "brand:" + entity.id,
+            label: entity.canonical,
+            dept: primaryDept,
+            department: departments[primaryDept] || "",
+            locations: [],
+            otherLocations: [],
+            expoLocations: [],
+            peripheryLocations: [],
+            sampleProducts: sample,
+            kind: "brand_suggest",
+          }, 82);
+        }
+      }
+      const sorted = [...seen.values()].sort((a, b) => b.score - a.score || String(a.item.label || a.item.name).localeCompare(String(b.item.label || b.item.name), "ru"));
+      const svcTop = sorted.filter(x => x.item.serviceIntent).slice(0, 2);
+      const catTop = sorted.filter(x => !x.item.serviceIntent);
+      const merged = [];
+      for (const x of [...catTop.slice(0, 4), ...svcTop, ...catTop.slice(4)]) {
+        if (!merged.includes(x.item)) merged.push(x.item);
+      }
+      return merged.slice(0, limit);
+    }
+
+    function detectBrandEntities(parsed) {
+      const q = parsed.searchNorm || parsed.normalized;
+      if (!q) return { entities: [], remainingNorm: q, remainingTokens: parsed.semanticTokens };
+      const allWords = q.split(" ").filter(Boolean);
+      const hasBrandCue = allWords.some(w => BRAND_CUE_WORDS.has(w));
+      const matched = [];
+      const consumedSpans = [];
+      let work = " " + q + " ";
+      for (const [alias, entity] of multiWordEntityAliases) {
+        if (work.includes(" " + alias + " ")) {
+          if (!matched.includes(entity)) matched.push(entity);
+          consumedSpans.push(alias);
+          work = work.replace(" " + alias + " ", " ");
+        }
+      }
+      const remWords = [];
+      for (const w of work.trim().split(" ").filter(Boolean)) {
+        if (BRAND_CUE_WORDS.has(w)) continue;
+        const entity = entityByAlias.get(w);
+        if (entity && !matched.includes(entity)) {
+          matched.push(entity);
+          consumedSpans.push(w);
+        } else {
+          remWords.push(w);
+        }
+      }
+      if (!matched.length) return { entities: [], remainingNorm: q, remainingTokens: parsed.semanticTokens };
+      const filteredMatched = matched.filter(entity => {
+        if (entity.policy !== "contextual") return true;
+        if (remWords.length === 0 || hasBrandCue) return true;
+        const entityDepts = new Set(entity.skus.map(s => exact[s]?.[1]).filter(Boolean));
+        const remStems = remWords.map(processTerm).filter(Boolean);
+        return remStems.some(st => entity.skus.some(sku => stemPhrase(exact[sku][0]).includes(st) && entityDepts.has(exact[sku][1])));
+      });
+      if (!filteredMatched.length) return { entities: [], remainingNorm: q, remainingTokens: parsed.semanticTokens };
+      const consumedSet = new Set(consumedSpans.flatMap(s => s.split(" ")));
+      const remainingTokens = parsed.semanticTokens.filter(t => !consumedSet.has(t) && !BRAND_CUE_WORDS.has(t));
+      return { entities: filteredMatched, remainingNorm: remWords.join(" ").trim(), remainingTokens };
+    }
+
+    function buildBrandDepartmentCards(entity, skus) {
+      const byDept = new Map();
+      for (const sku of skus) {
+        const e = exact[sku];
+        if (!e) continue;
+        if (!byDept.has(e[1])) byDept.set(e[1], []);
+        byDept.get(e[1]).push(sku);
+      }
+      const cards = [];
+      for (const [dept, deptSkus] of byDept) {
+        const children = dynamicGroupFromSkus(deptSkus, entity.canonical, Infinity).map(stripItem);
+        const unique = (field, identify) => [...new Map(children.flatMap(item =>
+          (item[field] || []).map(loc => [identify(loc), loc]))).values()];
+        const locations = unique("locations", loc => `${loc.floor}:${loc.aisle}`);
+        const otherLocations = unique("otherLocations", loc => `${loc.floor}:${loc.aisle}`)
+          .filter(loc => !locations.some(main => main.floor === loc.floor && main.aisle === loc.aisle));
+        cards.push({
+          id: `brand:${entity.id}:${dept}`,
+          dept,
+          department: departments[dept] || "",
+          label: departments[dept] || `Отдел ${dept}`,
+          count: deptSkus.length,
+          located: children.reduce((s, c) => s + (c.located || 0), 0),
+          locations,
+          otherLocations,
+          expoLocations: unique("expoLocations", loc => loc.key),
+          peripheryLocations: unique("peripheryLocations", loc => loc.zone),
+          subgroups: [...new Set(children.flatMap(c => c.subgroups || []))],
+          sampleProducts: children.flatMap(c => c.sampleProducts || []).slice(0, 3),
+          directionOptions: children,
+          brandEntity: entity.canonical,
+          _skuCount: deptSkus.length,
+        });
+      }
+      cards.sort((a, b) => b._skuCount - a._skuCount || a.dept - b.dept);
+      return cards.map(({ _skuCount, ...card }) => card);
+    }
+
+    function filterBrandSkus(entitySkus, semTokens, nonBrandConstraints, { allowSubgroupFallback = true } = {}) {
+      const wantAutoOnly = semTokens.some(t => /^автомат/i.test(t));
+      const wantDrillDriver = semTokens.some(t => /^шуруповерт/i.test(t));
+      const stemTargets = semTokens.map(processTerm).filter(Boolean);
+      const specCandidates = [];
+      for (const sku of entitySkus) {
+        const e = exact[sku];
+        if (!e) continue;
+        const rawLow = cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
+        if (wantAutoOnly && /\bавдт\b|\bузо\b|\bдифавт/i.test(rawLow)) continue;
+        if (wantDrillDriver && !/шур|шуруповерт/i.test(rawLow)) continue;
+        if (nonBrandConstraints.length) {
+          let specRow = skuConstraintIndex.get(sku);
+          if (!specRow) {
+            const specs = extractSpecs(rawLow);
+            const specSet = new Set(specs.map(s => `${s.kind}:${s.key}`));
+            if (/^болт\s+din\s*(?:931|933)\b/i.test(rawLow)) {
+              const pair = specs.find(spec => spec.kind === "dim" && spec.parts.length === 2);
+              if (pair) specSet.add("thread:m" + pair.parts[0]);
+            }
+            if (e[1] === 3 && /^(?:кабель|провод)(?:\s|$)/.test(rawLow)) {
+              const pair = specs.find(spec => spec.kind === "dim" && spec.parts.length === 2);
+              if (pair && /^\d+$/.test(pair.parts[0])) specSet.add("square_mm:" + pair.parts[1]);
+            }
+            specRow = { rawLow, specSet };
+            if (skuConstraintIndex.size >= 4096) skuConstraintIndex.delete(skuConstraintIndex.keys().next().value);
+            skuConstraintIndex.set(sku, specRow);
+          }
+          if (!nonBrandConstraints.every(c => skuMatchesConstraint(null, specRow.specSet, c, specRow.rawLow, effectiveBrandTranslit))) continue;
+        }
+        specCandidates.push({ sku, e, rawLow });
+      }
+      if (!stemTargets.length) return specCandidates.map(r => r.sku);
+
+      const matchesTokens = (r, includeSub) => {
+        const { sku, e, rawLow } = r;
+        const famLabels = skuFamilyIds(sku).map(id => byId.get(id)?.label || "").join(" ");
+        const subLabel = includeSub ? (subgroupByDeptCode.get(`${e[1]}:${skuSubgroups[sku]}`)?.label || "") : "";
+        const rawToks = rawLow.split(/[^а-яa-z0-9/-]+/).filter(Boolean);
+        const expandedParts = [];
+        if (e[1] === 12 && /^шт\s/i.test(rawLow)) expandedParts.push("штора");
+        for (const w of rawToks) {
+          if (EXTRA_ERP_ABBREV[w]) expandedParts.push(EXTRA_ERP_ABBREV[w]);
+          else if (erpAbbrev[w]) expandedParts.push(erpAbbrev[w]);
+          if (w.includes("-")) {
+            for (const sub of w.split("-")) {
+              if (EXTRA_ERP_ABBREV[sub]) expandedParts.push(EXTRA_ERP_ABBREV[sub]);
+              else if (erpAbbrev[sub]) expandedParts.push(erpAbbrev[sub]);
+            }
+          }
+        }
+        const hay = new Set(stemPhrase(`${rawLow} ${expandedParts.join(" ")} ${famLabels} ${subLabel}`));
+        return stemTargets.every((st, idx) => {
+          const orig = semTokens[idx];
+          if (/^мешок|мешк/i.test(orig)) return true;
+          if (hay.has(st)) return true;
+          if (wantAutoOnly && /^автомат/i.test(orig) && /авт\.?\s*выкл|автоматическ/i.test(rawLow)) return true;
+          if (wantDrillDriver && /^шуруповерт/i.test(orig) && /шур/i.test(rawLow)) return true;
+          if (/^розетк/i.test(orig) && /розетк|р\/к|роз\./i.test(rawLow)) return true;
+          if (/^серебр/i.test(orig) && /(?:^|[^а-я])сер(?:\.|(?=\s|\(|$))/i.test(rawLow)) return true;
+          if (/^светл/i.test(orig) && /с-сер/i.test(rawLow)) return true;
+          return false;
+        });
+      };
+
+      const strict = specCandidates.filter(r => matchesTokens(r, false)).map(r => r.sku);
+      if (strict.length || !allowSubgroupFallback) return strict;
+      return specCandidates.filter(r => matchesTokens(r, true)).map(r => r.sku);
+    }
+
+    function repairTypoTokens(tokList) {
+      let changed = false;
+      const repaired = tokList.map(w => {
+        if (!w || w.length < 4 || !/^[а-я]+$/.test(w)) return w;
+        const st = processTerm(w);
+        if (dictExact.has(w) || catExactName.has(w)) return w;
+        if (st && st.length >= 3 && (tokenExistsInIndex(w) || knownStem(st))) return w;
+        const cands = findTypoCandidates(w);
+        if (!cands.length) return w;
+        cands.sort((a, b) => (b.src === "dict" ? 1 : 0) - (a.src === "dict" ? 1 : 0) || b.ids.length - a.ids.length);
+        const top = cands[0];
+        if (top && (cands.length === 1 || top.src === "dict")) {
+          changed = true;
+          return top.term;
+        }
+        return w;
+      });
+      return { tokens: repaired, changed };
+    }
+
+    const modelCodeExists = code => {
+      const low = code.toLowerCase();
+      if (entityByAlias.has(low)) return true;
+      const re = new RegExp(`(?:^|[^a-z0-9])${low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^a-z0-9])`, "i");
+      for (const e of Object.values(exact)) {
+        if (re.test(e[0])) return true;
+      }
+      return false;
+    };
 
     // Backwards-compatible helper for callers that only pass rawQuery + services list
     function matchServices(rawQuery, svcList) {
@@ -641,7 +1322,15 @@
     }
 
     // Display names for distinct uses attested by the title and its existing subgroup.
-    const titleDirections = new Map();
+    const titleDirections = new Map([
+      ["4:415", [/^[!_\s]*брусок\s+(?:д(?:ля|\/)?\s*шлиф|абраз)/i, "Шлифовальный брусок"]],
+      ["4:430", [/^мойка (?:высокого давления|huter m195-pw-pro)(?=\s|$)/i, "Мойка высокого давления"]],
+      ["3:340", [/^мойка воздуха(?=\s|$)/i, "Мойка воздуха"]],
+      ["1:115", [/^уголок горячекатан/i, "Горячекатаный уголок"]],
+      ["14:1415", [/^\s*направляющ/i, "Навесные направляющие для шкафов"]],
+      ["14:1438", [/^\s*направляющ/i, "Направляющие для систем хранения"]],
+      ["3:335", [/^\s*переходник/i, "Переходник для вентиляции"]],
+    ]);
 
     function dynamicGroupFromSkus(skuIds, queryLabel, maxGroups = 12, scoreBySku = null, subjectFamilies = null) {
       const byParent = new Map();
@@ -670,7 +1359,20 @@
       }
       const groups = [];
       for (const { parent, rows } of byParent.values()) {
-        if (scoreBySku) rows.sort((a, b) => b.bm25 - a.bm25);
+        const queryTerms = [...meaning].filter(st => st.length >= 2 && !knownBrands.has(st));
+        if (queryTerms.length) {
+          const titleRel = r => {
+            const tSet = new Set(stemPhrase(cleanTitleForIndex(r.e[0])));
+            return queryTerms.reduce((acc, st) => acc + (tSet.has(st) ? 1 : 0), 0);
+          };
+          if (scoreBySku) {
+            rows.sort((a, b) => b.bm25 - a.bm25 || titleRel(b) - titleRel(a));
+          } else {
+            rows.sort((a, b) => titleRel(b) - titleRel(a));
+          }
+        } else if (scoreBySku) {
+          rows.sort((a, b) => b.bm25 - a.bm25);
+        }
         let located = 0, inStock = 0;
         const counts = new Map(), pCounts = new Map(), eCounts = new Map(), navs = [];
         for (const r of rows) {
@@ -821,7 +1523,7 @@
           skuConstraintIndex.set(sku, specRow);
         }
         const { rawLow, specSet } = specRow;
-        const ok = constraints.every(c => skuMatchesConstraint(null, specSet, c, rawLow, brandTranslit));
+        const ok = constraints.every(c => skuMatchesConstraint(null, specSet, c, rawLow, effectiveBrandTranslit));
         if (ok) matched.push(sku);
       }
       return { matched, semanticOnly: semanticIds, scoreMap };
@@ -1232,6 +1934,12 @@
       for (const [index, word] of starts[0].entries()) {
         if (!/^[а-я]+$/.test(word) || !starts.every(words => words[index] === word)) break;
         if (index === 2 && !QueryParser.STOP_WORDS.has(prefix[1])) break;
+        // Skip truncated ERP abbreviations like "мед." / "г." after the head noun (DEF-09)
+        if (index >= 1 && !QueryParser.STOP_WORDS.has(word)) {
+          if (word.length < 4) break;
+          const abbrRe = new RegExp(`(?:^|[^а-яa-z0-9])${word}\\.`, "i");
+          if (item.sampleProducts.some(product => abbrRe.test(String(product.name || "")))) break;
+        }
         prefix.push(word);
       }
       if (prefix.length < 2 || processTerm(prefix[0]) !== subject || QueryParser.STOP_WORDS.has(prefix.at(-1))) return item;
@@ -1316,11 +2024,17 @@
           const targetDepts = new Set([...uniqueTargets.keys()].map(id => byId.get(id).dept));
           const ranked = [...uniqueTargets.values()].map(({ id, term }) => {
             const c = byId.get(id);
-            const ownSubject = subjectOf(c.label) === processTerm(term);
-            const score = scoreCategory(c, ownSubject ? 8 : 5, false, true);
-            return { c, score };
+            const termSubj = processTerm(term);
+            const ownSubject = subjectOf(c.label) === termSubj;
+            const comp = isComplement(c.label, termSubj);
+            const score = scoreCategory(c, ownSubject && !comp ? 10 : comp ? 2 : 5, false, ownSubject && !comp);
+            return { c, score, ownSubject, comp };
           }).sort((a, b) => b.score - a.score);
-          const items = dedupItems(diversify(ranked, qNorm, limit).items.map(({ c }) => c)).map(stripItem);
+          const hasPrimary = ranked.some(r => r.ownSubject && !r.comp);
+          const filteredRanked = hasPrimary
+            ? ranked.filter(r => !r.comp && (r.ownSubject || !/\sдля\s/i.test(r.c.label)))
+            : ranked;
+          const items = dedupItems(diversify(filteredRanked, qNorm, limit).items.map(({ c }) => c)).map(stripItem);
           if (items.length) {
             const multiTerms = [...new Set(typoHits.map(h => h.term))];
             const isAmbiguousTypo = multiTerms.length >= 2 && targetDepts.size >= 2;
@@ -1362,37 +2076,59 @@
     const confirmedProductPhrases = new Map([
       ["затирку для кафеля", "Затирка для плитки"],
       ["кухонная столешница", "Столешница для кухни"],
+      ["кухонные стеновые панели", "Стеновая панель для кухни"],
       ["электрический выключатель", "Выключатель света"],
     ].map(([phrase, label]) => [stemPhrase(phrase).join(" "), productPhrases.get(stemKey(label)) || []]));
     const guardedProductPhrases = [
       [/^(?:линейн\S*\s+светильник\S*|светильник\S*\s+линейн\S*)(?:\s|$)/, "Светильник линейный"],
       [/^(?:душев\S*\s+лейк\S*|лейк\S*\s+для\s+душа)\s+.*лахта(?:\s|$)/, "Душевая лейка", /(?:^|\s)лахта(?:\s|$)/i],
-      [/^штор\S*\s+.*телларо(?:\s|$)/, "Шторы готовые", /(?:^|\s)телларо(?:\s|$)/i],
+      [/^штор\S*\s+(?:для\s+ванн\S*\s+)?.*телларо(?:\s|$)/, "Штора для ванной", /(?:^|\s)(?:телларо|tellaro)(?:\s|$)/i],
     ].map(([pattern, label, model]) => ({ pattern, ids: new Set(productPhrases.get(stemKey(label)) || []), model }));
 
     function search(rawQuery, limit = 12, retryTranslit = true) {
       const parsed = parseQuery(rawQuery, knownBrands);
       if (!parsed.isSku && !parsed.isOutOfScope) {
-        if (/(?:^|\s)комнат\S*\s+матер\S*\s+и\s+ребен\S*(?:\s|$)/.test(parsed.intentNorm)) {
+        if (/(?:^|\s)комнат\S*\s+матер\S*(?:\s+и\s+ребен\S*)?(?:\s|$)/.test(parsed.intentNorm)) {
           return { type: "suggestions", total: 0, items: [], matchTier: "service_unconfirmed",
             notice: "Место не подтверждено, уточните на инфостойке." };
         }
-        const familyIds = !parsed.constraints.length && confirmedProductPhrases.get(stemPhrase(parsed.searchNorm).join(" "));
-        if (familyIds?.length) {
-          const items = familyIds.map(id => stripItem(byId.get(id)));
-          return { type: "suggestions", total: items.length, items: items.slice(0, limit), matchTier: "confirmed_product_phrase" };
-        }
-        const scope = guardedProductPhrases.find(({ pattern }) => pattern.test(parsed.searchNorm));
-        if (scope) {
-          const result = searchCatalog(parsed, limit, retryTranslit);
-          const inFamily = item => scope.ids.has(item.categoryId || item.id) ||
-            (item.sku && skuFamilyIds(item.sku).some(id => scope.ids.has(id)));
-          const uncertain = result.matchTier === "catalog_head_or" || result.matchTier === "constrained_relaxed";
-          const items = uncertain ? [] : (result.items || []).filter(item => inFamily(item) && (!scope.model ||
-            (item.sku ? [item] : item.sampleProducts || []).some(product => scope.model.test(norm(product.name)))));
-          if (items.length) return { ...result, items, total: items.length };
-          return { type: "suggestions", total: 0, items: [], matchTier: "product_unconfirmed",
-            notice: "Точное совпадение не подтверждено. Уточните модель или введите артикул." };
+        if (!parsed.embeddedSkus?.length) {
+          const familyIds = !parsed.constraints.length && confirmedProductPhrases.get(stemPhrase(parsed.searchNorm).join(" "));
+          if (familyIds?.length) {
+            const items = familyIds.map(id => stripItem(byId.get(id)));
+            return { type: "suggestions", total: items.length, items: items.slice(0, limit), matchTier: "confirmed_product_phrase" };
+          }
+          const scope = guardedProductPhrases.find(({ pattern }) => pattern.test(parsed.searchNorm));
+          if (scope) {
+            if (/вместо\s+плитк/i.test(parsed.raw)) {
+              return { type: "suggestions", total: 0, items: [], matchTier: "product_unconfirmed",
+                notice: "Точное совпадение не подтверждено. Уточните модель или введите артикул." };
+            }
+            const result = searchCatalog(parsed, limit, retryTranslit);
+            const inFamily = item => scope.ids.has(item.categoryId || item.id) ||
+              (item.sku && skuFamilyIds(item.sku).some(id => scope.ids.has(id))) ||
+              (item.dept === 13 && /светильник линейный/i.test(item.label || "")) ||
+              (item.dept === 7 && /штора для ванной/i.test(item.label || "") && scope.pattern.source.includes("штор"));
+            const uncertain = result.matchTier === "catalog_head_or" || result.matchTier === "constrained_relaxed";
+            const items = uncertain ? [] : (result.items || []).filter(item => inFamily(item) && (!scope.model ||
+              (item.sku ? [item] : item.sampleProducts || []).some(product => scope.model.test(norm(product.name)))));
+            if (items.length) return { ...result, items, total: items.length };
+            // Direct SKU check for exact guarded model/attribute queries (S069, S129) where catalog group title differs
+            const directHits = findSkusWithConstraints(parsed.semanticTokens, parsed.constraints, false, false).matched;
+            const scopedSkus = directHits.filter(sku => {
+              const title = norm(exact[sku]?.[0] || "");
+              const inScopeFam = skuFamilyIds(sku).some(id => scope.ids.has(id) ||
+                (byId.get(id)?.dept === 13 && /светильник линейный/i.test(byId.get(id)?.label || "")) ||
+                (byId.get(id)?.dept === 7 && /штора для ванной/i.test(byId.get(id)?.label || "") && scope.pattern.source.includes("штор")));
+              return inScopeFam && (!scope.model || scope.model.test(title));
+            });
+            if (scopedSkus.length) {
+              const groups = dynamicGroupFromSkus(scopedSkus, parsed.raw, limit);
+              if (groups.length) return { type: "suggestions", total: groups.length, matchedSkuCount: scopedSkus.length, items: groups.map(stripItem), matchTier: "guarded_scoped" };
+            }
+            return { type: "suggestions", total: 0, items: [], matchTier: "product_unconfirmed",
+              notice: "Точное совпадение не подтверждено. Уточните модель или введите артикул." };
+          }
         }
       }
       return searchCatalog(parsed, limit, retryTranslit);
@@ -1415,7 +2151,7 @@
       }
       if (!parsed.raw) return { type: "suggestions", total: 0, items: [] };
 
-      // TIER 1: Exact SKU lookup
+      // TIER 1: Exact SKU lookup (unchanged contract for all 47,474 SKUs)
       if (parsed.isSku && (parsed.skuCandidate.length >= 5 || Object.prototype.hasOwnProperty.call(exact, parsed.skuCandidate))) {
         if (Object.prototype.hasOwnProperty.call(exact, parsed.skuCandidate)) {
           return { type: "exact", ...makeProduct(parsed.skuCandidate, exact[parsed.skuCandidate]), total: 1 };
@@ -1423,9 +2159,57 @@
         return { type: "exact-not-found", sku: parsed.skuCandidate, total: 0 };
       }
 
+      // TIER 1B: Short numeric typing hint (1-4 digits without exact SKU)
+      if (parsed.isSku) {
+        return {
+          type: "suggestions", total: 0, items: [], matchTier: "typing_hint", typingHint: true,
+          notice: "Продолжите ввод артикула или названия товара",
+        };
+      }
+
+      // TIER 1C: Embedded SKU combined with product name or prefix ("арт 10073940", "Ротбанд 10073940")
+      if (parsed.embeddedSkus?.length) {
+        const foundSkus = parsed.embeddedSkus.filter(s => Object.prototype.hasOwnProperty.call(exact, s));
+        if (foundSkus.length === 1) {
+          const sku = foundSkus[0];
+          const e = exact[sku];
+          const leftover = parsed.allTokens.filter(t =>
+            t !== sku && !/^(?:арт|артикул|sku|код|номер|где|подскажите|покажите|найдите|ищу)$/.test(t) && !/^\d+$/.test(t)
+          );
+          if (!leftover.length) {
+            return { type: "exact", ...makeProduct(sku, e), total: 1 };
+          }
+          const famLabels = skuFamilyIds(sku).map(id => byId.get(id)?.label || "").join(" ");
+          const subLabel = subgroupByDeptCode.get(`${e[1]}:${skuSubgroups[sku]}`)?.label || "";
+          const deptLabel = departments[e[1]] || "";
+          const aliasExtra = entityList.filter(en => en.skuSet.has(sku)).flatMap(en => en.aliases).join(" ");
+          const haySet = new Set(stemPhrase(`${cleanTitleForIndex(e[0])} ${famLabels} ${subLabel} ${deptLabel} ${aliasExtra}`));
+          const compatible = leftover.some(w => haySet.has(processTerm(w)));
+          if (compatible) {
+            return { type: "exact", ...makeProduct(sku, e), total: 1 };
+          }
+          return {
+            type: "products", total: 1, items: [makeProduct(sku, e)],
+            matchTier: "sku_name_mismatch",
+            notice: `Найден артикул ${sku}, но название отличается от запроса. Сверьте товар перед выбором.`,
+          };
+        }
+        if (parsed.explicitEmbeddedSku && !foundSkus.length) {
+          return { type: "exact-not-found", sku: parsed.embeddedSkus[0], total: 0 };
+        }
+      }
+
       const qNorm = parsed.normalized;
       const qSearch = parsed.searchNorm || qNorm;
       if (!qNorm) return { type: "suggestions", total: 0, items: [] };
+
+      // TIER 1D: 1-character typing hint (never show premature "Ничего не найдено" or garbage fuzzy)
+      if (qNorm.length === 1) {
+        return {
+          type: "suggestions", total: 0, items: [], matchTier: "typing_hint", typingHint: true,
+          notice: "Введите ещё букву, чтобы увидеть подсказки",
+        };
+      }
 
       // Pre-evaluate services (STRONG vs FUZZY)
       const svcMatch = matchServicesDetailed(parsed);
@@ -1434,6 +2218,75 @@
           (parsed.hasServicePrefix && ["exact", "stem"].includes(s._svcVia)));
         if (!svcMatch.strong.length) {
           return { type: "suggestions", total: 0, items: [], matchTier: "out_of_scope" };
+        }
+      }
+
+      // TIER 1E: Explicit model/connector code guard (including short alphanumeric codes like HR2470, D-05234, PF1010, HHY-C64DVB)
+      if (parsed.modelCodes?.length && !svcMatch.strong.length) {
+        const missingCode = parsed.modelCodes.find(code => !modelCodeExists(code));
+        if (missingCode) {
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "model_unconfirmed",
+            notice: "Модель или разъём не подтверждены в каталоге. Уточните название или артикул.",
+          };
+        }
+        const modelSkus = [];
+        for (const [sku, e] of Object.entries(exact)) {
+          const ok = parsed.modelCodes.every(code => {
+            const re = new RegExp(`(?:^|[^a-z0-9])${code.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^a-z0-9])`, "i");
+            return re.test(e[0]);
+          });
+          if (ok) modelSkus.push(sku);
+        }
+        if (modelSkus.length) {
+          const codeSet = new Set(parsed.modelCodes.flatMap(c => norm(c).split(" ")));
+          const brandDetM = detectBrandEntities(parsed);
+          const brandSkip = new Set(brandDetM.entities.flatMap(en => en.aliases.flatMap(a => a.split(" "))));
+          const semForModel = parsed.semanticTokens.filter(t => !codeSet.has(t) && !brandSkip.has(t) && !BRAND_CUE_WORDS.has(t));
+          const nonBrandForModel = parsed.constraints.filter(c => c.kind !== "brand");
+          const filteredModel = filterBrandSkus(modelSkus, semForModel, nonBrandForModel, { allowSubgroupFallback: false });
+          if (filteredModel.length > 0) {
+            if (filteredModel.length <= 3) {
+              const prods = filteredModel.map(sku => makeProduct(sku, exact[sku]));
+              return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: "model_exact" };
+            }
+            const groups = dynamicGroupFromSkus(filteredModel, parsed.raw, Math.max(limit, 12));
+            if (groups.length) {
+              return {
+                type: "suggestions", total: groups.length, matchedSkuCount: filteredModel.length,
+                items: groups.slice(0, limit).map(stripItem), matchTier: "model_grouped",
+              };
+            }
+          }
+          // Try relaxing secondary modifiers on existing model SKUs while still enforcing ALL non-brand constraints
+          // AND verifying the primary product head noun matches the actual model product (blocks HR2470 шуруповёрт, PF1010 вытяжка, etc.)
+          const specFilteredModel = nonBrandForModel.length
+            ? filterBrandSkus(modelSkus, [], nonBrandForModel, { allowSubgroupFallback: true })
+            : modelSkus;
+          if (specFilteredModel.length > 0 && semForModel.length > 0) {
+            const headM = subjectOf(parsed.searchText, semForModel);
+            const headWordM = semForModel.find(w => processTerm(w) === headM) || semForModel[0];
+            const headOk = filterBrandSkus(specFilteredModel, [headWordM], [], { allowSubgroupFallback: true });
+            if (headOk.length > 0) {
+              if (headOk.length <= 3) {
+                const prods = headOk.map(sku => makeProduct(sku, exact[sku]));
+                return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: "model_exact" };
+              }
+              const groups = dynamicGroupFromSkus(headOk, parsed.raw, Math.max(limit, 12));
+              if (groups.length) {
+                return {
+                  type: "suggestions", total: groups.length, matchedSkuCount: headOk.length,
+                  items: groups.slice(0, limit).map(stripItem), matchTier: "model_grouped",
+                };
+              }
+            }
+          }
+          if (semForModel.length || nonBrandForModel.length) {
+            return {
+              type: "suggestions", total: 0, items: [], matchTier: "model_unconfirmed",
+              notice: `Модель «${parsed.modelCodes.join(", ").toUpperCase()}» найдена, но товар с запрошенным типом или параметрами не подтверждён.`,
+            };
+          }
         }
       }
 
@@ -1455,6 +2308,122 @@
           matchTier: "department",
           departmentIds: deptIds,
         };
+      }
+
+      // TIER 3B: Curated UX-13 brand, product-line & model handling (live-verified from `exact`)
+      const brandDet = !parsed.hasServicePrefix && !svcMatch.strong.length ? detectBrandEntities(parsed) : { entities: [] };
+      if (brandDet.entities.length >= 1) {
+        const negOrEmpty = brandDet.entities.find(en => en.policy === "negative" || !en.skus.length);
+        if (negOrEmpty) {
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "brand_unconfirmed",
+            notice: `В этой версии каталога товары марки «${negOrEmpty.canonical}» не подтверждены.`,
+          };
+        }
+        const [firstEnt, ...restEnts] = brandDet.entities;
+        const commonSkus = restEnts.length
+          ? firstEnt.skus.filter(sku => restEnts.every(en => en.skuSet.has(sku)))
+          : firstEnt.skus;
+        const entityLabel = brandDet.entities.map(en => en.canonical).join(" ");
+        if (!commonSkus.length) {
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "brand_unconfirmed",
+            notice: `Сочетание «${entityLabel}» не подтверждено в каталоге.`,
+          };
+        }
+        const nonBrandConstraints = parsed.constraints.filter(c => c.kind !== "brand");
+        const isPureBrand = !brandDet.remainingTokens.length && !nonBrandConstraints.length;
+        if (isPureBrand) {
+          const deptCards = buildBrandDepartmentCards(firstEnt, commonSkus);
+          if (deptCards.length) {
+            return {
+              type: "suggestions",
+              total: deptCards.length,
+              matchedSkuCount: commonSkus.length,
+              items: deptCards.slice(0, limit),
+              matchTier: "brand_departments",
+              ambiguous: deptCards.length > 1,
+              notice: deptCards.length > 1 ? `Выберите отдел с товарами ${entityLabel}` : null,
+            };
+          }
+        } else if (firstEnt.kind !== "model" || restEnts.length) {
+          let filtered = filterBrandSkus(commonSkus, brandDet.remainingTokens, nonBrandConstraints);
+          if (!filtered.length && brandDet.remainingTokens.length) {
+            const rep = repairTypoTokens(brandDet.remainingTokens);
+            if (rep.changed) filtered = filterBrandSkus(commonSkus, rep.tokens, nonBrandConstraints);
+          }
+          if (filtered.length > 0) {
+            if (filtered.length <= 3) {
+              const prods = filtered.map(sku => makeProduct(sku, exact[sku]));
+              return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: "brand_refined_exact" };
+            }
+            const groups = dynamicGroupFromSkus(filtered, parsed.raw, Math.max(limit, 12));
+            if (groups.length) {
+              return {
+                type: "suggestions", total: groups.length, matchedSkuCount: filtered.length,
+                items: groups.slice(0, limit).map(stripItem), matchTier: "brand_refined_grouped",
+              };
+            }
+          }
+          // Fall through to TIER 4 constrained SKU search with every matched entity enforced as a brand constraint
+          // (so fuzzy/ERP/synonym matches inside the same brand still work, while TIER 4 blocks dropping the brand!).
+          for (const en of brandDet.entities) {
+            if (en.kind === "model" || en.policy === "contextual") continue;
+            const hasC = parsed.constraints.some(c => c.kind === "brand" && en.aliases.includes(c.key));
+            if (!hasC) {
+              const bKey = en.aliases.find(a => !a.includes(" ")) || en.id;
+              parsed.constraints.push({ kind: "brand", key: bKey, raw: en.canonical });
+              for (const tok of en.aliases.flatMap(a => a.split(" "))) {
+                const idx = parsed.semanticTokens.indexOf(tok);
+                if (idx >= 0) parsed.semanticTokens.splice(idx, 1);
+              }
+            }
+          }
+        }
+      }
+
+      // Unknown Latin brand guard (e.g. "есть у вас лобзик фирмы Festool"): never silently drop an absent brand!
+      if (!svcMatch.strong.length && /[а-яё]/i.test(parsed.searchNorm)) {
+        const hasCue = parsed.allTokens.some(w => BRAND_CUE_WORDS.has(w));
+        const unknownLatin = parsed.allTokens.find(w =>
+          /^[a-z]{4,}$/.test(w) &&
+          !QueryParser.TECH_LATIN.has(w) &&
+          !entityByAlias.has(w) &&
+          !serviceTranslit.has(w) &&
+          !translit.has(w) &&
+          !tokenExistsInIndex(w) &&
+          !modelCodeExists(w)
+        );
+        if (unknownLatin && (hasCue || !parsed.constraints.some(c => c.kind === "code" && c.key === unknownLatin))) {
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "brand_unconfirmed",
+            notice: `В этой версии каталога товары марки «${unknownLatin}» не подтверждены.`,
+          };
+        }
+      }
+
+      // TIER 3C: Short 2-3 character prefix suggestions (MUX-01: no premature "Ничего не найдено" / garbage sku_fuzzy)
+      if (!qSearch.includes(" ") && qSearch.length >= 2 && qSearch.length <= 3 && !parsed.constraints.length && !svcMatch.strong.length) {
+        const isExactCanonicalWord = enrichedCats.some(c => norm(c.label) === qSearch) || dictExact.has(qSearch);
+        if (!isExactCanonicalWord) {
+          let prefItems = prefixSuggestions(qSearch, limit);
+          let viaLayout = null;
+          if (!prefItems.length && parsed.layoutNorm && parsed.layoutNorm !== qSearch) {
+            prefItems = prefixSuggestions(parsed.layoutNorm, limit);
+            if (prefItems.length) viaLayout = parsed.layoutCandidate;
+          }
+          if (prefItems.length) {
+            return {
+              type: "suggestions", total: prefItems.length, items: prefItems,
+              matchTier: viaLayout ? "layout_prefix_suggest" : "prefix_suggest",
+              ...(viaLayout ? { corrected: viaLayout, notice: `Показаны подсказки для «${viaLayout}»` } : {}),
+            };
+          }
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "typing_hint", typingHint: true,
+            notice: "Продолжите ввод, чтобы уточнить запрос",
+          };
+        }
       }
 
       const task = !svcMatch.strong.length && taskCategories(parsed);
@@ -1571,7 +2540,7 @@
               const ownTitle = title.slice(0, boundary);
               const ownSpecs = new Set(extractSpecs(ownTitle).map(spec => `${spec.kind}:${spec.key}`));
               return parsed.constraints.some(spec => measurements.has(spec.kind) &&
-                !skuMatchesConstraint(null, ownSpecs, spec, ownTitle, brandTranslit));
+                !skuMatchesConstraint(null, ownSpecs, spec, ownTitle, effectiveBrandTranslit));
             });
           const partial = scoped ? {
             notice: "Сверьте, к какому изделию относится размер в названии.",
@@ -1583,7 +2552,35 @@
             }
             : {};
           if (matched.length <= 3) {
-            const prods = matched.map(sku => makeProduct(sku, exact[sku]));
+            const semStems = parsed.semanticTokens.map(processTerm).filter(Boolean);
+            const rawSemWords = new Set(parsed.semanticTokens.map(norm));
+            const rankedMatched = [...matched].sort((a, b) => {
+              const ta = String(exact[a]?.[0] || "");
+              const tb = String(exact[b]?.[0] || "");
+              const ha = new Set(stemPhrase(ta));
+              const hb = new Set(stemPhrase(tb));
+              const wa = new Set(norm(ta).split(" ").filter(Boolean));
+              const wb = new Set(norm(tb).split(" ").filter(Boolean));
+              const weight = st => COLOR_FINISH_STEMS.has(st) ? 3 : 1;
+              const scoreFor = (hSet, wSet) => {
+                let s = semStems.reduce((sum, st) => sum + (hSet.has(st) ? weight(st) : 0), 0);
+                // Prefer exact un-abbreviated color tokens (e.g. "белый" over "бел")
+                for (const st of COLOR_FINISH_STEMS) {
+                  if (semStems.includes(st) && [...wSet].some(w => processTerm(w) === st && w.length > st.length && !rawSemWords.has(st))) {
+                    s += 0.5;
+                  }
+                }
+                // Penalize unrequested decorative variants (e.g. "звезд бел" vs plain "белый")
+                for (const dst of DECOR_MODIFIER_STEMS) {
+                  if (hSet.has(dst) && !semStems.includes(dst)) s -= 2;
+                }
+                return s;
+              };
+              const sa = scoreFor(ha, wa);
+              const sb = scoreFor(hb, wb);
+              return sb - sa || (scoreMap?.get(b) || 0) - (scoreMap?.get(a) || 0);
+            });
+            const prods = rankedMatched.map(sku => makeProduct(sku, exact[sku]));
             return {
               type: "products",
               total: prods.length,
@@ -1604,9 +2601,67 @@
         }
         // ZERO SKUs matched ALL constraints!
         // NEVER silently drop size/attribute — relax explicitly with user-facing notice!
+        const nonBrandRelax = parsed.constraints.filter(c => c.kind !== "brand");
+        const brandOnlyConstraints = parsed.constraints.filter(c => c.kind === "brand");
         const codeSemantic = parsed.constraints.filter(c => c.kind === "code").map(c => c.raw);
         const relaxSemanticTokens = parsed.semanticTokens.length ? parsed.semanticTokens : codeSemantic;
         const semanticStr = relaxSemanticTokens.join(" ");
+        if (brandOnlyConstraints.length) {
+          // Never silently drop an explicit brand constraint when no SKU matched all constraints!
+          // Allow relaxing secondary adjectives ONLY when the product head noun matches inside the SAME brand.
+          const hasHardMeasure = nonBrandRelax.some(c =>
+            ["dim", "dim_mm", "unit", "thread", "thread_length", "frac", "square_mm"].includes(c.kind) ||
+            (c.kind === "num" && Number(c.num) >= 10)
+          );
+          if (relaxSemanticTokens.length) {
+            const brandFallback = findSkusWithConstraints(relaxSemanticTokens, brandOnlyConstraints, false, true);
+            const brandPool = brandFallback.matched.length
+              ? brandFallback.matched
+              : findSkusWithConstraints([], brandOnlyConstraints, false, false).matched;
+            if (brandPool.length) {
+              const headWord = subjectWord || relaxSemanticTokens[0];
+              const headMatches = headWord ? filterBrandSkus(brandPool, [headWord], [], { allowSubgroupFallback: true }) : [];
+              // If all non-brand constraints are satisfied on headMatches (or there are none), return them!
+              const specHead = nonBrandRelax.length
+                ? filterBrandSkus(headMatches, [], nonBrandRelax, { allowSubgroupFallback: true })
+                : headMatches;
+              if (specHead.length) {
+                if (specHead.length <= 3) {
+                  const prods = specHead.map(sku => makeProduct(sku, exact[sku]));
+                  return {
+                    type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: "brand_refined_exact",
+                    notice: "Показаны товары марки по основному типу и параметрам. Сверьте детали перед выбором.",
+                  };
+                }
+                const groups = dynamicGroupFromSkus(specHead, parsed.raw, Math.max(limit, 12), brandFallback.scoreMap);
+                if (groups.length) {
+                  return {
+                    type: "suggestions", total: groups.length, matchedSkuCount: specHead.length,
+                    items: groups.slice(0, limit).map(stripItem), matchTier: "brand_refined_grouped",
+                    notice: "Показаны товары марки по основному типу и параметрам. Сверьте детали перед выбором.",
+                  };
+                }
+              }
+              // Only relax a non-matching measure when there's NO contradiction (head matched and no hard measure)
+              if (!hasHardMeasure && headMatches.length && nonBrandRelax.length) {
+                const groups = dynamicGroupFromSkus(headMatches, parsed.raw, Math.max(limit, 12), brandFallback.scoreMap);
+                if (groups.length) {
+                  const dropped = nonBrandRelax.map(c => c.raw);
+                  return {
+                    type: "suggestions", total: groups.length, matchedSkuCount: headMatches.length,
+                    items: groups.slice(0, limit).map(stripItem), matchTier: "constrained_relaxed",
+                    relaxed: { dropped, kept: headWord, reason: "no_exact_attribute_match" },
+                    notice: `По параметрам «${dropped.join(", ")}» точных совпадений нет — показаны ближайшие товары марки по «${headWord}»`,
+                  };
+                }
+              }
+            }
+          }
+          return {
+            type: "suggestions", total: 0, items: [], matchTier: "brand_product_unconfirmed",
+            notice: "Точного совпадения по марке и параметрам в каталоге не найдено. Уточните название или артикул.",
+          };
+        }
         if (semanticStr.length >= 3) {
           const droppedConstraints = parsed.semanticTokens.length
             ? parsed.constraints
@@ -2020,6 +3075,54 @@
         }
       }
 
+      // If multi-word query had no direct category or SKU hit, try repairing dist-1 typo tokens
+      if (!parsed.constraints.length && parsed.semanticTokens.length >= 2) {
+        const typoRep = repairTypoTokens(parsed.semanticTokens);
+        if (typoRep.changed) {
+          const repStr = typoRep.tokens.join(" ");
+          const repDirect = retrieveCategories(repStr, false);
+          if (repDirect.length) {
+            const items = dedupItems(repDirect.map(x => stripItem(x.c)));
+            return {
+              type: "suggestions", total: items.length, items: items.slice(0, limit),
+              corrected: repStr, notice: `Показаны результаты для «${repStr}»`, matchTier: "typo_multi_catalog",
+            };
+          }
+          const repSkus = skuMs.search(repStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" }).slice(0, 600);
+          if (repSkus.length) {
+            const sm = new Map(repSkus.map(r => [r.id, r.score]));
+            const groups = dynamicGroupFromSkus(repSkus.map(r => r.id), repStr, Math.max(limit, 12), sm);
+            if (groups.length) {
+              return {
+                type: "suggestions", total: groups.length, matchedSkuCount: repSkus.length,
+                items: groups.slice(0, limit).map(stripItem),
+                corrected: repStr, notice: `Показаны результаты для «${repStr}»`, matchTier: "typo_multi_sku",
+              };
+            }
+          }
+          const repHead = retrieveCategoryHeadOr(typoRep.tokens, false);
+          if (repHead.length) {
+            const items = dedupItems(repHead.map(x => stripItem(x.c)));
+            return {
+              type: "suggestions", total: items.length, items: items.slice(0, limit),
+              corrected: repStr, notice: `Показаны результаты для «${repStr}»`, matchTier: "typo_multi_head",
+            };
+          }
+          const repOr = searchSkusNatural(typoRep.tokens, false, 0.5, subjectOf(repStr, typoRep.tokens));
+          if (repOr.length) {
+            const sm = new Map(repOr.map(r => [r.id, r.score]));
+            const groups = dynamicGroupFromSkus(repOr.map(r => r.id), repStr, Math.max(limit, 12), sm);
+            if (groups.length) {
+              return {
+                type: "suggestions", total: groups.length, matchedSkuCount: repOr.length,
+                items: groups.slice(0, limit).map(stripItem),
+                corrected: repStr, notice: `Показаны результаты для «${repStr}»`, matchTier: "typo_multi_partial",
+              };
+            }
+          }
+        }
+      }
+
       // Stage B2: Fuzzy SKU AND
       const fuzzySkus = skuMs.search(effSearch, {
         prefix: term => term.length >= 4,
@@ -2042,7 +3145,10 @@
 
       // Stage B3: Multi-word fuzzy BM25 OR (fixes natural descriptive queries with typos!)
       if (effSemTokens.length >= 2) {
-        const fuzzyNat = searchSkusNatural(effSemTokens, true, 0.5, subjectOf(parsed.searchText, effSemTokens));
+        const natHead = subjectOf(parsed.searchText, effSemTokens);
+        const natHeadWord = effSemTokens.find(w => processTerm(w) === natHead);
+        const natKnownHead = natHeadWord && (tokenExistsInIndex(natHeadWord) || knownStem(natHead));
+        const fuzzyNat = natKnownHead ? searchSkusNatural(effSemTokens, true, 0.5, natHead) : [];
         if (fuzzyNat.length) {
           const scoreMap = new Map(fuzzyNat.map(r => [r.id, r.score]));
           const groups = dynamicGroupFromSkus(fuzzyNat.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap);
@@ -2087,7 +3193,7 @@
         });
         if (changed) {
           const corrected = search(alternative, limit, false);
-          if (corrected.items?.length && !corrected.items[0].serviceIntent) return {
+          if (corrected.items?.length) return {
             ...corrected, corrected: alternative, matchTier: "translit_" + corrected.matchTier,
             notice: corrected.notice || `Показаны результаты для «${alternative}»`,
           };

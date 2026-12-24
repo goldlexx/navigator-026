@@ -1,6 +1,6 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=974-mobile-2";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-mobile-2";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-mobile-2";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=974-stage6";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-stage6";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-stage6";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -27,7 +27,7 @@ new ResizeObserver(() => {
   map3d?.onLayoutChanged?.();
 }).observe(panel);
 
-const worker = new Worker("./worker.js?v=974-mobile-2");
+const worker = new Worker("./worker.js?v=974-stage6");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -51,6 +51,13 @@ let focused = -1;
 let sequence = 0;
 let timer;
 let idleTimer;
+let idleWarnTimer;
+let idleCountdownInterval;
+let undoTimer;
+let lastResetSnapshot = null;
+let overlayHistoryActive = false;
+let suppressHistoryPop = false;
+let currentSheetState = "medium";
 let catalog;
 let sceneTicket = 0;
 let sceneRetry;
@@ -61,20 +68,43 @@ let focusedRouteControl = "";
 let manual2d = new URLSearchParams(location.search).get("fallback") === "1";
 let contextLost = false;
 let restoreAtIdle = false;
+let webglUnavailable = false;
+let webglRestoreAttempts = 0;
+const MAX_WEBGL_AUTO_RESTORES = 2;
+let serverOffline = false;
 let transitionHint = false;
 let projectsVisible = false;
 let narrow = matchMedia("(max-width: 700px), (max-aspect-ratio: 1/1)");
 
-const IDLE_SECONDS = (() => {
-  try {
-    const raw = new URLSearchParams(location.search).get("idle");
-    if (raw === null) return 90;
-    const val = Number(raw);
-    return Number.isFinite(val) && val >= 0 ? val : 90;
-  } catch {
-    return 90;
-  }
+const URL_PARAMS = (() => {
+  try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(); }
 })();
+const EXPLICIT_MODE = (() => {
+  const raw = URL_PARAMS.get("mode");
+  return raw === "kiosk" || raw === "mobile" ? raw : null;
+})();
+const EXPLICIT_IDLE_SECONDS = (() => {
+  const raw = URL_PARAMS.get("idle");
+  if (raw === null) return null;
+  const val = Number(raw);
+  return Number.isFinite(val) && val >= 0 ? val : null;
+})();
+
+function detectClientMode() {
+  if (EXPLICIT_MODE) return EXPLICIT_MODE;
+  const uaMobile = Boolean(navigator.userAgentData?.mobile) || /Android.*Mobile|iPhone|iPod/i.test(navigator.userAgent || "");
+  const smallViewport = Math.min(window.innerWidth || 0, window.innerHeight || 0) <= 540;
+  return uaMobile || smallViewport ? "mobile" : "kiosk";
+}
+
+let clientMode = detectClientMode();
+let idleSeconds = EXPLICIT_IDLE_SECONDS !== null ? EXPLICIT_IDLE_SECONDS : (clientMode === "kiosk" ? 90 : 0);
+
+function syncSessionMeta() {
+  document.body.dataset.clientMode = clientMode;
+  window.__navSession = { mode: clientMode, idleSeconds };
+}
+syncSessionMeta();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -108,39 +138,266 @@ function activeRenderer() {
   return currentView === "3d-v9" && map3d ? map3d : svgV9;
 }
 
-function resetKioskSession() {
+const idleWarningEl = get("idle-warning");
+const undoToastEl = get("undo-toast");
+
+function hideIdleWarning() {
+  clearTimeout(idleWarnTimer);
+  clearInterval(idleCountdownInterval);
+  if (idleWarningEl) {
+    idleWarningEl.hidden = true;
+    idleWarningEl.replaceChildren();
+  }
+}
+
+function hideUndoToast() {
+  clearTimeout(undoTimer);
+  lastResetSnapshot = null;
+  if (undoToastEl) {
+    undoToastEl.hidden = true;
+    undoToastEl.replaceChildren();
+  }
+}
+
+function showIdleWarning() {
+  if (!idleWarningEl || clientMode !== "kiosk") return;
+  let remaining = 15;
+  const msg = el("span", `Вы ещё здесь? Сброс через ${remaining} с`);
+  const contBtn = el("button", "Продолжить", "v9-toast-btn");
+  contBtn.type = "button";
+  contBtn.onclick = () => {
+    bumpIdleTimer();
+    query.focus({ preventScroll: true });
+  };
+  idleWarningEl.replaceChildren(makeIcon("alert"), msg, contBtn);
+  idleWarningEl.hidden = false;
+  clearInterval(idleCountdownInterval);
+  idleCountdownInterval = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      hideIdleWarning();
+      return;
+    }
+    msg.textContent = `Вы ещё здесь? Сброс через ${remaining} с`;
+  }, 1000);
+}
+
+function hasActiveSessionState() {
+  return Boolean(
+    query.value.trim() || selected || !list.hidden ||
+    get("services-menu")?.open || touchKeyboard.isOpen() || floorMode !== 1
+  );
+}
+
+function showUndoToast(snapshot) {
+  if (!undoToastEl) return;
+  clearTimeout(undoTimer);
+  lastResetSnapshot = snapshot;
+  const msg = el("span", "Поиск и маршрут сброшены");
+  const undoBtn = el("button", "Вернуть", "v9-toast-btn");
+  undoBtn.type = "button";
+  undoBtn.onclick = () => restoreResetSnapshot();
+  undoToastEl.replaceChildren(msg, undoBtn);
+  undoToastEl.hidden = false;
+  undoTimer = setTimeout(hideUndoToast, 6000);
+}
+
+function restoreResetSnapshot() {
+  const snap = lastResetSnapshot;
+  hideUndoToast();
+  if (!snap) return;
+  query.value = snap.queryValue;
+  clear.hidden = !snap.queryValue;
+  startPoint = snap.startPoint;
+  stepFree = snap.stepFree;
+  if (snap.floorMode) setFloorMode(snap.floorMode, false);
+  if (snap.selected) {
+    selected = snap.selected;
+    if (snap.lastCardArgs) renderMinimalResultCard(snap.lastCardArgs);
+    syncTargetToRenderer(false);
+    if (snap.route) {
+      route = snap.route;
+      activeRenderer()?.setRoute(route);
+      updateRouteControlsInCard();
+    } else if (!snap.selected.infoOnly && !snap.selected.textOnly) {
+      fetchDepartmentRoute(selected, false);
+    }
+  }
+}
+
+let lastRenderedCardArgs = null;
+let overlayHistoryBackTimer = null;
+
+function hasOpenOverlay() {
+  return Boolean(photoDialog.open || get("services-menu")?.open || !list.hidden || !panel.hidden);
+}
+
+function syncOverlayHistory() {
+  if (clientMode !== "mobile") return;
+  const anyOpen = hasOpenOverlay();
+  if (anyOpen) {
+    if (overlayHistoryBackTimer) {
+      clearTimeout(overlayHistoryBackTimer);
+      overlayHistoryBackTimer = null;
+    }
+    if (!overlayHistoryActive || !history.state?.navOverlay) {
+      try {
+        history.pushState({ navOverlay: true }, "");
+        overlayHistoryActive = true;
+      } catch { /* ignore history restrictions */ }
+    }
+  } else if (overlayHistoryActive && !overlayHistoryBackTimer) {
+    // Defer history.back() so transitions like closeChoices() -> show() never exit the page (DEF-01).
+    overlayHistoryBackTimer = setTimeout(() => {
+      overlayHistoryBackTimer = null;
+      if (!hasOpenOverlay() && overlayHistoryActive) {
+        overlayHistoryActive = false;
+        if (!suppressHistoryPop && history.state?.navOverlay) {
+          suppressHistoryPop = true;
+          history.back();
+        }
+      }
+    }, 0);
+  }
+}
+
+window.addEventListener("popstate", () => {
+  if (suppressHistoryPop) {
+    suppressHistoryPop = false;
+    return;
+  }
+  if (clientMode !== "mobile") return;
+  if (overlayHistoryBackTimer) {
+    clearTimeout(overlayHistoryBackTimer);
+    overlayHistoryBackTimer = null;
+  }
+  overlayHistoryActive = false;
+  const menu = get("services-menu");
+  if (photoDialog.open) {
+    photoDialog.close();
+  } else if (menu?.open) {
+    menu.open = false;
+    menu.querySelector("summary")?.focus({ preventScroll: true });
+  } else if (!list.hidden) {
+    closeChoices();
+  } else if (!panel.hidden) {
+    clearSelectionAndRoute();
+  } else {
+    return;
+  }
+  if (hasOpenOverlay()) {
+    if (overlayHistoryBackTimer) {
+      clearTimeout(overlayHistoryBackTimer);
+      overlayHistoryBackTimer = null;
+    }
+    try {
+      history.pushState({ navOverlay: true }, "");
+      overlayHistoryActive = true;
+    } catch { /* ignore */ }
+  }
+});
+
+function syncVisualViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  document.documentElement.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+  const keyboardOpen = clientMode === "mobile" && vv.height < window.innerHeight * 0.78;
+  document.body.classList.toggle("vk-open", keyboardOpen);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncVisualViewport);
+  syncVisualViewport();
+}
+
+function setSheetState(state) {
+  currentSheetState = state === "compact" || state === "expanded" ? state : "medium";
+  panel.dataset.sheet = currentSheetState;
+  const toggleBtn = panel.querySelector(".v9-sheet-toggle");
+  if (toggleBtn) {
+    const nextLabel = currentSheetState === "medium"
+      ? "Развернуть панель"
+      : currentSheetState === "expanded"
+        ? "Свернуть панель"
+        : "Показать больше";
+    toggleBtn.setAttribute("aria-label", nextLabel);
+    toggleBtn.setAttribute("title", nextLabel);
+    toggleBtn.replaceChildren(makeIcon(currentSheetState === "expanded" ? "chevron-down" : "chevron-up"));
+  }
+  map3d?.onLayoutChanged?.();
+}
+
+function resetKioskSession({ keepUndoToast = false } = {}) {
+  hideIdleWarning();
+  if (!keepUndoToast) hideUndoToast();
   if (photoDialog.open) photoDialog.close();
   const catDialog = get("catalog-dialog");
   if (catDialog?.open) catDialog.close();
   touchKeyboard.reset();
   closeChoices();
+  choices = [];
   status.hidden = true;
+  delete status.dataset.state;
+  status.textContent = "";
   ++sequence;
   clearTimeout(timer);
   query.value = "";
   clear.hidden = true;
   startPoint = "info_desk";
   stepFree = false;
-  get("services-menu").open = false;
+  const svcMenu = get("services-menu");
+  svcMenu.open = false;
+  const svcList = get("service-list");
+  for (const grp of svcList.querySelectorAll("details.v9-service-group[open]")) grp.open = false;
+  svcList.scrollTop = 0;
+  panel.scrollTop = 0;
+  const bodyEl = panel.querySelector(".v9-card-body");
+  if (bodyEl) bodyEl.scrollTop = 0;
+  delete panel.dataset.sheet;
+  list.scrollTop = 0;
+  window.getSelection?.()?.removeAllRanges?.();
   setProjectLayer(false);
   clearSelectionAndRoute();
   if (navigation) {
     setFloorMode(1, false);
     svgV9.reset();
     map3d?.reset(false);
-    if (restoreAtIdle && !manual2d && !contextLost) activate3d();
+    if (restoreAtIdle && !manual2d && !contextLost && !webglUnavailable && webglRestoreAttempts < MAX_WEBGL_AUTO_RESTORES) {
+      webglRestoreAttempts += 1;
+      activate3d();
+    }
   }
+  syncOverlayHistory();
 }
 
 function bumpIdleTimer() {
-  if (!IDLE_SECONDS) return;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(resetKioskSession, IDLE_SECONDS * 1000);
+  hideIdleWarning();
+  if (!idleSeconds) return;
+  if (clientMode === "kiosk" && idleSeconds >= 30) {
+    idleWarnTimer = setTimeout(() => {
+      if (hasActiveSessionState()) showIdleWarning();
+    }, (idleSeconds - 15) * 1000);
+  }
+  idleTimer = setTimeout(() => resetKioskSession(), idleSeconds * 1000);
 }
 
-for (const evt of ["pointerdown", "pointerup", "keydown", "input", "wheel", "touchstart", "touchend"]) {
+for (const evt of ["pointerdown", "pointerup", "keydown", "input", "change", "scroll", "wheel", "touchstart", "touchend"]) {
   document.addEventListener(evt, bumpIdleTimer, { passive: true, capture: true });
 }
+window.addEventListener("resize", () => {
+  if (EXPLICIT_MODE && EXPLICIT_IDLE_SECONDS !== null) return;
+  const nextMode = detectClientMode();
+  const nextIdle = EXPLICIT_IDLE_SECONDS !== null ? EXPLICIT_IDLE_SECONDS : (nextMode === "kiosk" ? 90 : 0);
+  if (nextMode !== clientMode || nextIdle !== idleSeconds) {
+    clientMode = nextMode;
+    idleSeconds = nextIdle;
+    if (clientMode === "mobile") touchKeyboard.hide();
+    else delete panel.dataset.sheet;
+    syncSessionMeta();
+    syncVisualViewport();
+    bumpIdleTimer();
+  }
+});
 bumpIdleTimer();
 
 function syncFloorButtons() {
@@ -162,7 +419,7 @@ function syncViewUI() {
   syncFloorButtons();
   get("toggle-view").textContent = in3d ? "2D" : "3D";
   get("toggle-view").setAttribute("aria-label", in3d ? "Перейти на схему 2D" : "Перейти на карту 3D");
-  get("toggle-view").disabled = !navigation || contextLost;
+  get("toggle-view").disabled = !navigation || contextLost || webglUnavailable;
 }
 
 function fallbackToSvg(reason = "Схема 2D") {
@@ -174,6 +431,7 @@ function fallbackToSvg(reason = "Схема 2D") {
   if (splitBridge) splitBridge.hidden = true;
   if (navigation) {
     svgV9.setFloorMode(floorMode, false);
+    svgV9.setProjectDepartments?.(projectsVisible ? projectServices().map(service => service.deptLink) : []);
     syncTargetToRenderer(false);
     svgV9.setRoute(route);
   }
@@ -199,12 +457,13 @@ function showTransition() {
 
 function activate3d() {
   if (!map3d) return init3d();
-  if (contextLost) return false;
+  if (contextLost || webglUnavailable) return false;
   restoreAtIdle = false;
   currentView = "3d-v9";
   webglNotice.hidden = true;
   syncViewUI();
   map3d.setFloorMode(floorMode, false);
+  map3d.setProjectDepartments?.(projectsVisible ? projectServices().map(service => service.deptLink) : []);
   syncTargetToRenderer(false);
   map3d.setRoute(route);
   map3d.setActive(true);
@@ -214,8 +473,8 @@ function activate3d() {
 }
 
 function init3d() {
-  if (manual2d) {
-    fallbackToSvg("Схема 2D");
+  if (manual2d || webglUnavailable) {
+    fallbackToSvg(webglUnavailable ? "Схема 2D · 3D недоступна" : "Схема 2D");
     return false;
   }
   try {
@@ -242,7 +501,8 @@ function init3d() {
     map3d?.dispose();
     map3d = null;
     map3dHost.replaceChildren();
-    fallbackToSvg("Схема 2D");
+    webglUnavailable = true;
+    fallbackToSvg("Схема 2D · 3D недоступна");
     return false;
   }
 }
@@ -250,9 +510,7 @@ function init3d() {
 function syncTargetToRenderer(animate = false) {
   if (!navigation) return;
   let targetDept = null;
-  if (selected?.project && selected.deptLink) {
-    targetDept = { ...selected.deptLink, zone: selected.zone, approximate: true };
-  } else if (selected?.feature) {
+  if (selected?.feature) {
     targetDept = { service: selected.service, feature: selected.feature, floor: selected.floor };
   } else if (selected?.service && !selected.infoOnly) {
     targetDept = { service: selected.service, feature: selected.feature, floor: selected.floor };
@@ -275,7 +533,7 @@ function setFloorMode(mode, animate = true) {
   syncFloorButtons();
   if (!navigation) {
     const f = floorMode === "both" ? 1 : floorMode;
-    image.src = `./plan/${f}.svg`;
+    image.src = `/plan/${f}.svg`;
     image.hidden = false;
     return;
   }
@@ -303,11 +561,28 @@ splitBtn.onclick = () => {
 get("zoom-in").onclick = () => activeRenderer()?.zoomBy(1.28);
 get("zoom-out").onclick = () => activeRenderer()?.zoomBy(1 / 1.28);
 get("map-reset").onclick = () => activeRenderer()?.reset(true);
-get("restart-session").onclick = () => { resetKioskSession(); query.focus(); };
+get("restart-session").onclick = () => {
+  if (clientMode === "mobile" && (selected || query.value.trim())) {
+    const snap = {
+      queryValue: query.value,
+      selected,
+      route,
+      startPoint,
+      stepFree,
+      floorMode,
+      lastCardArgs: lastRenderedCardArgs,
+    };
+    resetKioskSession({ keepUndoToast: true });
+    showUndoToast(snap);
+    return;
+  }
+  resetKioskSession();
+  query.focus();
+};
 get("toggle-view").onclick = () => {
   manual2d = currentView === "3d-v9";
   if (manual2d) fallbackToSvg();
-  else activate3d();
+  else if (activate3d()) webglRestoreAttempts = 0;
 };
 narrow.addEventListener("change", () => {
   if (narrow.matches && floorMode === "both") setFloorMode(route?.floors[0] || 1, false);
@@ -326,13 +601,17 @@ function openPhotoDialog(url, title) {
   img.alt = title;
   photoDialogBody.replaceChildren(img);
   photoDialog.showModal();
+  syncOverlayHistory();
 }
 
 function hideResultCard() {
   panel.hidden = true;
   panel.replaceChildren();
+  delete panel.dataset.sheet;
+  lastRenderedCardArgs = null;
   document.body.classList.remove("has-result");
   map3d?.onLayoutChanged?.();
+  syncOverlayHistory();
 }
 
 function clearSelectionAndRoute() {
@@ -367,7 +646,7 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
   updateRouteControlsInCard();
   const floorAtRequest = floorMode;
   const params = new URLSearchParams({ version: navigation.version, start: startPoint, stepFree: String(stepFree) });
-  if (target.service && (!target.deptLink || target.project)) {
+  if (target.service && !target.deptLink) {
     params.set("service", target.service);
   } else {
     params.set("department", deptTarget.dept);
@@ -386,10 +665,12 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
   if (ticket !== routeTicket || selected !== target || navigation !== plan || catalog?.generation !== generation) return;
   route = result?.status === "ROUTE_AVAILABLE" ? result : null;
   routeState = route ? "" : transient ? "transient" : "unavailable";
-  if (transient && attempt < 3) {
+  if (transient && attempt < 12) {
+    if (attempt === 3) worker.postMessage({ type: "refresh" });
+    const delay = attempt < 3 ? [600, 1500, 4000][attempt] : 5000;
     routeRetry = setTimeout(() => {
       if (ticket === routeTicket && selected === target) fetchDepartmentRoute(target, followStart, attempt + 1);
-    }, [600, 1500, 4000][attempt]);
+    }, delay);
   }
   activeRenderer().setRoute(route);
   // Active navigation defaults to showing the current leg on the starting floor (never hides leg 1)
@@ -400,6 +681,32 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
   updateRouteControlsInCard();
 }
 
+function validateRouteForTarget(r, item, liftOnly) {
+  if (!r || r.status !== "ROUTE_AVAILABLE" || !item || item.infoOnly || !r.destination) return false;
+  if (!Array.isArray(r.segments) || !r.segments.length || !Array.isArray(r.floors) || !r.floors.length) return false;
+  const d = r.destination;
+  const t = item.deptLink || item;
+  const isService = r.scope === "service";
+  if (isService) {
+    if (!item.service || item.deptLink || d.service !== item.service) return false;
+  } else if (r.scope === "department") {
+    if (d.department !== Number(t.dept) || d.floor !== Number(t.floor)) return false;
+  } else {
+    return false;
+  }
+  let curFloor = r.floors[0];
+  for (const seg of r.segments) {
+    if (!seg || seg.floor !== curFloor) return false;
+    if (seg.kind === "walk" && seg.toFloor == null) continue;
+    if (!["elevator", "travelator_up", "travelator_down"].includes(seg.kind)) return false;
+    if (liftOnly && seg.kind !== "elevator") return false;
+    if (seg.kind === "travelator_up" && seg.toFloor <= curFloor) return false;
+    if (seg.kind === "travelator_down" && seg.toFloor >= curFloor) return false;
+    curFloor = seg.toFloor;
+  }
+  return curFloor === d.floor;
+}
+
 function updateRouteControlsInCard() {
   const slot = panel.querySelector(".v9-route-slot");
   if (!slot) return;
@@ -407,7 +714,15 @@ function updateRouteControlsInCard() {
   if (activeId) focusedRouteControl = activeId;
   slot.replaceChildren();
   if (!route || !navigation) {
-    if (!routeState) return;
+    if (!routeState) {
+      if (selected && !selected.infoOnly && (
+        !selected.floor || selected.textOnly || selected.unconfirmedSecondaryZone ||
+        (!selected.service && !navigation?.departmentDestinations?.[`${(selected.deptLink || selected).dept}:${(selected.deptLink || selected).floor}`])
+      )) {
+        slot.append(el("p", "Точный маршрут не строится: расположение требует уточнения у сотрудника.", "v9-route-precision"));
+      }
+      return;
+    }
     const messages = {
       loading: "Строим маршрут…",
       transient: "Маршрут временно недоступен. Проверьте соединение или повторите.",
@@ -424,18 +739,34 @@ function updateRouteControlsInCard() {
     }
     return;
   }
+  if (!validateRouteForTarget(route, selected, stepFree)) {
+    slot.append(el("p", "Полученные шаги маршрута не соответствуют выбранной цели. Повторите построение.", "v9-transition-badge"));
+    return;
+  }
 
   const box = el("div", "", "v9-route-options");
   let stepDetails = null;
+  let precisionText = "";
   if (route.precision === "department" && Number.isInteger(route.requestedAisle)) {
-    box.append(el("p", `Маршрут до отдела. Товар: аллея ${route.requestedAisle}.`, "v9-route-precision"));
+    precisionText = `Маршрут до отдела. Товар: аллея ${route.requestedAisle}.`;
+  } else if (route.precision === "department" && (selected?.project || selected?.consultation)) {
+    precisionText = "Маршрут до подхода к отделу. Точное место специалиста не подтверждено.";
+  } else if (route.precision === "department") {
+    precisionText = "Маршрут до подтверждённого подхода к отделу.";
+  } else if (route.precision === "aisle" && route.destination?.aisle != null) {
+    precisionText = `Маршрут до подхода к аллее №${route.destination.aisle}.`;
+  } else if (route.scope === "service") {
+    precisionText = "Маршрут до подтверждённого ориентира.";
   }
-  if (route.precision === "sample-aisle") {
-    box.append(el("p", `Демо-аллея ${route.destination.aisle}. Учебная точка, не место выкладки.`, "v9-route-precision"));
-  }
+  if (precisionText) box.append(el("p", precisionText, "v9-route-precision"));
+
   const instructions = route.instructions || [];
   if (instructions.length && !route.alreadyNear) {
     const displayedFloor = floorMode === "both" ? route.floors[0] : floorMode;
+    if (route.floors.length > 1 && displayedFloor === route.destination.floor) {
+      const dir = displayedFloor > route.floors[0] ? "подъёма" : "спуска";
+      box.append(el("p", `Просмотр ${displayedFloor} этажа · участок после ${dir}`, "v9-floor-leg-note"));
+    }
     const next = route.stepsByFloor?.[displayedFloor]?.[0] ||
       (displayedFloor === route.destination.floor && route.floors.length > 1
         ? instructions.at(-1) : instructions[1] || instructions[0]);
@@ -450,9 +781,11 @@ function updateRouteControlsInCard() {
     }
   }
   const startRow = el("div", "", "v9-start-row");
+  const startLabel = el("label", "Точка старта (ориентир)", "v9-start-label");
+  startLabel.htmlFor = "route-start";
   const select = document.createElement("select");
   select.id = "route-start";
-  select.setAttribute("aria-label", "Откуда вы идёте");
+  select.setAttribute("aria-label", "Точка старта (ориентир)");
   for (const st of navigation.starts) {
     const opt = el("option", st.label);
     opt.value = st.id;
@@ -463,7 +796,7 @@ function updateRouteControlsInCard() {
     startPoint = select.value;
     if (selected) fetchDepartmentRoute(selected, true);
   };
-  startRow.append(select);
+  startRow.append(startLabel, select);
   if (route.alreadyNear) {
     box.append(el("p", "Вы уже рядом с ориентиром", "v9-transition-badge"));
     box.append(startRow);
@@ -524,29 +857,121 @@ function updateRouteControlsInCard() {
   focusedRouteControl = "";
 }
 
-function renderMinimalResultCard({
-  title, deptName, floor, floorTextOverride, aisle, officialName, photoUrl,
-  note, places, onPickPlace, deptAisles, actionButton, service = false, focusPlace = false,
-  consultation = null,
-}) {
+function groupPlacesForCard(places, { isExact = false, verifiedAdjacency = new Set() } = {}) {
+  const rank = {
+    "Место продажи": 0,
+    "Выдача сотрудником": 1,
+    "Подиум": 2,
+    "Центральная аллея": 3,
+    "Периферия": 4,
+    "Подиум · образец": 5,
+    "Образец": 6,
+    "Образец · периферия": 7,
+    "Экспозиция": 8,
+  };
+  const buckets = new Map();
+  for (const place of places) {
+    const { raw } = place;
+    const floor = raw.floor || null;
+    const displayType = raw.displayType || "Выкладка";
+    const key = `${floor ?? "?"}:${displayType}`;
+    if (!buckets.has(key)) buckets.set(key, { floor, displayType, items: [] });
+    buckets.get(key).items.push(place);
+  }
+  const groups = [...buckets.values()].sort((a, b) =>
+    (a.floor ?? 99) - (b.floor ?? 99) || (rank[a.displayType] ?? 9) - (rank[b.displayType] ?? 9)
+  );
+  for (const group of groups) {
+    group.items.sort((a, b) => {
+      const aa = a.raw.aisle;
+      const bb = b.raw.aisle;
+      if (Number.isInteger(aa) && Number.isInteger(bb)) return aa - bb;
+      if (Number.isInteger(aa)) return -1;
+      if (Number.isInteger(bb)) return 1;
+      return String(a.chipLabel).localeCompare(String(b.chipLabel), "ru");
+    });
+    group.ranges = [];
+    if (!isExact && verifiedAdjacency.size) {
+      let run = [];
+      for (const item of group.items) {
+        const prev = run.at(-1);
+        const adjacent = prev && group.floor && Number.isInteger(item.raw.aisle) && Number.isInteger(prev.raw.aisle) &&
+          item.raw.aisle === prev.raw.aisle + 1 && prev.raw.zone && prev.raw.zone === item.raw.zone &&
+          verifiedAdjacency.has(JSON.stringify([item.raw.dept, group.floor, item.raw.zone, prev.raw.aisle, item.raw.aisle]));
+        if (!adjacent && run.length) {
+          group.ranges.push(run);
+          run = [];
+        }
+        run.push(item);
+      }
+      if (run.length) group.ranges.push(run);
+    }
+  }
+  return groups;
+}
+
+function renderMinimalResultCard(args) {
+  const {
+    title, deptName, floor, floorTextOverride, aisle, officialName, photoUrl,
+    note, places, onPickPlace, deptAisles, actionButton, service = false, focusPlace = false,
+    consultation = null, placeBadge = "", isExact = false,
+  } = args;
+  lastRenderedCardArgs = args;
   panel.replaceChildren();
   panel.hidden = false;
   document.body.classList.add("has-result");
 
-  const topRow = el("div", "", "v9-card-top");
+  // Pinned header (stays visible even when user expands "Другие места" or scrolls instructions)
+  const header = el("div", "", "v9-card-header");
+  const handle = el("div", "", "v9-sheet-handle");
+  handle.setAttribute("aria-hidden", "true");
+  let dragStartY = 0;
+  let draggingSheet = false;
+  handle.addEventListener("pointerdown", e => {
+    if (clientMode !== "mobile") return;
+    dragStartY = e.clientY;
+    draggingSheet = true;
+    handle.setPointerCapture?.(e.pointerId);
+  });
+  handle.addEventListener("pointerup", e => {
+    if (!draggingSheet) return;
+    draggingSheet = false;
+    const dy = e.clientY - dragStartY;
+    if (dy < -36) setSheetState(currentSheetState === "compact" ? "medium" : "expanded");
+    else if (dy > 36) setSheetState(currentSheetState === "expanded" ? "medium" : "compact");
+  });
+  handle.addEventListener("pointercancel", () => { draggingSheet = false; });
+  header.append(handle);
+
+  const headRow = el("div", "", "v9-card-head-row");
+  headRow.append(el("h2", title, "v9-card-title"));
+
+  const actions = el("div", "", "v9-card-top");
+  const sheetBtn = document.createElement("button");
+  sheetBtn.type = "button";
+  sheetBtn.className = "v9-icon-btn v9-sheet-toggle";
+  sheetBtn.onclick = () => {
+    const next = currentSheetState === "medium" ? "expanded" : currentSheetState === "expanded" ? "compact" : "medium";
+    setSheetState(next);
+  };
+  actions.append(sheetBtn);
+
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "v9-icon-btn v9-card-close";
   closeBtn.setAttribute("aria-label", "Закрыть карточку");
   closeBtn.append(makeIcon("close"));
   closeBtn.onclick = () => {
-    resetKioskSession();
-    query.focus();
+    if (clientMode === "mobile") {
+      clearSelectionAndRoute();
+    } else {
+      resetKioskSession();
+      query.focus();
+    }
   };
-  topRow.append(closeBtn);
-  panel.append(topRow);
-
-  panel.append(el("h2", title, "v9-card-title"));
+  actions.append(closeBtn);
+  headRow.append(actions);
+  header.append(headRow);
 
   const subParts = [];
   if (floorTextOverride) subParts.push(floorTextOverride);
@@ -557,8 +982,12 @@ function renderMinimalResultCard({
   } else if (deptName && norm(deptName) !== norm(title)) {
     subParts.push(`Отдел «${deptName}»`);
   }
-  panel.append(el("p", subParts.join(" · "), "v9-card-sub"));
-  panel.append(el("div", "", "v9-route-slot"));
+  header.append(el("p", subParts.join(" · "), "v9-card-sub"));
+  if (placeBadge) header.append(el("p", placeBadge, "v9-place-badge"));
+  panel.append(header);
+
+  // Scrollable body
+  const body = el("div", "", "v9-card-body");
 
   if (Number.isInteger(aisle)) {
     const sign = el("div", "", "aisle-sign");
@@ -566,7 +995,7 @@ function renderMinimalResultCard({
     if (officialName) sign.append(el("span", officialName, "aisle-sign-name"));
     else sign.classList.add("aisle-sign-number-only");
     sign.append(el("span", aisle, "aisle-sign-number"));
-    panel.append(sign);
+    body.append(sign);
   }
 
   if (photoUrl) {
@@ -575,18 +1004,20 @@ function renderMinimalResultCard({
     photo.className = "v9-sign-photo";
     photo.append(makeIcon("photo"), el("span", "Фото указателя"));
     photo.onclick = () => openPhotoDialog(photoUrl, `${floor} этаж · ${deptName} · Аллея №${aisle}`);
-    panel.append(photo);
+    body.append(photo);
   }
 
+  body.append(el("div", "", "v9-route-slot"));
+
   if (note) {
-    panel.append(el("p", note, "v9-card-note"));
+    body.append(el("p", note, "v9-card-note"));
   }
 
   if (actionButton) {
     const act = el("button", actionButton.label, "v9-secondary-route-btn");
     act.type = "button";
     act.onclick = actionButton.onClick;
-    panel.append(act);
+    body.append(act);
   }
 
   if (deptAisles?.length) {
@@ -594,48 +1025,44 @@ function renderMinimalResultCard({
     for (const a of deptAisles) {
       wrap.append(el("span", `№${a.aisle}`, "v9-aisle-chip"));
     }
-    panel.append(wrap);
+    body.append(wrap);
   }
 
   if (places?.length > 1) {
-    const wrap = el(places.length > 3 ? "details" : "div", "", "v9-places-details");
-    if (places.length > 3) {
+    const collapse = !isExact && places.length > 3;
+    const wrap = el(collapse ? "details" : "div", "", "v9-places-details");
+    if (collapse) {
       wrap.open = focusPlace;
+      if (focusPlace) wrap.dataset.skipReveal = "1";
       wrap.append(el("summary", `Другие места (${places.length})`));
     }
-    const addOption = (p, list) => {
+    const addOption = (p, targetList) => {
       const chip = el("button", p.chipLabel, "v9-place-chip");
       chip.type = "button";
       chip.setAttribute("aria-pressed", String(p.active));
       chip.onclick = () => onPickPlace(p.raw, true);
-      list.append(chip);
+      targetList.append(chip);
     };
-    if (places.length <= 3) {
+    if (!collapse) {
       const options = el("div", "", "v9-places-list");
       for (const place of places) addOption(place, options);
       wrap.append(options);
     } else {
-      const groups = new Map();
-      for (const place of places) {
-        const { raw } = place;
-        const key = [raw.floor, raw.displayType, raw.zone].join(":");
-        if (!groups.has(key)) {
-          const group = el("section", "", "v9-address-group");
-          const title = [raw.floor ? `${raw.floor} этаж` : "Этаж уточняется", raw.displayType || "Выкладка"];
-          group.append(el("h3", title.join(" · ")));
-          const options = el("div", "", "v9-places-list");
-          groups.set(key, options);
-          group.append(options);
-          wrap.append(group);
-        }
-        addOption(place, groups.get(key));
+      for (const grp of groupPlacesForCard(places, { isExact })) {
+        const group = el("section", "", "v9-address-group");
+        const heading = [grp.floor ? `${grp.floor} этаж` : "Этаж уточняется", grp.displayType];
+        group.append(el("h3", heading.join(" · ")));
+        const options = el("div", "", "v9-places-list");
+        for (const place of grp.items) addOption(place, options);
+        group.append(options);
+        wrap.append(group);
       }
     }
-    panel.append(wrap);
+    body.append(wrap);
   }
   if (consultation) {
     const details = el("details", "", "v9-places-details");
-    details.append(el("summary", consultation.menuLabel || consultation.name), el("p", consultation.note, "v9-card-note"));
+    details.append(el("summary", consultation.name), el("p", consultation.note, "v9-card-note"));
     const button = el("button", "Маршрут к отделу консультации", "v9-transfer-btn");
     button.type = "button";
     button.onclick = () => {
@@ -643,12 +1070,25 @@ function renderMinimalResultCard({
       panel.querySelector(".v9-card-close")?.focus({ preventScroll: true });
     };
     details.append(button);
-    panel.append(details);
+    body.append(details);
   }
 
+  panel.append(body);
+  if (clientMode === "mobile") setSheetState("medium");
+  else {
+    delete panel.dataset.sheet;
+    sheetBtn.replaceChildren(makeIcon("chevron-up"));
+    sheetBtn.setAttribute("aria-label", "Развернуть панель");
+  }
   updateRouteControlsInCard();
   map3d?.onLayoutChanged?.();
-  if (focusPlace) panel.querySelector(".v9-place-chip[aria-pressed=true]")?.focus({ preventScroll: true });
+  syncOverlayHistory();
+  if (focusPlace) {
+    // Keep the gold aisle badge & next-step card visible right after selecting a place chip
+    body.scrollTop = 0;
+    const activeChip = body.querySelector(".v9-place-chip[aria-pressed=true]");
+    activeChip?.focus({ preventScroll: true });
+  }
 }
 
 function inspectDepartment(deptId, fl, zone) {
@@ -764,20 +1204,20 @@ function showService(service) {
       dept,
       deptName: deptObj?.name || "",
       floor,
-      zone: service.projectPoint?.zone || primaryZone?.id || null,
-      project: service.project === true,
+      zone: primaryZone?.id || null,
       deptLink: { dept, floor },
+      project: Boolean(service.project),
+      consultation: Boolean(service.consultation),
     };
     renderMinimalResultCard({
-      title: service.menuLabel || service.name,
+      title: service.name,
       deptName: deptObj?.name || "Сервисы магазина",
       floor,
       note: service.note,
       service: true,
     });
-    if (selected.project) setFloorMode(floor);
     syncTargetToRenderer(false);
-    fetchDepartmentRoute(selected, !selected.project);
+    fetchDepartmentRoute(selected, true);
     return;
   }
 
@@ -797,102 +1237,105 @@ function projectServices() {
   return (navigation?.services || []).filter(service => service.project && service.deptLink);
 }
 
+function consultationServices() {
+  return (navigation?.services || []).filter(service => (service.project || service.consultation) && service.deptLink);
+}
+
 function setProjectLayer(enabled) {
   projectsVisible = enabled;
   const targets = enabled ? projectServices().map(service => service.deptLink) : [];
   map3d?.setProjectDepartments?.(targets);
   svgV9.setProjectDepartments?.(targets);
-  const group = get("project-group");
-  if (group && group.open !== enabled) group.open = enabled;
+  get("project-toggle")?.setAttribute("aria-pressed", String(enabled));
 }
+
+// Scroll just the active surface, never the map or the document.
+function revealDisclosure(scroller, details) {
+  if (!details.open || !scroller.contains(details) || !scroller.clientHeight) return;
+  const frame = scroller.getBoundingClientRect();
+  const box = details.getBoundingClientRect();
+  const top = frame.top + 6;
+  const bottom = frame.bottom - 6;
+  if (box.top < top || box.height > bottom - top) scroller.scrollTop += box.top - top;
+  else if (box.bottom > bottom) scroller.scrollTop += box.bottom - bottom;
+}
+
+panel.addEventListener("toggle", event => {
+  const details = event.target;
+  if (details instanceof HTMLDetailsElement && details.open) {
+    if (details.dataset.skipReveal) {
+      delete details.dataset.skipReveal;
+      return;
+    }
+    const scroller = panel.querySelector(".v9-card-body") || panel;
+    requestAnimationFrame(() => revealDisclosure(scroller, details));
+  }
+}, true);
 
 function populateServiceMenu() {
   const list = get("service-list");
   list.replaceChildren();
   const projects = projectServices();
-  const serviceButton = (service, isProject) => {
-    const label = isProject ? service.menuLabel || service.name : service.floor ? `${service.name} · ${service.floor} этаж` : service.name;
+  const consultations = consultationServices();
+  const all = navigation.services || [];
+
+  const serviceButton = service => {
+    const label = service.menuLabel || (service.floor ? `${service.name} · ${service.floor} этаж` : service.name);
     const button = el("button", label, "v9-transfer-btn");
     button.type = "button";
     button.dataset.service = service.id;
     button.onclick = () => {
-      setProjectLayer(false);
       get("services-menu").open = false;
       showService(service);
       panel.querySelector(".v9-card-close")?.focus({ preventScroll: true });
     };
     return button;
   };
-  const appendGroup = (id, name, entries, project = false) => {
+
+  const appendGroup = (id, name, entries) => {
+    if (!entries.length) return;
     const group = el("details", "", "v9-service-group");
     group.id = id;
-    group.open = project && projectsVisible;
-    const items = el("div", "", "v9-project-items");
+    const items = el("div", "", "v9-service-items");
     group.append(el("summary", name), items);
-    for (const service of entries) items.append(serviceButton(service, project));
+    for (const entry of entries) items.append(serviceButton(entry));
     group.ontoggle = () => {
-      if (project) setProjectLayer(group.open);
       if (!group.open) return;
-      for (const sibling of list.querySelectorAll("details[open]")) {
+      for (const sibling of list.querySelectorAll("details.v9-service-group[open]")) {
         if (sibling !== group) sibling.open = false;
       }
       requestAnimationFrame(() => revealDisclosure(list, group));
     };
     list.append(group);
   };
-  if (projects.length) appendGroup("project-group", "Проектные отделы", projects, true);
-  const services = navigation.services.filter(service => service.feature && !service.infoOnly && !service.project);
-  const groups = new Map();
-  for (const service of services) {
-    if (!groups.has(service.feature)) groups.set(service.feature, []);
-    groups.get(service.feature).push(service);
-  }
-  for (const [feature, entries] of groups) {
-    if (entries.length > 1) appendGroup("services-" + feature, entries[0].name, entries);
-    else list.append(serviceButton(entries[0], false));
-  }
-  get("services-menu").hidden = !projects.length && !services.length;
-}
 
-// Scroll just the active surface, never the map or the document. For a long
-// list keep its summary and first choices in view; the rest scroll normally.
-function revealDisclosure(scroller, details) {
-  if (!details.open || !scroller.contains(details) || !scroller.clientHeight) return;
-  const frame = scroller.getBoundingClientRect();
-  const box = details.getBoundingClientRect();
-  const top = frame.top + 6, bottom = frame.bottom - 6;
-  if (box.top < top || box.height > bottom - top) scroller.scrollTop += box.top - top;
-  else if (box.bottom > bottom) scroller.scrollTop += box.bottom - bottom;
+  if (projects.length) {
+    const toggle = el("button", "Проектные отделы на карте", "v9-transfer-btn");
+    toggle.type = "button";
+    toggle.id = "project-toggle";
+    toggle.setAttribute("aria-pressed", String(projectsVisible));
+    toggle.onclick = () => {
+      setProjectLayer(!projectsVisible);
+      if (projectsVisible && floorMode !== "both") setFloorMode(projects[0].deptLink.floor);
+    };
+    list.append(toggle);
+  }
+
+  appendGroup("project-group", "Проектные отделы и консультации", consultations);
+
+  const direct = all.filter(s => s.id === "customer_service:1" || s.id === "info_desk:1");
+  for (const service of direct) list.append(serviceButton(service));
+
+  appendGroup("group-checkouts", "Кассы", all.filter(s => s.feature === "checkouts_bank" && !s.infoOnly));
+  appendGroup("group-exits", "Входы и выходы", all.filter(s => s.category === "exit" && !s.infoOnly));
+  appendGroup("group-transfers", "Лифт и траволаторы", all.filter(s =>
+    (s.feature === "elevator" || s.feature === "travelators") && !s.infoOnly
+  ));
+  appendGroup("group-dept-services", "Услуги в отделах", all.filter(s => s.category === "dept_service" && !s.infoOnly));
+  appendGroup("group-info", "Справочно (без маршрута)", all.filter(s => s.infoOnly));
+
+  get("services-menu").hidden = !list.children.length;
 }
-panel.addEventListener("toggle", event => {
-  const details = event.target;
-  if (details instanceof HTMLDetailsElement && details.open) {
-    requestAnimationFrame(() => revealDisclosure(panel, details));
-  }
-}, true);
-const servicesMenu = get("services-menu");
-servicesMenu.addEventListener("toggle", () => {
-  const buttons = get("service-list");
-  if (servicesMenu.open) {
-    closeChoices();
-    touchKeyboard.hide();
-    buttons.scrollTop = 0;
-  } else {
-    for (const child of buttons.querySelectorAll("details[open]")) child.open = false;
-  }
-});
-document.addEventListener("pointerdown", e => {
-  if (servicesMenu.open && !servicesMenu.contains(e.target)) servicesMenu.open = false;
-});
-servicesMenu.addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
-  const parent = e.target.closest("details[open]");
-  const closing = parent && servicesMenu.contains(parent) ? parent : servicesMenu;
-  closing.open = false;
-  closing.querySelector(":scope > summary")?.focus({ preventScroll: true });
-  e.preventDefault();
-  e.stopPropagation();
-});
 
 function destinationSet(item) {
   const deptName = mapData.departments[item.dept] || item.department || "";
@@ -901,18 +1344,22 @@ function destinationSet(item) {
   const retailByKey = new Map();
 
   for (const loc of [...(item.locations || []), ...(item.otherLocations || [])]) {
-    if (/^Z\d/i.test(String(loc.aisle))) continue;
     const meta = mapData.locations[item.dept + ":" + loc.aisle] || {};
+    if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta.access === "staff_only") continue;
     const key = "K:" + loc.aisle + ":" + loc.floor;
     const staff = meta.access === "staff_assisted" || (item.navigation?.key === key && item.navigation.staff);
     const numeric = typeof loc.aisle === "number";
     const confirmedFloor = loc.floor || (levels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? levels[0] : null);
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
+    const isCentral = loc.aisle === "C";
     const podium = navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
+    const guide = (meta.guide || "").trim();
+    const podiumNote = isPodium ? podium?.note || "Отдельный подиум. Уточните у сотрудника." : "";
     const note = [
-      isPodium ? podium?.note || "Отдельный подиум. Уточните у сотрудника." : "",
+      podiumNote,
+      guide && !podiumNote.includes(guide) ? guide : "",
       !confirmedFloor && levels.length > 1 ? "Товар в двухэтажном отделе — уточните этаж у сотрудника." : "",
-      staff ? "Получение у сотрудника отдела." : "",
+      staff && !guide.includes("сотрудник") ? "Получение у сотрудника отдела." : "",
     ].filter(Boolean).join(" ");
 
     const entry = {
@@ -928,7 +1375,7 @@ function destinationSet(item) {
       textOnly: isPodium && !podium,
       approximate: Boolean(meta.anchor?.provisional),
       hasSample: false,
-      displayType: staff ? "Выдача сотрудником" : isPodium ? "Подиум" : "Место продажи",
+      displayType: staff ? "Выдача сотрудником" : isPodium ? "Подиум" : isCentral ? "Центральная аллея" : "Место продажи",
       note,
     };
     out.push(entry);
@@ -952,8 +1399,8 @@ function destinationSet(item) {
   }
 
   for (const loc of item.expoLocations || []) {
-    if (/^Z\d/i.test(String(loc.aisle))) continue;
     const meta = loc.aisle ? mapData.locations[item.dept + ":" + loc.aisle] : null;
+    if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta?.access === "staff_only") continue;
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
     const confirmedFloor = loc.floor || (!isPodium && levels.length === 1 ? levels[0] : null);
     const numeric = Number.isInteger(loc.aisle);
@@ -967,19 +1414,34 @@ function destinationSet(item) {
       }
       continue;
     }
+    const baseChip = numeric
+      ? `Образец · №${loc.aisle}`
+      : isPodium && meta?.label
+        ? meta.label
+        : loc.kind === "periphery"
+          ? "Образец · периферия"
+          : (loc.label || "Экспозиция");
+    const displayType = isPodium
+      ? "Подиум · образец"
+      : loc.kind === "periphery"
+        ? "Образец · периферия"
+        : numeric ? "Образец" : "Экспозиция";
     out.push({
       ...loc,
       floor: confirmedFloor,
       dept: item.dept,
       deptName,
       aisle: numeric ? loc.aisle : null,
-      metaLabel: numeric ? (meta?.label || "") : "",
-      chipLabel: (numeric ? `Образец · №${loc.aisle}` : isPodium && meta?.label || "Экспозиция") +
-        (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
+      metaLabel: numeric ? (meta?.label || "") : (loc.label || ""),
+      chipLabel: baseChip + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
       textOnly: isPodium && !podium,
-      displayType: isPodium ? "Подиум · образец" : numeric ? "Образец" : "Экспозиция",
-      note: ["Образец на экспозиции. За товаром обратитесь к сотруднику.", podium?.note].filter(Boolean).join(" "),
+      displayType,
+      note: [
+        loc.label && !numeric && !isPodium ? `${loc.label}.` : "",
+        "Образец на экспозиции. За товаром обратитесь к сотруднику.",
+        podium?.note,
+      ].filter(Boolean).join(" "),
     });
   }
 
@@ -998,6 +1460,7 @@ function destinationSet(item) {
       const isConfirmedAisle = Boolean(registry && registry.floor === place.floor && !registry.anchor?.provisional);
       place.approximate = !isConfirmedAisle && Boolean(place.aisle && !Number.isInteger(place.aisle));
     } else {
+      place.approximate = true;
       place.note = [place.note, "Маршрут ведёт к подтверждённому подходу. Конкретный блок отдела не подтверждён."]
         .filter(Boolean).join(" ");
     }
@@ -1015,8 +1478,9 @@ function show(item) {
   status.hidden = true;
   const title = item.name || item.label;
   const deptName = mapData.departments[item.dept] || item.department || "";
+  const isExact = item.type === "exact";
   const places = destinationSet(item);
-  const consultation = projectServices().find(service => service.deptLink.dept === Number(item.dept));
+  const consultation = consultationServices().find(service => service.deptLink.dept === Number(item.dept)) || null;
 
   if (!places.length) {
     clearSelectionAndRoute();
@@ -1027,10 +1491,50 @@ function show(item) {
       aisle: null,
       officialName: "",
       photoUrl: null,
-      note: [item.attributeNotice, "Расположение уточняется. Обратитесь к сотруднику отдела."].filter(Boolean).join(" "),
+      isExact,
+      consultation,
+      note: [
+        item.attributeNotice,
+        deptName
+          ? `Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место в отделе «${deptName}» или на инфостойке.`
+          : "Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место у сотрудника отдела или на инфостойке.",
+      ].filter(Boolean).join(" "),
     });
     return;
   }
+
+  const selectDepartmentApproach = (deptId, dName, fl) => {
+    ++routeTicket;
+    clearTimeout(routeRetry);
+    routeState = "";
+    transitionHint = false;
+    route = null;
+    if (map3d) map3d.setRoute(null);
+    svgV9.setRoute(null);
+    const deptObj = navigation?.floors[String(fl)]?.departments?.find(d => d.dept === Number(deptId));
+    const primaryZone = deptObj?.zones?.find(z => z.primary) || deptObj?.zones?.[0];
+    selected = {
+      dept: Number(deptId),
+      deptName: dName,
+      floor: fl,
+      aisle: null,
+      zone: primaryZone?.id || null,
+      approximate: true,
+    };
+    renderMinimalResultCard({
+      title,
+      deptName: dName,
+      floor: fl,
+      aisle: null,
+      note: [item.attributeNotice, "Маршрут ведёт к подтверждённому подходу к отделу. Выберите конкретное место ниже, если оно известно."].filter(Boolean).join(" "),
+      places: places.map(p => ({ chipLabel: p.chipLabel, active: false, raw: p })),
+      onPickPlace: selectPlace,
+      consultation,
+      isExact,
+    });
+    syncTargetToRenderer(false);
+    fetchDepartmentRoute(selected, true);
+  };
 
   const selectPlace = (place, focusPlace = false) => {
     ++routeTicket;
@@ -1055,6 +1559,9 @@ function show(item) {
     const hasDeptRoute = hasDeptZone && Boolean(navigation?.departmentDestinations?.[`${place.dept}:${place.floor}`]);
     const routed = place.service || hasDeptRoute;
     const requiresConfirmation = item.confirmRoute && !focusPlace && routed;
+    const placeBadge = place.displayType && place.displayType !== "Место продажи"
+      ? place.displayType
+      : place.hasSample ? "Место продажи · есть образец" : "";
 
     renderMinimalResultCard({
       title,
@@ -1068,6 +1575,8 @@ function show(item) {
       onPickPlace: selectPlace,
       focusPlace,
       consultation,
+      placeBadge,
+      isExact,
       actionButton: requiresConfirmation ? {
         label: "Построить маршрут к указанному месту",
         onClick: () => fetchDepartmentRoute(place),
@@ -1087,6 +1596,8 @@ function show(item) {
       : knownFloors.length > 1
         ? `${knownFloors.join(" и ")} этажи`
         : "Этаж уточняется";
+    const canRouteDept = !isExact && knownFloors.length === 1 &&
+      Boolean(navigation?.departmentDestinations?.[`${item.dept}:${knownFloors[0]}`]);
     renderMinimalResultCard({
       title,
       deptName,
@@ -1096,6 +1607,11 @@ function show(item) {
       places: places.map(raw => ({ chipLabel: raw.chipLabel, active: false, raw })),
       onPickPlace: selectPlace,
       consultation,
+      isExact,
+      actionButton: canRouteDept ? {
+        label: `Маршрут к отделу «${deptName}»`,
+        onClick: () => selectDepartmentApproach(item.dept, deptName, knownFloors[0]),
+      } : null,
     });
   } else {
     selectPlace(places[0]);
@@ -1108,12 +1624,14 @@ function closeChoices() {
   query.setAttribute("aria-expanded", "false");
   query.removeAttribute("aria-activedescendant");
   focused = -1;
+  syncOverlayHistory();
 }
 
 function render(result) {
   closeChoices();
   if (result.type === "exact") {
     status.hidden = true;
+    delete status.dataset.state;
     return show(result);
   }
   choices = result.items || [];
@@ -1124,29 +1642,34 @@ function render(result) {
   if (result.relaxed?.reason === "attribute_scope_unverified") {
     for (const item of choices) item.attributeNotice = result.notice;
   }
+  if (result.typingHint) {
+    status.textContent = result.notice || "Продолжите ввод, чтобы увидеть подсказки";
+    status.dataset.state = "typing";
+    status.hidden = false;
+    return;
+  }
   if (!choices.length) {
     clearSelectionAndRoute();
     status.textContent = result.notice || (result.type === "exact-not-found" ? "Артикул не найден" : "Ничего не найдено");
+    status.dataset.state = "empty";
     status.hidden = false;
     return;
   }
   if (result.notice) {
     status.textContent = result.notice;
+    status.dataset.state = "notice";
     status.hidden = false;
   } else {
     status.hidden = true;
+    delete status.dataset.state;
   }
   showChoices(6);
-}
-
-function choiceLabel(item) {
-  return (item.serviceIntent && item.project && item.menuLabel) || item.label || item.name;
 }
 
 function showChoices(limit) {
   list.replaceChildren();
   for (const [index, item] of choices.slice(0, limit).entries()) {
-    const option = el("button", choiceLabel(item), "option");
+    const option = el("button", item.label || item.name, "option");
     option.type = "button";
     option.id = "option-" + index;
     option.tabIndex = -1;
@@ -1164,15 +1687,21 @@ function showChoices(limit) {
     const qualifier = item.directionOptions
       ? [...new Set(item.directionOptions.map(child => child.label))].slice(0, 3).join(" / ")
       : subgroups.join(" / ");
-    option.append(el("small", [dept === item.label ? "" : dept, qualifier, floorText].filter(Boolean).join(" · ")));
+    const noAddrNote = !item.serviceIntent && !floors.length && !destinationSet(item).length
+      ? "адрес уточните у сотрудника"
+      : "";
+    option.append(el("small", [dept === item.label ? "" : dept, qualifier, floorText, noAddrNote].filter(Boolean).join(" · ")));
     option.onclick = () => choose(index);
     list.append(option);
   }
   list.hidden = false;
   moreResults.hidden = choices.length <= limit;
-  moreResults.textContent = `Показать ещё ${Math.min(12, choices.length - limit)}`;
+  const moreLabel = `Показать ещё ${Math.min(12, choices.length - limit)}`;
+  moreResults.textContent = moreLabel;
+  moreResults.setAttribute("aria-label", moreLabel);
   moreResults.onclick = () => { showChoices(limit + 12); query.focus(); };
   query.setAttribute("aria-expanded", "true");
+  syncOverlayHistory();
 }
 
 function choose(index) {
@@ -1183,10 +1712,11 @@ function choose(index) {
     query.focus();
     return;
   }
-  query.value = choiceLabel(item);
+  query.value = item.label || item.name;
   clear.hidden = false;
   show(item);
-  query.focus({ preventScroll: true });
+  if (clientMode === "mobile") query.blur();
+  else query.focus({ preventScroll: true });
 }
 
 function request(immediate = false) {
@@ -1202,6 +1732,9 @@ function request(immediate = false) {
     return;
   }
   if (!mapData) {
+    status.textContent = "Загружаем каталог…";
+    status.dataset.state = "notice";
+    status.hidden = false;
     worker.postMessage({ type: "refresh" });
     return;
   }
@@ -1252,11 +1785,36 @@ async function recoverScene(attempt = 0) {
     if (ticket !== sceneTicket || candidate !== catalog) return;
     webglNotice.textContent = "План временно недоступен";
     retry.hidden = false;
-    if (attempt < 4) sceneRetry = setTimeout(() => recoverScene(attempt + 1), [500, 1400, 3200, 8000][attempt]);
+    const delay = attempt < 4 ? [500, 1400, 3200, 8000][attempt] : 15000;
+    sceneRetry = setTimeout(() => recoverScene(attempt + 1), delay);
   } finally {
     if (ticket === sceneTicket) scenePending = false;
   }
 }
+
+function refreshSigns() {
+  return getSigns().then(data => {
+    aisleSigns = data?.signs || {};
+  }).catch(() => {});
+}
+
+let pageUnloading = false;
+let heartbeatArmed = false;
+window.addEventListener("pagehide", () => { pageUnloading = true; });
+
+function sendHeartbeat() {}
+
+function armHeartbeat() {
+  if (heartbeatArmed) return;
+  heartbeatArmed = true;
+  if (URL_PARAMS.get("heartbeat") === "1") {
+    sendHeartbeat();
+  } else {
+    setTimeout(sendHeartbeat, 2000);
+  }
+  setInterval(sendHeartbeat, 25000);
+}
+if (clientMode === "kiosk") armHeartbeat();
 
 get("retry-plan").onclick = () => {
   worker.postMessage({ type: "refresh" });
@@ -1264,13 +1822,20 @@ get("retry-plan").onclick = () => {
 };
 window.addEventListener("online", () => {
   worker.postMessage({ type: "refresh" });
+  refreshSigns();
   if (!navigation) recoverScene();
   else if (selected && routeState === "transient") fetchDepartmentRoute(selected, false);
 });
-getSigns().then(data => { aisleSigns = data?.signs || {}; }).catch(() => {});
+refreshSigns();
+
+worker.onerror = () => {
+  dateEl.textContent = "Ошибка загрузки поиска";
+  dateEl.classList.add("v9-catalog-alert");
+};
 
 worker.onmessage = async ({ data }) => {
   if (data.type === "ready") {
+    serverOffline = false;
     mapData = data.map;
     catalogDate(data.date);
     const previous = catalog;
@@ -1280,11 +1845,10 @@ worker.onmessage = async ({ data }) => {
       aisleSigns = data.signs || {};
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
-      const catalogButton = get("catalog-open");
-      const catalogCaption = data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4";
-      catalogButton.setAttribute("aria-label", catalogCaption);
-      catalogButton.querySelector(".wide-caption").textContent = catalogCaption;
-      catalogButton.querySelector(".compact-caption").textContent = data.mode === "import" ? "Из файла" : "Демо";
+      const openBtn = get("catalog-open");
+      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4");
+    } else if (previous?.generation !== data.generation) {
+      refreshSigns();
     }
     if (!navigation || navigation.planVersion !== data.planVersion) {
       ++sceneTicket;
@@ -1299,14 +1863,23 @@ worker.onmessage = async ({ data }) => {
       clearSelectionAndRoute();
       if (query.value.trim()) request(true);
     }
+    armHeartbeat();
   } else if (data.type === "catalog-error") {
     const mode = get("catalog-mode");
     if (mode) mode.textContent = data.message;
+  } else if (data.type === "search-error") {
+    if (data.id === sequence) {
+      status.textContent = data.message || "Ошибка обработки запроса. Повторите попытку.";
+      status.dataset.state = "notice";
+      status.hidden = false;
+    }
   } else if (data.type === "online" && data.generation === catalog?.generation) {
+    serverOffline = false;
     catalogDate(data.date);
     if (!navigation) recoverScene();
     else if (selected && routeState === "transient") fetchDepartmentRoute(selected, false);
   } else if (data.type === "offline") {
+    serverOffline = true;
     if (!data.initialized) {
       dateEl.textContent = "Каталог недоступен";
       dateEl.classList.add("v9-catalog-alert");
@@ -1347,6 +1920,10 @@ clear.onclick = () => {
   query.focus();
 };
 query.addEventListener("keydown", e => {
+  if (e.key === "Enter" && list.hidden) {
+    if (clientMode === "mobile") query.blur();
+    return;
+  }
   if (list.hidden) return;
   if (e.key === "Enter") {
     e.preventDefault();
@@ -1364,13 +1941,22 @@ query.addEventListener("keydown", e => {
 });
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || photoDialog.open) return;
+  const menu = get("services-menu");
   if (touchKeyboard.isOpen()) touchKeyboard.hide();
-  else if (!list.hidden) closeChoices();
+  else if (menu?.open) {
+    menu.open = false;
+    menu.querySelector("summary")?.focus({ preventScroll: true });
+    event.preventDefault();
+    return;
+  } else if (!list.hidden) closeChoices();
   else if (!panel.hidden) resetKioskSession();
   else return;
   event.preventDefault();
   query.focus({ preventScroll: true });
 });
+
+get("services-menu").addEventListener("toggle", syncOverlayHistory);
+photoDialog.addEventListener("close", syncOverlayHistory);
 
 const toggleKeyboard = get("toggle-keyboard");
 touchKeyboard.init(
