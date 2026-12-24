@@ -432,7 +432,7 @@ body.has-result .v9-stage {
   align-items: center;
   gap: 4px;
   height: calc(var(--topbar-h) - 10px);
-  padding: 8px 15px 8px 17px;
+  padding: 8px 14px 8px 16px;
   background: var(--navy);
   color: #ffffff;
   font-size: 14px;
@@ -449,7 +449,7 @@ body.has-result .v9-stage {
   height: calc(var(--topbar-h) - 10px);
   background: var(--yellow);
   transform: skewX(-16deg);
-  margin: 0 -2px 0 -3px;
+  margin: 0 4px 0 5px;
   flex-shrink: 0;
   position: relative;
   z-index: 1;
@@ -1295,6 +1295,28 @@ body[data-client-mode="mobile"] #keyboard {
   gap: 6px;
 }
 
+.v9-dept-aisle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.v9-dept-aisle-sign {
+  min-height: 40px;
+}
+
+.v9-dept-aisle-sign .aisle-sign-name {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+
+.v9-dept-aisle-sign .aisle-sign-number {
+  min-width: 48px;
+  font-size: 20px;
+  padding: 4px 10px;
+}
+
 .v9-aisle-chip {
   color: var(--ink-muted);
   font-size: 13.5px;
@@ -1807,12 +1829,13 @@ body[data-client-mode="mobile"] #keyboard {
 
   .v9-brand {
     height: 44px;
-    padding: 0 10px 0 12px;
+    padding: 0 13px 0 14px;
     font-size: 13.5px;
   }
 
   .v9-brand-slash {
     height: 44px;
+    margin: 0 3px 0 5px;
   }
 
   .v9-brand-full {
@@ -2079,12 +2102,13 @@ body[data-client-mode="mobile"] #keyboard {
 
   .v9-brand {
     height: 44px;
-    padding: 0 10px;
+    padding: 0 12px 0 13px;
     font-size: 13px;
   }
 
   .v9-brand-slash {
     height: 44px;
+    margin: 0 3px 0 5px;
   }
 
   .v9-top-right {

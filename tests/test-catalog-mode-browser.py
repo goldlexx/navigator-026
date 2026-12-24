@@ -120,20 +120,24 @@ with tempfile.TemporaryDirectory() as host:
             assert "Загружен:" in page.locator("#test-catalog-stats").inner_text()
             page.locator("#test-catalog-close").click()
 
-            # Exact SKU search -> card shows name, aisle badge, incompatibility notice, NO route
+            # Exact SKU search -> card shows name, aisle badge, inferred floor for single-floor dept 5,
+            # and confirmed department-approach route (never fabricating exact aisle coordinates).
             page.locator("#query").fill("88001001")
             page.wait_for_function("!document.getElementById('result').hidden && document.getElementById('result').innerText.includes('ТестАльфа')")
             card_text = page.locator("#result").inner_text()
             assert "97" in card_text
-            assert "не совместимы с демо-схемой" in card_text
-            assert not page.locator("#route-start").is_visible()
-            assert page.locator("#map-svg-v9 .route-line, #map-svg-v9 [data-route]").count() == 0
+            assert "2 этаж" in card_text
+            assert "Этаж уточняется" not in card_text
+            page.wait_for_function("document.getElementById('result').innerText.includes('Маршрут до отдела') || document.getElementById('result').innerText.includes('аллея 97')")
+            assert "Маршрут до отдела" in page.locator("#result").inner_text()
 
             # Text search works on imported catalog
             page.locator("#query").fill("плиточный")
             page.wait_for_function("!document.getElementById('suggestions').hidden || document.getElementById('result').innerText.includes('Клей плиточный')")
             assert "ТестАльфа" in (page.locator("#suggestions").inner_text() + page.locator("#result").inner_text())
-            assert len(recorded_urls) == req_before_import, recorded_urls[req_before_import:]
+            # Only the static read-only routes.json asset may be fetched; zero catalog/SKU/query requests leave the browser.
+            extra_reqs = [u for u in recorded_urls[req_before_import:] if "/routes.json" not in u]
+            assert extra_reqs == [], extra_reqs
 
             # 4. Persistence across reload on ?test=1
             page.reload()

@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#0b2239">
   <title>Navigator 026 V9.7.4 · Демонстрация</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=974-test1">
+  <link rel="stylesheet" href="./style.css?v=974-test2">
   <script defer src="./keyboard.js"></script>
   <script defer src="./search.js"></script>
   <script defer src="./buyer-search.js"></script>
-  <script type="module" src="./app.js?v=974-test1"></script>
+  <script type="module" src="./app.js?v=974-test2"></script>
 </head>
 <body class="nav-v9">
   <h1 class="sr-only">Демонстрация навигатора магазина Navigator 026</h1>
@@ -107,7 +107,10 @@
     <p id="test-catalog-error" class="test-catalog-error" role="alert" hidden></p>
     <label for="test-catalog-file" class="test-catalog-file-label">Файл выгрузки (.xlsx)</label>
     <input id="test-catalog-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    <label for="test-registry-file" class="test-catalog-file-label">Реестр аллей / указатели (.json, необязательно)</label>
+    <input id="test-registry-file" type="file" accept=".json,application/json">
     <div class="test-catalog-actions">
+      <button id="test-registry-delete" type="button" hidden>Удалить реестр аллей</button>
       <button id="test-catalog-delete" type="button" class="test-catalog-danger" hidden>Удалить загруженный каталог</button>
       <button id="test-catalog-close" type="button">Закрыть</button>
     </div>

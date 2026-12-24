@@ -1,14 +1,22 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// Harmonious 7-family architectural palette matching 3D map3d-v94.js
+// Harmonious distinct pastel palette matching 3D map3d-v94.js (all F1 & F2 departments clearly tinted)
 const DEPT_SVG_PALETTE = new Map([
-  ...[1, 2, 5].map(id => [id, { fill: "#ebe3d7", stroke: "#b7aa97" }]),
-  ...[3, 4, 10].map(id => [id, { fill: "#dfe4ee", stroke: "#9eabc0" }]),
-  ...[7, 8].map(id => [id, { fill: "#d8e9ef", stroke: "#8fb3c0" }]),
-  [9, { fill: "#dcead8", stroke: "#9ab892" }],
-  ...[6, 13].map(id => [id, { fill: "#ece0d8", stroke: "#bda493" }]),
-  ...[11, 12].map(id => [id, { fill: "#eae0eb", stroke: "#b69eb8" }]),
-  ...[14, 15].map(id => [id, { fill: "#dceae4", stroke: "#93b5a6" }]),
+  [1, { fill: "#e8d8c3", stroke: "#b39b7d" }],
+  [2, { fill: "#e5cfb8", stroke: "#ae9173" }],
+  [3, { fill: "#cfdcf2", stroke: "#849ec9" }],
+  [4, { fill: "#d8d5f0", stroke: "#948fc2" }],
+  [5, { fill: "#eadcc8", stroke: "#b49f82" }],
+  [6, { fill: "#efd6c8", stroke: "#bd9680" }],
+  [7, { fill: "#c9e4ec", stroke: "#7eaab8" }],
+  [8, { fill: "#cbe5ee", stroke: "#7fa9b8" }],
+  [9, { fill: "#cde5c8", stroke: "#82ab7a" }],
+  [10, { fill: "#c9d8e8", stroke: "#809bb8" }],
+  [11, { fill: "#e6d2eb", stroke: "#ad8cb5" }],
+  [12, { fill: "#ebd4e3", stroke: "#b58ea8" }],
+  [13, { fill: "#f2dfbe", stroke: "#c2a574" }],
+  [14, { fill: "#cbe6dc", stroke: "#7ea898" }],
+  [15, { fill: "#d2e8dc", stroke: "#84ab96" }],
 ]);
 
 function svgEl(tag, attrs = {}, text = "") {
@@ -123,7 +131,7 @@ export class StoreMapSvgV94 {
   }
 
   zoomBy(factor) {
-    this.zoom = Math.max(0.7, Math.min(4.0, this.zoom * factor));
+    this.zoom = Math.max(0.7, Math.min(8.0, this.zoom * factor));
     this._applyViewBox();
   }
 
@@ -264,10 +272,12 @@ export class StoreMapSvgV94 {
       bg.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onBlk(); }
       });
+      const blockFill = blk.id === "podium" ? "#f4ead2" : blk.id === "pro_zone" ? "#dce7f2" : "#f8fafd";
+      const blockStroke = blk.id === "podium" ? "#c9b17b" : blk.id === "pro_zone" ? "#8da4bc" : "#b8c5d6";
       bg.appendChild(svgEl("polygon", {
         points: this._poly(blk.rect, floor),
-        fill: sel ? "#ffeb66" : "#f8fafd",
-        stroke: sel ? "#d99800" : "#b8c5d6",
+        fill: sel ? "#ffeb66" : blockFill,
+        stroke: sel ? "#d99800" : blockStroke,
         "stroke-width": sel ? 4 : 2,
         "stroke-linejoin": "round",
       }));
@@ -438,7 +448,8 @@ export class StoreMapSvgV94 {
         isServiceSelected("elevator") ? "#ffda25" : "var(--teal)", serviceText("elevator"), fsSvc, () => selectSvc("elevator"));
     }
     if (feats.travelators) {
-      this._drawPill(g, this._project(feats.travelators.labelPoint, floor), "Траволаторы",
+      const tr = feats.travelators.rect;
+      this._drawPill(g, this._project([feats.travelators.labelPoint[0], tr[1] - 20], floor), "Траволаторы",
         isServiceSelected("travelators") ? "#ffda25" : "var(--teal)", serviceText("travelators"), fsSvc, () => selectSvc("travelators"));
     }
     if (feats.checkouts_bank?.labelPoint) {
@@ -496,12 +507,16 @@ export class StoreMapSvgV94 {
         }
         if (route.destination?.floor === floor && route.destination.approach) {
           const [x, y] = route.destination.approach;
+          const [px, py] = this._project([x, y], floor);
+          // Re-draw blue marker above service pills so labels never cover the destination pin.
+          g.appendChild(svgEl("circle", { cx: px, cy: py, r: 24, fill: "#4e8eff", opacity: 0.30, "pointer-events": "none" }));
+          g.appendChild(svgEl("circle", { cx: px, cy: py, r: 13, fill: "#155eef", stroke: "#ffffff", "stroke-width": 4, "pointer-events": "none" }));
           const destLabel = route.precision === "department"
             ? "Подход к отделу"
             : route.precision === "aisle" && route.destination.aisle != null
               ? `Аллея №${route.destination.aisle}`
               : "Конец маршрута";
-          this._drawPill(g, this._project([x, y - 28], floor), destLabel, "#155eef", "#ffffff", fsRoute);
+          this._drawPill(g, this._project([x, y - 34], floor), destLabel, "#155eef", "#ffffff", fsRoute);
         }
       }
     }
@@ -580,9 +595,20 @@ export class StoreMapSvgV94 {
 
   _bindGestures() {
     let moved = false;
+    let pinch = null;
     const distance = () => {
       const [a, b] = this.pointers.values();
       return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const midpoint = () => {
+      const [a, b] = this.pointers.values();
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    const svgPoint = ({ x, y }) => {
+      const pt = this.svg.createSVGPoint();
+      pt.x = x; pt.y = y;
+      const ctm = this.svg.getScreenCTM();
+      return ctm ? pt.matrixTransform(ctm.inverse()) : { x: this.baseBox.x, y: this.baseBox.y };
     };
     const position = e => ({ x: e.clientX, y: e.clientY });
     const beginDrag = ({ x, y }) => {
@@ -594,10 +620,12 @@ export class StoreMapSvgV94 {
       this.pointers.set(e.pointerId, position(e));
       if (this.pointers.size === 1) {
         moved = false;
+        pinch = null;
         beginDrag(position(e));
       } else if (this.pointers.size === 2) {
         moved = true;
         this.pinchDist = distance();
+        pinch = { distance: this.pinchDist, zoom: this.zoom, anchor: svgPoint(midpoint()) };
       }
     });
     this.svg.addEventListener("pointermove", e => {
@@ -605,7 +633,14 @@ export class StoreMapSvgV94 {
       this.pointers.set(e.pointerId, position(e));
       if (this.pointers.size >= 2) {
         const d = distance();
-        if (this.pinchDist > 10) this.zoomBy(d / this.pinchDist);
+        if (pinch && pinch.distance > 10 && d > 5) {
+          this.zoom = Math.max(0.7, Math.min(8.0, pinch.zoom * d / pinch.distance));
+          this._applyViewBox();
+          const under = svgPoint(midpoint());
+          this.pan.x += under.x - pinch.anchor.x;
+          this.pan.y += under.y - pinch.anchor.y;
+          this._applyViewBox();
+        }
         this.pinchDist = d;
       } else if (this.dragging) {
         const dx = e.clientX - this.dragging.x;
@@ -624,6 +659,7 @@ export class StoreMapSvgV94 {
     const end = e => {
       this.pointers.delete(e.pointerId);
       this.pinchDist = 0;
+      pinch = null;
       if (this.pointers.size === 1) beginDrag(this.pointers.values().next().value);
       if (!this.pointers.size) {
         this.dragging = null;

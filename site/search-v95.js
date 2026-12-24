@@ -369,7 +369,7 @@
 
   function create(categories, exact = {}, skuSubgroups = {}, mapIndex = {}, periphery = null, exposition = null, legacyLexicon = null, lexiconV95 = null, initialServices = [], searchFamilyBySku = null, familiesBySku = null) {
     const departments = mapIndex.departments || {};
-    const lexData = lexiconV95 && lexiconV95.terms ? lexiconV95 : null;
+    const lexData = lexiconV95 && (lexiconV95.terms || lexiconV95.abbreviations || lexiconV95.erpAbbrev || lexiconV95.lemmaMap) ? lexiconV95 : null;
     const lemmaMap = lexData?.lemmaMap || {};
     const abbreviations = lexData?.abbreviations || {};
     const erpAbbrev = lexData?.erpAbbrev || {};
@@ -798,6 +798,14 @@
         else if (stripped === "телларо" || stripped === "tellaro") parts.push("штора для ванны");
         else if (stripped === "дпо" && e[1] === 2) parts.push("межкомнатная дверь полотно");
         else if (stripped === "пл" && e[1] === 6) parts.push("плитка");
+        else if (e[1] === 6 && /^(?:кг|кергр|кергранит)(?:\d|$)/.test(stripped)) parts.push("керамогранит");
+        else if (e[1] === 6 && /^пл\d/.test(stripped)) parts.push("плитка");
+        else if (e[1] === 6 && stripped === "моз") parts.push("мозаика");
+        else if (e[1] === 5 && stripped === "лам") parts.push("ламинат");
+        else if (e[1] === 5 && stripped === "лин") parts.push("линолеум");
+        else if (e[1] === 5 && /^коврп/.test(stripped)) parts.push("ковровое покрытие");
+        else if (e[1] === 4 && /^дрель[- ]?шур/.test(w)) parts.push("дрель шуруповерт");
+        else if ((e[1] === 7 || e[1] === 15) && stripped === "смес") parts.push("смеситель");
       }
       if (e[1] === 15 && /аша/i.test(rawTitleLow) && !normPadded.includes(" аша ")) parts.push("аша кухонный");
       if (e[1] === 13 && /(?:^|\s)6[.,]5\s*[кk](?=\s|$)/i.test(rawTitleLow)) parts.push("холодный свет");
@@ -1141,6 +1149,7 @@
     }
 
     function buildBrandDepartmentCards(entity, skus) {
+      const totalSkus = skus.length || 1;
       const byDept = new Map();
       for (const sku of skus) {
         const e = exact[sku];
@@ -1162,6 +1171,8 @@
           department: departments[dept] || "",
           label: departments[dept] || `Отдел ${dept}`,
           count: deptSkus.length,
+          skuCount: deptSkus.length,
+          brandShare: +(deptSkus.length / totalSkus).toFixed(4),
           located: children.reduce((s, c) => s + (c.located || 0), 0),
           locations,
           otherLocations,
@@ -1351,9 +1362,26 @@
         const familyIds = skuFamilyIds(sku).filter(id =>
           subjectFamilies ? subjectFamilies.has(id) : byId.get(id)?.kind === "family");
         const familyId = familyIds.reduce((best, id) => !best || scopeScore(id) > scopeScore(best) ? id : best, null);
-        const parent = byId.get(familyId) || (!subjectFamilies && restoredFamilies.get(sku)) ||
+        let parent = byId.get(familyId) || (!subjectFamilies && restoredFamilies.get(sku)) ||
           subgroupByDeptCode.get(`${e[1]}:${sub}`);
-        if (!parent) continue;
+        if (!parent) {
+          const fallbackId = `sub:${e[1]}:${sub ?? "0"}`;
+          const headTok = tokens(cleanTitleForIndex(e[0])).find(t => t.length >= 2 && /^[а-яa-z]+$/.test(t));
+          const expandedHead = headTok && Object.prototype.hasOwnProperty.call(erpAbbrev, headTok)
+            ? String(erpAbbrev[headTok]).split(/\s+/)[0] : headTok;
+          const fallbackLabel = expandedHead
+            ? expandedHead[0].toUpperCase() + expandedHead.slice(1)
+            : (departments[e[1]] || `Отдел ${e[1]}`);
+          parent = {
+            id: fallbackId,
+            kind: "subgroup",
+            dept: e[1],
+            department: departments[e[1]] || "",
+            label: fallbackLabel,
+            subgroups: sub !== undefined && sub !== null ? [sub] : [],
+            parents: [],
+          };
+        }
         if (!byParent.has(parent.id)) byParent.set(parent.id, { parent, rows: [] });
         byParent.get(parent.id).rows.push({ sku, e, bm25: scoreBySku ? (scoreBySku.get(sku) || 0) : 0 });
       }

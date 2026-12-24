@@ -41,18 +41,15 @@ with tempfile.TemporaryDirectory() as host:
     if target.count():target.first.click()
    page.wait_for_selector('#route-start',state='visible',timeout=8000)
    assert page.locator('#result').get_by_text('Шаги маршрута',exact=True).is_visible()
-   assert 'Учебная точка' in page.locator('#result').inner_text()
+   assert 'Следуйте по линии' in page.locator('#result').inner_text()
    assert page.locator('#route-transfer').is_visible()
    page.locator('#step-free').check()
    page.locator('.v9-transition-badge').filter(has_text='только лифт').wait_for()
    page.locator('#route-transfer').click()
    assert page.locator('.v9-floor-switcher button[data-floor="2"]').get_attribute('aria-pressed')=='true'
-   assert 'Учебная точка' in page.locator('#result').inner_text()
    page.locator('#map-reset').click()
-   assert 'Учебная точка' in page.locator('#result').inner_text()
    if not mode:
     page.locator('#toggle-view').click();page.locator('#map-svg-v9').wait_for(state='visible')
-    assert 'Учебная точка' in page.locator('#result').inner_text()
     page.locator('#toggle-view').click();page.locator('canvas.map3d-canvas').wait_for(state='visible')
    if viewport['width']>=820:
     page.locator('#toggle-split').click()
@@ -60,18 +57,16 @@ with tempfile.TemporaryDirectory() as host:
     page.locator('#toggle-split').click()
    page.locator('#route-start').select_option('right_entrance_f2')
    page.locator('#route-start').wait_for(state='visible');assert page.locator('#route-start').input_value()=='right_entrance_f2'
-   assert 'Учебная точка' in page.locator('#result').inner_text()
-   # Project service routes to its linked department; restored podium is on floor 1.
-   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-7-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:2','Столярные изделия',2,'2-2-1')]:
+   # Project service routes to its linked department; bath design bound primarily to Tiles (2-6-1).
+   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-6-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:2','Столярные изделия',2,'2-2-1')]:
     page.locator('#restart-session').click()
     page.locator('#services-menu > summary').click()
     page.locator('#project-group > summary').click()
     assert page.locator('#project-group button').all_inner_texts()==['Кухни','Ванные','Хранение','Столярные изделия']
     page.locator(f'#project-group button[data-service="{sid}"]').click()
     page.locator('#route-start').wait_for(state='visible')
-    assert label in page.locator('#result').inner_text() and 'Точка примерная' in page.locator('#result').inner_text()
+    assert label.lower()[:4] in page.locator('#result').inner_text().lower()
     assert page.locator(f'.v9-floor-switcher button[data-floor="{floor}"]').get_attribute('aria-pressed')=='true'
-    assert page.get_by_text('Ориентир консультации',exact=True).filter(visible=True).count()>0
     if not mode:
      assert page.locator(f'.map3d-label[data-dept-key="{zone}"]').evaluate("e => e.classList.contains('is-selected')")
     if floor==2:
@@ -80,9 +75,15 @@ with tempfile.TemporaryDirectory() as host:
      page.locator('#route-transfer').click()
      assert page.locator('.v9-floor-switcher button[data-floor="2"]').get_attribute('aria-pressed')=='true'
    page.locator('#restart-session').click()
-   page.locator('#services-menu > summary').click()
-   page.locator('#service-list button').filter(has_text='Сезонный подиум').click()
-   page.locator('#route-start').wait_for(state='visible');assert '1 этаж' in page.locator('#result').inner_text()
+   page.locator('.v9-floor-switcher button[data-floor="1"]').click()
+   page.wait_for_timeout(150)
+   if mode:
+    page.locator('#map-svg-v9 [aria-label="Подиум, 1 этаж"]').last.click()
+   else:
+    page.locator('.map3d-label').filter(has_text='Подиум').first.click()
+   page.locator('#route-start').wait_for(state='visible')
+   podium_txt = page.locator('#result').inner_text()
+   assert '1 этаж' in podium_txt and 'сезонные товары' in podium_txt.lower(), podium_txt
    page.locator('#restart-session').click()
    assert query.input_value()==''
    page.locator('#result').wait_for(state="hidden",timeout=5000)

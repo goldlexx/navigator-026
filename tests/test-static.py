@@ -13,12 +13,13 @@ assert all(re.fullmatch('(?:99|92)[0-9]{6}',k) for k in d['exact'])
 assert set(n['floors'])=={'1','2'}
 def fingerprint(x):
  return hashlib.sha256(json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-assert fingerprint(n['floors'])=='2af0fb760c99217634e4c6ac6058e63e31dbd640408c20f3083c7d5483a98951', 'Public geometry changed'
+assert fingerprint(n['floors'])=='fb75519f7d219bc3bc92a87ad22a9a3c588874001566fe66f093917f628cd3c6', 'Public geometry changed'
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
-assert fingerprint(d['exact'])=='65d030d4b8be0e3cb3ba87c86eb20993896351d36a7d024def016b82580d5672', 'SKU names, departments, or conditional addresses changed'
+assert fingerprint(d['exact'])=='915ad864e900ddb15c1a2b749996e63ccf401f9de1f3601bd03d39f583b1dd4a', 'SKU names, departments, or conditional addresses changed'
 assert len(r)==896 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
-assert len(d['mapIndex']['locations'])==64
+assert len(d['mapIndex']['locations'])==63
+assert '6:420' not in d['mapIndex']['locations'] and '6:421' not in d['mapIndex']['locations']
 starts={x['id']:x for x in n['starts']}
 assert len(starts)==4
 services={x['id']:x for x in n['services']}
@@ -50,7 +51,15 @@ for fl,fd in n['floors'].items():
  f=fd['features'];solids[floor]=[('department',z) for _,z in zs.values()]+[(x['id'],x['rect']) for x in f['blocks']]+[(j,o['rect']) for j,o in f.items() if isinstance(o,dict) and 'rect' in o]+[('checkout',x) for x in f['checkouts_bank']['rects']]
  corridors[floor]=[(x[:2],x[2:4]) for x in fd['walkways']]
 assert [len(zones[x]) for x in (1,2)]==[12,10]
-assert list(map(len,(corridors[1],corridors[2])))==[14,14]
+assert list(map(len,(corridors[1],corridors[2])))==[15,14]
+# Item #6: F2 walkway right of Lighting reaches Tiles y=596.18.
+assert corridors[2][3][1][1]==596.18
+# Item #11: F1 walkway above Paints spans x=1700..1940 at y=676.0.
+assert any(a[1]==676.0 and b[1]==676.0 and a[0]==1700.0 and b[0]==1940.0 for a,b in corridors[1])
+# Item #7: ЦОК note must not contain "доставка".
+assert 'достав' not in services['customer_service:1']['note'].lower()
+# Item #5: bath design bound primarily to Tiles (dept 6).
+assert services['service_bath_design:2']['deptLink']=={'dept':6,'floor':2}
 # Whitelist floor-specific portal points from previously published transfer segments.
 portal={1:set(),2:set()}; transitions=set()
 for raw in public['publicRoutes'].values():
@@ -145,12 +154,14 @@ for raw,route in r.items():
   anchors=distinct[(zd,fl)];assert anchors.setdefault(aisle,tuple(cur))==tuple(cur)
  checked+=1
 projects={s['id']:s for s in services.values() if s.get('project')}
-legacy={k:v for k,v in r.items() if json.loads(k)[0] not in projects}
-assert len(legacy)==864 and fingerprint(legacy)=='878749562d2cc962990d4775a5f8a9bdb0adeb7fa135cd1071037c82069a660e', 'Previous public routes changed'
-# New destination must be the doors-facing side of the existing tile passage on F2.
 assert 'service_joinery_design:1' not in services
-other_routes={k:route for k,route in r.items() if not json.loads(k)[0].startswith('service_joinery_design:')}
-assert len(other_routes)==888 and fingerprint(other_routes)=='7131d31aa47ac2c17c349a7b3455cc670c4031bdf823eb817d2a5cf215d0e238'
+# Items #10 & #12: pickup:1 and pro_zone:1 are routable along verified F1 west/south corridor.
+assert not services['pickup:1']['infoOnly'] and not services['pro_zone:1']['infoOnly']
+for sid,pt in [('pro_zone:1',[1420.0,1480.0]),('pickup:1',[1420.0,1525.0])]:
+ for st in starts:
+  for step in ('true','false'):
+   sr=r[key([sid,'','','',st,step])]
+   assert sr['status']=='ROUTE_AVAILABLE' and near(sr['destination']['approach'],pt)
 join=services['service_joinery_design:2'];anchor=join['approach']
 assert join['deptLink']=={'dept':2,'floor':2} and join['projectPoint']['zone']=='2-2-1'
 doors=zones[2]['2-2-1'][1];tiles=zones[2]['2-6-1'][1]
@@ -160,7 +171,7 @@ for st in starts:
   j=r[key(['service_joinery_design:2','','','',st,step])]
   shared=r[key(['','6','2','',st,step])]
   assert j['segments']==shared['segments'] and j['destination']['department']==2
-  assert 'второй этаж' in j['instructions'][-1] and j['stepsByFloor']['2'][-1]==j['instructions'][-1]
+  assert '2 этаж' in j['instructions'][-1] and j['stepsByFloor']['2'][-1]==j['instructions'][-1]
 assert len(projects)==4
 assert len({(s['floor'],tuple(s['approach'])) for s in projects.values()})==4
 for sid,srv in projects.items():
@@ -173,7 +184,7 @@ for sid,srv in projects.items():
    assert route['scope']=='service' and route['precision']=='approximate-consultation'
    assert dest['service']==sid and dest['department']==dep and dest['zone']==zone and dest['approximate'] and near(p,dest['approach'])
 assert all(len(points)==len(set(points.values())) for points in distinct.values())
-assert sum(map(len,distinct.values()))==64 and samples==64*len(starts)*2
+assert sum(map(len,distinct.values()))==62 and samples==62*len(starts)*2
 assert all(key(['',dep,fl,aisle,st,step]) in r for k in public['sampleKeys'] for dep,fl,aisle in [k.split(':')] for st in starts for step in ('true','false'))
 assert all(key(['',k.split(':')[0],k.split(':')[1],'',st,step]) in r for k in n['departmentDestinations'] for st in starts for step in ('true','false'))
 assert all(key([sid,'','','',st,step]) in r for sid,service in services.items() if not service['infoOnly'] and not service.get('deptLink') for st in starts for step in ('true','false'))

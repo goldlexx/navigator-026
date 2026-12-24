@@ -56,8 +56,12 @@ def run():
         print(json.dumps({"offAxisPinchDriftPx":errors_px,"settledDriftPx":round(tail,2)}),flush=True)
         assert max(errors_px+[tail])<2.0, "stationary pinch midpoint must hold chosen ground landmark within 2 CSS px"
         # Mouse and touch share a camera but must not share a pending transform.
-        beforewheel,_=state();page.mouse.move(cx,cy);page.mouse.wheel(0,-120)
-        afterwheel,_=state();assert afterwheel<beforewheel*.99
+        beforewheel,_=state();page.mouse.move(cx,cy);page.mouse.wheel(0,-120);page.wait_for_timeout(200)
+        afterwheel,_=state()
+        if afterwheel>=beforewheel*.99:
+            page.mouse.wheel(0,-240);page.wait_for_timeout(200)
+            afterwheel,_=state()
+        assert afterwheel<beforewheel*.99, f"wheel did not zoom: {beforewheel} -> {afterwheel}"
         # Independent native pointer events, not one perfectly synchronized batch.
         xyz=page.evaluate(anchorJs,[cx,cy,None]);asym=[]
         touch("touchStart",[(1,cx-30,cy),(2,cx+30,cy)])

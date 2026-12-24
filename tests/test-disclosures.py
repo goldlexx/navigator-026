@@ -30,7 +30,7 @@ with sync_playwright() as pw:
   choices=p.locator('#project-group button').all_inner_texts();assert choices==['Кухни','Ванные','Хранение','Столярные изделия']
   assert all(i['visible'] and i['hit'] for i in checks), checks
   box=p.locator('#service-list'); tree=box.locator('details > summary').all_inner_texts()
-  assert tree==['Проектные отделы','Кассы','Лифт','Траволаторы'],tree
+  assert tree==['Проектные отделы и консультации','Кассы','Лифт и траволаторы','Справочно (без маршрута)'],tree
   # Target last disclosure with touch after scrolling down; options have to be hit-testable above result.
   # Drag up within the native scroll container, and release on a target.
   cdp=p.context.new_cdp_session(p)
@@ -53,7 +53,7 @@ with sync_playwright() as pw:
      touch('touchMove',(x,y-j*13));p.wait_for_timeout(24)
     touch('touchEnd');p.wait_for_timeout(180)
    assert state(p,'#services-travelators > summary')['hit']
-  s=p.locator('#services-travelators > summary');s.tap();p.wait_for_timeout(120)
+  s=p.locator('#group-transfers > summary');s.tap();p.wait_for_timeout(120)
   last=[state(p,f'#services-travelators button:nth-child({i})') for i in [1,2]];assert all(i['visible'] and i['hit'] for i in last),last
   row['lower']=last;assert not p.locator('#project-group').evaluate('e=>e.open')
   p.locator('#services-checkouts_bank > summary').tap();p.wait_for_timeout(100)

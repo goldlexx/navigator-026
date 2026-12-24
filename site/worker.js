@@ -1,9 +1,9 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=974-stage6",
-  "./search-v95.js?v=974-stage6",
-  "./test-catalog-xlsx.js?v=974-test1"
+  "./query-parser.js?v=974-test2",
+  "./search-v95.js?v=974-test2",
+  "./test-catalog-xlsx.js?v=974-test2"
 );
 
 let engine;
@@ -21,6 +21,20 @@ let authorizedRoutes;
 const TEST_MODE = new URLSearchParams(self.location.search).get("test") === "1";
 let testCatalogActive = false;
 let demoDepartments = null;
+let genericLexicon = null;
+let cachedTestRecord = null;
+let cachedTestRegistry = null;
+
+async function getGenericLexicon() {
+  if (genericLexicon) return genericLexicon;
+  try {
+    const resp = await fetch("./lexicon-generic.json?v=974-test2", { signal: AbortSignal.timeout(5000) });
+    if (resp.ok) genericLexicon = await resp.json();
+  } catch {
+    genericLexicon = null;
+  }
+  return genericLexicon;
+}
 
 // Only bundled, verified public-plan polylines may be rendered on this plan.
 // Array order (especially route vertices and walking legs) matters; object key order does not.
@@ -103,6 +117,8 @@ onmessage = ({ data }) => {
   // TEMP TEST MODE (?test=1)
   if (TEST_MODE && data.type === "import-test-xlsx") { importTestXlsx(data.file); return; }
   if (TEST_MODE && data.type === "clear-test-xlsx") { clearTestXlsx(); return; }
+  if (TEST_MODE && data.type === "import-test-registry") { importTestRegistry(data.file); return; }
+  if (TEST_MODE && data.type === "clear-test-registry") { clearTestRegistry(); return; }
   if (data.type === "clear-import") {
     operation++; imported = false; testCatalogActive = false; generation = undefined; engine = undefined; initialized = false;
     Promise.resolve(refreshing).then(refresh); return;
@@ -141,34 +157,61 @@ async function importDemo(file) {
   }
 }
 // TEMP TEST MODE (?test=1): build search engine from parsed XLSX record, persist in IndexedDB, and activate.
-function buildTestEngine(record) {
+function mergeTestMapIndex(baseMapIndex, registry) {
+  const departments = { ...(baseMapIndex?.departments || {}) };
+  const locations = { ...(baseMapIndex?.locations || {}) };
+  if (registry?.locations) {
+    for (const [k, v] of Object.entries(registry.locations)) {
+      if (locations[k]) {
+        locations[k] = { ...locations[k], ...v, testImported: true, floor: v.floor ?? locations[k].floor ?? null };
+      } else {
+        locations[k] = { ...v, registryOnly: true };
+      }
+    }
+  }
+  return { departments, locations };
+}
+
+function buildTestEngine(record, lexData, registry) {
   const d = record && record.catalog;
   if (!record || record.schema !== "test-xlsx-v1" || !d?.exact || !d?.mapIndex?.departments || !Object.keys(d.exact).length) {
     throw new Error("Некорректные данные тестового каталога");
   }
+  const mergedMapIndex = mergeTestMapIndex(d.mapIndex, registry);
+  let cats = d.categories;
+  let familiesBySku = d.familiesBySku || null;
+  if (!Array.isArray(cats) || !cats.length) {
+    const syn = TestCatalogXlsx.buildSyntheticCategories(
+      d.exact, d.subgroups || {}, mergedMapIndex, d.periphery || null, d.expo || null, lexData
+    );
+    cats = syn.categories;
+    familiesBySku = syn.familiesBySku;
+  }
   const next = NavigatorSearchV95.create(
-    d.categories || [],
+    cats,
     d.exact,
     d.subgroups || {},
-    d.mapIndex,
+    mergedMapIndex,
     d.periphery || null,
     d.expo || null,
     null,
-    null,
+    lexData || null,
     cachedServices,
     null,
-    null
+    familiesBySku
   );
   next.setServices(cachedServices, directionZones);
-  return next;
+  return { engine: next, mapIndex: mergedMapIndex };
 }
 
-function activateTestRecord(record, ticket, prebuiltEngine) {
-  const next = prebuiltEngine || buildTestEngine(record);
+function activateTestRecord(record, ticket, prebuilt, registry) {
+  const built = prebuilt || buildTestEngine(record, genericLexicon, registry);
   imported = true;
   testCatalogActive = true;
-  engine = next;
-  generation = "test-xlsx-" + record.loadedAt + "-" + ticket;
+  cachedTestRecord = record;
+  cachedTestRegistry = registry || null;
+  engine = built.engine;
+  generation = "test-xlsx-" + record.loadedAt + "-" + ticket + (registry?.loadedAt ? "-" + registry.loadedAt : "");
   initialized = true;
   disconnected = false;
   postMessage({
@@ -179,21 +222,30 @@ function activateTestRecord(record, ticket, prebuiltEngine) {
     locatedCount: record.locatedCount,
     rowCount: record.rowCount,
     fileName: record.fileName,
+    registryLoaded: Boolean(registry),
+    registryLocCount: registry?.locCount || 0,
+    registrySignCount: registry?.signCount || 0,
     planVersion: PUBLIC_PLAN,
     generation,
     mode: "test-xlsx",
-    map: record.catalog.mapIndex,
-    signs: {},
+    map: built.mapIndex,
+    signs: registry?.signs || {},
   });
 }
 
 async function restoreTestCatalog() {
   const ticket = operation;
   try {
-    const saved = await TestCatalogXlsx.loadTestCatalog();
+    const [saved, reg, lex] = await Promise.all([
+      TestCatalogXlsx.loadTestCatalog(),
+      TestCatalogXlsx.loadTestRegistry().catch(() => null),
+      getGenericLexicon(),
+    ]);
     if (ticket !== operation) return;
+    cachedTestRegistry = reg || null;
     if (saved && saved.schema === "test-xlsx-v1" && saved.catalog?.exact && Object.keys(saved.catalog.exact).length) {
-      activateTestRecord(saved, ticket);
+      const built = buildTestEngine(saved, lex, reg);
+      activateTestRecord(saved, ticket, built, reg);
       return;
     }
   } catch {
@@ -206,14 +258,18 @@ async function importTestXlsx(file) {
   const ticket = ++operation;
   try {
     postMessage({ type: "test-catalog-progress", message: "Читаем и проверяем XLSX…" });
-    const record = await TestCatalogXlsx.parseXlsxCatalog(file, demoDepartments || TestCatalogXlsx.DEFAULT_DEPARTMENTS);
+    const [record, lex, reg] = await Promise.all([
+      TestCatalogXlsx.parseXlsxCatalog(file, demoDepartments || TestCatalogXlsx.DEFAULT_DEPARTMENTS),
+      getGenericLexicon(),
+      TestCatalogXlsx.loadTestRegistry().catch(() => cachedTestRegistry),
+    ]);
     if (ticket !== operation) return;
     // Build index before writing to IndexedDB so invalid/unindexable data never overwrites a working catalog.
-    const nextEngine = buildTestEngine(record);
+    const built = buildTestEngine(record, lex, reg);
     if (ticket !== operation) return;
     await TestCatalogXlsx.saveTestCatalog(record);
     if (ticket !== operation) return;
-    activateTestRecord(record, ticket, nextEngine);
+    activateTestRecord(record, ticket, built, reg);
   } catch (error) {
     if (ticket === operation) {
       postMessage({
@@ -221,6 +277,46 @@ async function importTestXlsx(file) {
         message: error && error.message ? error.message : "Не удалось импортировать XLSX",
       });
     }
+  }
+}
+
+async function importTestRegistry(file) {
+  const ticket = ++operation;
+  try {
+    if (!file || file.size > 8_000_000) throw new Error("Размер файла реестра превышает 8 МБ");
+    const reg = TestCatalogXlsx.parseTestRegistryJson(await file.text());
+    if (ticket !== operation) return;
+    await TestCatalogXlsx.saveTestRegistry(reg);
+    cachedTestRegistry = reg;
+    if (cachedTestRecord) {
+      const lex = await getGenericLexicon();
+      const built = buildTestEngine(cachedTestRecord, lex, reg);
+      activateTestRecord(cachedTestRecord, ticket, built, reg);
+    } else {
+      postMessage({
+        type: "test-catalog-progress",
+        message: `Реестр сохранён локально (${reg.locCount} адресов, ${reg.signCount} указателей). Загрузите XLSX.`,
+      });
+    }
+  } catch (error) {
+    if (ticket === operation) {
+      postMessage({
+        type: "test-catalog-error",
+        message: error && error.message ? error.message : "Не удалось загрузить реестр JSON",
+      });
+    }
+  }
+}
+
+async function clearTestRegistry() {
+  const ticket = ++operation;
+  try { await TestCatalogXlsx.deleteTestRegistry(); } catch {}
+  cachedTestRegistry = null;
+  if (ticket !== operation) return;
+  if (cachedTestRecord) {
+    const lex = await getGenericLexicon();
+    const built = buildTestEngine(cachedTestRecord, lex, null);
+    activateTestRecord(cachedTestRecord, ticket, built, null);
   }
 }
 
@@ -234,6 +330,7 @@ async function clearTestXlsx() {
   if (ticket !== operation) return;
   imported = false;
   testCatalogActive = false;
+  cachedTestRecord = null;
   generation = undefined;
   engine = undefined;
   initialized = false;

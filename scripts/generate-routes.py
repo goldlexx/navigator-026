@@ -88,7 +88,7 @@ def hydrate(r,key,zone,reason=''):
   r['precision']='sample-aisle' if reason=='sample' else 'department'
   if reason=='sample':d['aisle']=int(aisle);d['demoOnly']=True;d['zone']=zone
   elif aisle:r['requestedAisle']=int(aisle)
- else:name=services[svc]['name'];r['scope']='service';r['precision']='service'
+ else:name=services[svc]['name'];r['scope']='service';r['precision']='service';d['service']=svc
  steps=[];by={}
  for seg in r['segments']:
   if seg['kind']=='walk':t='Следуйте по линии на демонстрационной схеме.'
@@ -96,8 +96,10 @@ def hydrate(r,key,zone,reason=''):
   steps.append(t);by.setdefault(str(seg['floor']),[]).append(t)
  t=f"Цель: {name}, {d['floor']} этаж."
  if reason=='sample':t+=f' Демо-аллея {aisle}: условная точка, не фактическая выкладка.'
- elif svc=='customer_service:1':t+=' Линия заканчивается у правого входа, не у стойки.'
- elif svc=='podium:1':t+=' Демонстрационный подход на проходе перед подиумом.'
+ elif svc=='customer_service:1':t+=' Центр обслуживания клиентов справа от правого входа (возврат, обмен, сервисный центр).'
+ elif svc=='podium:1':t+=' Актуальные сезонные товары.'
+ elif svc=='pickup:1':t+=' Выйдите через левый вход, поверните направо вдоль здания и пройдите мимо «Отдела ПРО» ещё около 5 метров.'
+ elif svc=='pro_zone:1':t+=' Пройдите прямо вдоль линии касс до левого входа — отдел слева от входа.'
  steps.append(t);by.setdefault(str(d['floor']),[]).append(t);r['instructions']=steps;r['stepsByFloor']=by
  return r
 routes={};put=lambda key,route:routes.__setitem__(json.dumps(key,ensure_ascii=False,separators=(',',':')),route)
@@ -148,6 +150,28 @@ p=[cx,min(ys)];assert p[1]==cash[1] and p[1]-rect[3]<=32
 for start in starts:
  for step in ['false','true']:
   r=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}']);extend(r,p);k=['podium:1','','','',start,step];put(k,hydrate(r,k,None))
+# Pro zone (along checkout line to west corridor [1420, 1480]) and Pickup (left exit waypoint [1420, 1525]).
+pro_anchor=[1420.0,1480.0]
+left_exit=[1420.0,1525.0]
+for start in starts:
+ for step in ['false','true']:
+  if start=='left_entrance_f1':
+   r=copy.deepcopy(ref[f'1:1::left_entrance_f1:{step}'])
+   r['segments']=[{'floor':1,'kind':'walk','points':[left_exit.copy(),pro_anchor.copy()]}]
+   r['destination']={'aisle':None,'approach':pro_anchor.copy(),'department':0,'floor':1}
+   r['alreadyNear']=False
+   rp=copy.deepcopy(r)
+   rp['segments']=[]
+   rp['destination']={'aisle':None,'approach':left_exit.copy(),'department':0,'floor':1}
+   rp['alreadyNear']=True
+  else:
+   r=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}'])
+   r['destination']['department']=0
+   extend(r,pro_anchor.copy())
+   rp=copy.deepcopy(r)
+   extend(rp,left_exit.copy())
+  k=['pro_zone:1','','','',start,step];put(k,hydrate(r,k,None))
+  kp=['pickup:1','','','',start,step];put(kp,hydrate(rp,kp,None))
 # Consultation anchors are explicitly approximate, never a desk or stock address.
 # Existing named polygons and passage endpoints are the only geometry inputs.
 def dept_approach(dep,fl):
@@ -158,7 +182,7 @@ def center_y(z):
 
 tile=zones[2,6][0];bath=zones[2,7][0]
 assert tile['rect'][2]==bath['rect'][2] and tile['rect'][3]<=bath['rect'][1]
-p_bath=[dept_approach(7,2)[0],(tile['rect'][3]+bath['rect'][1])/2]
+p_bath=[dept_approach(6,2)[0],776.0]
 # The existing public tile approach lies on the shared aisle opposite the
 # second-floor door display. Reuse its exact, tested walking traces; it is
 # an approximate consultation landmark, not an asserted staff-desk location.
@@ -172,30 +196,32 @@ old_joinery='service_joinery_design:1'
 nav['services']=[s for s in nav['services'] if s['id']!=old_joinery]
 services.pop(old_joinery,None)
 projects=[
- ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Ориентир — отдел «Кухни», ближе к аллее 86. Точное положение аллеи и места консультации на схеме не подтверждено.'),
- ('service_bath_design:2','Ванные',7,2,bath['id'],p_bath,'Ориентир — граница отделов плитки и сантехники.'),
- ('service_storage_design:2','Хранение',14,2,nav['directionZones']['2:14'],dept_approach(14,2),'Ориентир — отдел «Хранение» на втором этаже.'),
- ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Ориентир — второй этаж, у зоны «Двери» со стороны отдела плитки.')]
+ ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Консультация по проектированию и установке кухонь — в отделе «Кухни» (2 этаж).'),
+ ('service_bath_design:2','Ванные',6,2,tile['id'],p_bath,'Проектирование ванной комнаты — в отделе «Плитка» (2 этаж), рядом с отделом «Сантехника».'),
+ ('service_storage_design:2','Хранение',14,2,nav['directionZones']['2:14'],dept_approach(14,2),'Консультация по системам хранения и гардеробным — в отделе «Хранение» (2 этаж).'),
+ ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Консультация по столярным изделиям и дверям — на 2 этаже, в начале отдела «Двери» со стороны отдела «Плитка».')]
 for sid,label,dep,fl,zone,approach,landmark in projects:
  if sid not in services:
   name,alias={'service_storage_design:2':('Проектная консультация по хранению','проект хранения'),'service_joinery_design:2':('Проектная консультация по столярным изделиям','проект столярных изделий')}[sid]
   services[sid]={'id':sid,'name':name,'aliases':[alias],'deptLink':{'dept':dep,'floor':fl},'floor':fl,'feature':None,'infoOnly':False}
   nav['services'].append(services[sid])
- svc=services[sid];note=landmark+' Точка примерная; маршрут заканчивается в проходе.'
- svc.update(menuLabel=label,project=True,approximate=True,approach=approach,note=note,
+ svc=services[sid];note=landmark
+ svc.update(menuLabel=label,project=True,approximate=True,approach=approach,note=note,deptLink={'dept':dep,'floor':fl},
             projectPoint=dict(floor=fl,zone=zone,approach=approach,approximate=True,landmark=landmark))
+ if sid=='service_bath_design:2': svc['extraDepts']=[7]
  for start in starts:
   for step in ['false','true']:
    k=[sid,'','','',start,step]
-   approach_dep=6 if sid=='service_joinery_design:2' else dep
+   approach_dep=6 if sid in ('service_joinery_design:2','service_bath_design:2') else dep
    r=copy.deepcopy(ref[f'{approach_dep}:{fl}::{start}:{step}'])
-   r['destination']['department']=dep # the shared aisle serves doors, not the tile department
+   r['destination']['department']=dep
    extend(r,approach);r=hydrate(r,k,zone);r['precision']='approximate-consultation'
    r['destination'].update(zone=zone,departmentName=names[fl,dep],approximate=True,service=sid)
    t=f'{label}, {fl} этаж. {note}';r['instructions'][-1]=t;r['stepsByFloor'][str(fl)][-1]=t
    put(k,r)
 cat['mapIndex']['zoneByAisle']=sample_zone
-for v in cat['mapIndex']['locations'].values():v['sampleOnly']=True
+for lk,v in cat['mapIndex']['locations'].items():
+ v['sampleOnly']=lk!='6:74'
 catbytes=encode(cat);sha=hashlib.sha256(catbytes).hexdigest();version.update(id='demo-'+sha[:16],sha256=sha,planVersion=plan,routeSha256=hashlib.sha256(encode(routes)).hexdigest())
 arts={'catalog.json':catbytes,'version.json':encode(version),'navigation.json':encode(nav),'routes.json':encode(routes)}
 if __name__=='__main__':

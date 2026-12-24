@@ -13,15 +13,23 @@ const DEPT_HEIGHT = 1.80;
 const DEPT_RADIUS = 0.28;
 const DEPT_ACTIVE_LIFT = 0.56;
 
-// Harmonious 7-family architectural palette for the 15 departments (shared with 2D SVG)
+// Harmonious distinct pastel architectural palette for all 15 departments (shared with 2D SVG)
 const DEPARTMENT_COLORS = new Map([
-  ...[1, 2, 5].map(id => [id, 0xebe3d7]),    // Строительные материалы, Столярные/Двери, Напольные
-  ...[3, 4, 10].map(id => [id, 0xdfe4ee]),   // Электротовары, Инструменты, Скобяные
-  ...[7, 8].map(id => [id, 0xd8e9ef]),       // Сантехника, Водоснабжение
-  [9, 0xdcead8],                             // Сад
-  ...[6, 13].map(id => [id, 0xece0d8]),      // Плитка, Освещение
-  ...[11, 12].map(id => [id, 0xeae0eb]),     // Краски, Декор
-  ...[14, 15].map(id => [id, 0xdceae4]),     // Хранение, Кухни
+  [1, 0xe8d8c3],   // Строительные материалы
+  [2, 0xe5cfb8],   // Столярные / Двери
+  [3, 0xcfdcf2],   // Электротовары
+  [4, 0xd8d5f0],   // Инструменты
+  [5, 0xeadcc8],   // Напольные покрытия
+  [6, 0xefd6c8],   // Плитка
+  [7, 0xc9e4ec],   // Сантехника
+  [8, 0xcbe5ee],   // Водоснабжение
+  [9, 0xcde5c8],   // Сад
+  [10, 0xc9d8e8],  // Скобяные изделия
+  [11, 0xe6d2eb],  // Краски
+  [12, 0xebd4e3],  // Декор
+  [13, 0xf2dfbe],  // Освещение
+  [14, 0xcbe6dc],  // Хранение
+  [15, 0xd2e8dc],  // Кухни
 ]);
 
 // Visual framing/lighting presets (keep b as primary calibrated studio preset)
@@ -818,13 +826,13 @@ export class StoreMap3DV94 {
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
     this.controls.screenSpacePanning = false;
-    this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    this.controls.touches.TWO = null;
     this.controls.minAzimuthAngle = -Math.PI / 4;
     this.controls.maxAzimuthAngle = Math.PI / 5;
     this.controls.minZoom = 0.75;
-    this.controls.maxZoom = 4;
-    this.controls.minDistance = 22;
-    this.controls.maxDistance = 240;
+    this.controls.maxZoom = 8;
+    this.controls.minDistance = 10;
+    this.controls.maxDistance = 420;
     this.controls.addEventListener("change", () => this._invalidate());
     this.controls.maxPolarAngle = 1.02;
     this.controls.minPolarAngle = 0.22;
@@ -858,7 +866,7 @@ export class StoreMap3DV94 {
     for (const color of new Set(DEPARTMENT_COLORS.values())) {
       const material = this._deptMatBase.clone();
       material.color.setHex(color);
-      material.roughness = 0.68;
+      material.roughness = 0.58;
       material.userData.shared = true;
       this._deptColorMats.set(color, material);
     }
@@ -903,8 +911,18 @@ export class StoreMap3DV94 {
       roughness: 0.52,
       metalness: 0.02,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.14,
       depthWrite: false,
+    });
+    this._podiumMat = new THREE.MeshStandardMaterial({
+      color: 0xf4ead2,
+      roughness: 0.48,
+      metalness: 0.02,
+    });
+    this._proZoneMat = new THREE.MeshStandardMaterial({
+      color: 0xdce7f2,
+      roughness: 0.48,
+      metalness: 0.02,
     });
     this._aoMat = new THREE.MeshBasicMaterial({
       map: this._aoTex,
@@ -912,7 +930,7 @@ export class StoreMap3DV94 {
       depthWrite: false,
       opacity: 0.48,
     });
-    [this._deptMatBase, this._deptMatDimmed, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._parapetMat, this._capMat, this._aoMat].forEach(m => {
+    [this._deptMatBase, this._deptMatDimmed, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._parapetMat, this._capMat, this._podiumMat, this._proZoneMat, this._aoMat].forEach(m => {
       m.userData = { shared: true };
     });
     this._capDummy = new THREE.Object3D();
@@ -993,6 +1011,134 @@ export class StoreMap3DV94 {
 
   _bindEvents() {
     const dom = this.renderer.domElement;
+    // Canvas and POI labels are siblings. Handle 2-finger pinch/pan/rotate on host
+    // so both contacts stay tracked even when one starts over a label.
+    const contacts = new Map();
+    let gesture = false;
+    let pair = null;
+    let frame = 0;
+    const measure = () => {
+      const [a, b] = contacts.values();
+      return {
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+        span: Math.hypot(b.x - a.x, b.y - a.y),
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+      };
+    };
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const ground = (m, pane) => {
+      const rect = dom.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        (m.x - rect.left - pane.left) * 2 / pane.width - 1,
+        1 - (m.y - rect.top - pane.top) * 2 / pane.height
+      );
+      const cam = this.camera;
+      const oldAspect = cam.aspect;
+      if (cam.isPerspectiveCamera) cam.aspect = pane.width / Math.max(1, pane.height);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld(true);
+      ray.setFromCamera(ndc, cam);
+      if (cam.isPerspectiveCamera) cam.aspect = oldAspect;
+      cam.updateProjectionMatrix();
+      return ray.ray.intersectPlane(plane, new THREE.Vector3());
+    };
+    const startPair = () => {
+      if (contacts.size !== 2) return null;
+      const m = measure();
+      const hit = this._paneAtClient(m.x, m.y);
+      if (!hit || m.span < 12) return null;
+      const anchor = ground(m, hit.pane);
+      if (!anchor) return null;
+      return {
+        ...m,
+        anchor,
+        pane: hit.pane,
+        target: this.controls.target.clone(),
+        offset: this.camera.position.clone().sub(this.controls.target),
+        zoom: this.camera.zoom,
+      };
+    };
+    const applyPair = () => {
+      frame = 0;
+      if (!pair || contacts.size !== 2) return;
+      const m = measure();
+      const cam = this.camera;
+      const controls = this.controls;
+      const factor = m.span / pair.span;
+      if (factor < 0.05) return;
+      const delta = Math.atan2(Math.sin(m.angle - pair.angle), Math.cos(m.angle - pair.angle));
+      // Ignore slight angular wobble of a normal pinch; beyond band rotation is continuous.
+      const turn = Math.sign(delta) * Math.max(0, Math.abs(delta) - Math.PI / 30);
+      const phi = Math.atan2(pair.offset.x, pair.offset.z);
+      const angle = THREE.MathUtils.clamp(phi - turn, controls.minAzimuthAngle, controls.maxAzimuthAngle);
+      const offset = pair.offset.clone().applyAxisAngle(cam.up, angle - phi);
+      if (cam.isOrthographicCamera) cam.zoom = THREE.MathUtils.clamp(pair.zoom * factor, controls.minZoom, controls.maxZoom);
+      else offset.setLength(THREE.MathUtils.clamp(offset.length() / factor, controls.minDistance, controls.maxDistance));
+      controls.target.copy(pair.target);
+      cam.position.copy(pair.target).add(offset);
+      cam.lookAt(controls.target);
+      cam.updateProjectionMatrix();
+      const at = ground(m, pair.pane);
+      if (at) {
+        const shift = pair.anchor.clone().sub(at);
+        cam.position.add(shift);
+        controls.target.add(shift);
+      }
+      this._boundPan();
+      controls.update();
+      this._invalidate();
+    };
+    this._inputAbort?.abort();
+    this._inputAbort = new AbortController();
+    const opts = { signal: this._inputAbort.signal };
+    this.host.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch") {
+        if (!contacts.size) gesture = false;
+        contacts.set(e.pointerId, { x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY });
+        if (contacts.size > 1) gesture = true;
+        this.controls.enableDamping = false;
+        this._camGoalPos = this._camGoalTarget = null;
+        this._routeMotionUntil = 0;
+        pair = startPair();
+      } else {
+        gesture = false;
+      }
+      if (e.target !== this.host && e.target.setPointerCapture) {
+        try { e.target.setPointerCapture(e.pointerId); } catch {}
+      }
+    }, opts);
+    this.host.addEventListener("pointermove", e => {
+      const p = contacts.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX; p.y = e.clientY;
+      if (Math.hypot(p.x - p.ox, p.y - p.oy) > 7) gesture = true;
+      if (gesture) this._manualTouchView = true;
+      if (contacts.size !== 2) return;
+      if (!pair) pair = startPair();
+      if (pair && !frame) frame = requestAnimationFrame(applyPair);
+    }, opts);
+    const release = e => {
+      if (!contacts.has(e.pointerId)) return;
+      if (frame) { cancelAnimationFrame(frame); applyPair(); }
+      contacts.delete(e.pointerId);
+      pair = startPair();
+      if (!contacts.size) this.controls.enableDamping = true;
+    };
+    this._inputAbort.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
+    this.host.addEventListener("pointerup", release, opts);
+    this.host.addEventListener("pointercancel", release, opts);
+    this.host.addEventListener("click", e => {
+      if (gesture && e.detail !== 0) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, { ...opts, capture: true });
+    this.host.addEventListener("wheel", e => {
+      if (this.active && e.target !== dom) {
+        e.preventDefault();
+        this.zoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12);
+      }
+    }, { ...opts, passive: false });
+
     dom.addEventListener("pointerdown", e => {
       this._pointerDown = { x: e.clientX, y: e.clientY };
     });
@@ -1091,7 +1237,9 @@ export class StoreMap3DV94 {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     if (w < 10 || h < 10) return;
-    const changed = w !== this._viewWidth || h !== this._viewHeight;
+    const prevW = this._viewWidth;
+    const prevH = this._viewHeight;
+    const changed = w !== prevW || h !== prevH;
     this._viewWidth = w;
     this._viewHeight = h;
     this.camera.aspect = w / h;
@@ -1112,7 +1260,8 @@ export class StoreMap3DV94 {
       this._splitPanes = this._computeSplitPanes();
       this._updateSplitBridgeUI();
     }
-    if (changed && reframe && this.active) {
+    const keepTouchFrame = this._manualTouchView && w === prevW && Math.abs(h - (prevH || h)) < 140;
+    if (changed && reframe && this.active && !keepTouchFrame) {
       this._applyCameraGoal(this._goalCameraForMode(this.floorMode), false);
     }
     this._invalidate();
@@ -1212,9 +1361,10 @@ export class StoreMap3DV94 {
         const cx = toWorldX((l + r) / 2);
         const cz = toWorldZ((t + b) / 2);
         const h = DEPT_HEIGHT * 0.90;
+        const blkMat = blk.id === "podium" ? this._podiumMat : blk.id === "pro_zone" ? this._proZoneMat : this._featureMat;
         const mesh = new THREE.Mesh(
           new RoundedBoxGeometry(w, h, d, 3, Math.min(DEPT_RADIUS, h * 0.2)),
-          this._featureMat
+          blkMat
         );
         mesh.position.set(cx, h / 2 + 0.03, cz);
         mesh.castShadow = true;
@@ -1559,8 +1709,8 @@ export class StoreMap3DV94 {
           kind: "service",
           service: `travelators:${fl}`,
           wx: toWorldX((feats.travelators.rect[0] + feats.travelators.rect[2]) / 2),
-          wy: 2.3,
-          wz: toWorldZ((feats.travelators.rect[1] + feats.travelators.rect[3]) / 2) - (fl === 2 ? 1.1 : 0.45),
+          wy: 2.85,
+          wz: toWorldZ(feats.travelators.rect[1] - 18),
           priority: 80,
         });
       }
@@ -1698,7 +1848,8 @@ export class StoreMap3DV94 {
     for (const [fkey, mesh] of this.featureMeshes) {
       const [fid, fl] = fkey.split(":");
       const isSel = this.selectedDept?.feature === fid && String(this.selectedDept?.floor) === fl;
-      mesh.material = isSel ? this._deptMatActive : this._featureMat;
+      const baseMat = fid === "podium" ? this._podiumMat : fid === "pro_zone" ? this._proZoneMat : this._featureMat;
+      mesh.material = isSel ? this._deptMatActive : baseMat;
     }
     for (const item of this.labelItems) {
       const department = item.zone && this.deptMeshes.get(item.zone);
@@ -2086,6 +2237,7 @@ export class StoreMap3DV94 {
 
     this._resize(false);
     this._buildRoute();
+    this._manualTouchView = false;
     this._applyCameraGoal(this._goalCameraForMode(next), animate);
     this.renderer.shadowMap.needsUpdate = true;
     this._floorFade?.cancel();
@@ -2146,6 +2298,7 @@ export class StoreMap3DV94 {
   }
 
   reset(animate = true) {
+    this._manualTouchView = false;
     this.camera.zoom = 1;
     this.camera.updateProjectionMatrix();
     this._applyCameraGoal(this._goalCameraForMode(this.floorMode), animate);
@@ -2214,6 +2367,25 @@ export class StoreMap3DV94 {
     const split = this.floorMode === "both" && this._splitPanes;
 
     const placedByPane = { 1: [], 2: [] };
+    // Reserve screen area around the active blue destination marker so labels never overlap it (Item #25).
+    if (this.markerMeshes.approachPin && this.routeData?.destination?.approach) {
+      const df = this.routeData.destination.floor;
+      const fg = this.floorGroups[df];
+      if (fg?.visible) {
+        const pane = split ? this._splitPanes[df] : { left: 0, top: 0, width: w, height: h };
+        if (split) {
+          this.camera.aspect = pane.width / Math.max(1, pane.height);
+          this.camera.updateProjectionMatrix();
+        }
+        const [ax, az] = this.routeData.destination.approach;
+        this._projVec.set(toWorldX(ax), fg.position.y + 1.2, toWorldZ(az)).project(this.camera);
+        if (this._projVec.z >= -1 && this._projVec.z <= 1) {
+          const px = pane.left + (this._projVec.x * 0.5 + 0.5) * pane.width;
+          const py = pane.top + (-this._projVec.y * 0.5 + 0.5) * pane.height;
+          placedByPane[df].push([px - 28, py - 34, px + 28, py + 24]);
+        }
+      }
+    }
     const sorted = [...this.labelItems].sort((a, b) => {
       const aSel = a.el.classList.contains("is-selected") ? 100 : 0;
       const bSel = b.el.classList.contains("is-selected") ? 100 : 0;

@@ -652,7 +652,7 @@
       if (typeof rawName !== "string" || !rawName.trim()) {
         throw new Error(`Строка ${line}. Не заполнено наименование`);
       }
-      const name = rawName;
+      const name = rawName.replace(/\s+/g, " ").trim();
       if ([address, addrType, alleyType].some(v => v !== null && typeof v !== "string")) {
         throw new Error(`Строка ${line}. Поля адреса и его типа должны быть текстом`);
       }
@@ -824,15 +824,278 @@
     }
   }
 
+  const REGISTRY_KEY = "registry-v1";
+  const SYNTH_STOP = new Set([
+    "для", "под", "над", "без", "при", "или", "это", "все", "его", "она", "они",
+    "новый", "новая", "новое", "белый", "белая", "черный", "черная", "серый", "серая",
+    "красный", "синий", "зеленый", "желтый", "матовый", "глянцевый", "комплект", "набор",
+  ]);
+
+  function expandHeadToken(raw, erpAbbrev) {
+    const clean = String(raw || "").toLowerCase().replace(/ё/g, "е").replace(/^[^a-zа-я0-9]+|[^a-zа-я0-9]+$/g, "");
+    if (!clean) return "";
+    if (erpAbbrev && Object.prototype.hasOwnProperty.call(erpAbbrev, clean)) {
+      return String(erpAbbrev[clean]).split(/\s+/)[0];
+    }
+    return clean;
+  }
+
+  function capitalizeRu(str) {
+    const s = String(str || "").trim();
+    if (!s) return "";
+    return s[0].toUpperCase() + s.slice(1);
+  }
+
+  function extractHeadLabel(title, erpAbbrev, dept) {
+    const stripped = String(title || "").replace(/^[!_\s\-./]+/, "");
+    const parts = stripped.split(/[\s,;()]+/).filter(Boolean);
+    const low0 = (parts[0] || "").toLowerCase().replace(/ё/g, "е");
+    // Dept-scoped ERP head abbreviations (zero false positives like "25 кг" outside Tile dept).
+    if (dept === 6) {
+      if (/^(?:кг|кер\.?гр\.?|кер\.?гранит|керамогранит)(?:\d|$)/.test(low0)) return "керамогранит";
+      if (/^пл(?:\d|\.)|^пл$/.test(low0)) return "плитка";
+      if (/^моз(?:\.|$)/.test(low0)) return "мозаика";
+      if (/^эпокс/.test(low0)) return "эпоксидная затирка";
+    } else if (dept === 5) {
+      if (/^лам(?:\.|$)/.test(low0)) return "ламинат";
+      if (/^лин(?:\.|$)/.test(low0)) return "линолеум";
+      if (/^ковр\/п/.test(low0)) return "ковровое покрытие";
+      if (/^spc$/i.test(low0)) return "кварцвинил";
+    } else if (dept === 4) {
+      if (/^дрель-шур/.test(low0) || /^шур(?:\.|$)/.test(low0)) return "шуруповерт";
+      if (/^наб\.?$/.test(low0)) return "набор";
+    } else if (dept === 7 || dept === 15) {
+      if (/^смес(?:\.|ит|$)/.test(low0)) return "смеситель";
+    }
+    for (let i = 0; i < Math.min(parts.length, 4); i++) {
+      const tok = expandHeadToken(parts[i], erpAbbrev);
+      if (!tok || tok.length < 2 || /^\d/.test(tok) || SYNTH_STOP.has(tok)) continue;
+      if (/^[а-яa-z]+$/.test(tok)) return tok;
+    }
+    return parts[0] ? expandHeadToken(parts[0], erpAbbrev) : "";
+  }
+
+  function aggregateLocations(rows, mapIndex, departments, dept) {
+    let located = 0;
+    let inStock = 0;
+    const locCounts = new Map();
+    const pCounts = new Map();
+    const eCounts = new Map();
+    const navs = [];
+    for (const r of rows) {
+      if (r.e[2].length) located++;
+      if ((r.tier || 0) > 0) inStock++;
+      for (const [aisle, floor] of r.e[2]) {
+        const reg = mapIndex?.locations?.[`${dept}:${aisle}`];
+        const effFloor = floor ?? (reg && reg.floor ? reg.floor : null);
+        const k = `${aisle}:${effFloor}`;
+        if (!locCounts.has(k)) locCounts.set(k, { aisle, floor: effFloor, count: 0 });
+        locCounts.get(k).count++;
+      }
+      for (const pl of r.p || []) pCounts.set(pl.zone, (pCounts.get(pl.zone) || 0) + 1);
+      for (const ex of r.x || []) {
+        if (!eCounts.has(ex.key)) eCounts.set(ex.key, { ...ex, count: 0 });
+        eCounts.get(ex.key).count++;
+      }
+      if (r.nav) navs.push(r.nav);
+    }
+    const locs = [...locCounts.values()]
+      .sort((a, b) => b.count - a.count || String(a.aisle).localeCompare(String(b.aisle), undefined, { numeric: true }))
+      .map(l => ({ ...(mapIndex?.locations?.[`${dept}:${l.aisle}`] || {}), ...l, share: located ? l.count / located : 0 }));
+    const vis = locs.filter(l => l.count >= 2 && (l.share >= 0.15 || l.count >= locs[0].count * 0.4));
+    const locations = vis.length ? vis : locs.slice(0, 1);
+    const otherLocations = locs.filter(l => !locations.includes(l));
+    const peripheryLocations = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
+    const expoLocations = [...eCounts.values()].sort((a, b) => b.count - a.count);
+    const nav = navs.find(n => n.kind === "K") || navs.find(n => n.kind === "P") || navs.find(n => n.kind === "expo") || { kind: "none", key: null };
+    return {
+      count: rows.length,
+      located,
+      inStockCount: inStock,
+      inStockShare: rows.length ? +(inStock / rows.length).toFixed(4) : 0,
+      locations,
+      otherLocations,
+      peripheryLocations,
+      expoLocations,
+      signLocations: [],
+      primary: locs.length > 0 && locs[0].count >= 2 && locs[0].share >= 0.6 && located / rows.length >= 0.5,
+      navigation: nav,
+    };
+  }
+
+  function buildSyntheticCategories(exact, subgroups, mapIndex, periphery, expo, lexData) {
+    const erpAbbrev = lexData?.erpAbbrev || {};
+    const departments = mapIndex?.departments || DEFAULT_DEPARTMENTS;
+    const bySub = new Map();
+    const pBySku = periphery?.bySku || {};
+    const xBySku = expo?.bySku || {};
+    const navBySku = expo?.navigation || {};
+    const tierBySku = expo?.stockTierBySku || {};
+
+    for (const [sku, e] of Object.entries(exact || {})) {
+      const dept = e[1];
+      const sub = subgroups?.[sku] ?? 0;
+      const sk = `${dept}:${sub}`;
+      if (!bySub.has(sk)) bySub.set(sk, { dept, sub, rows: [] });
+      bySub.get(sk).rows.push({
+        sku,
+        e,
+        p: pBySku[sku],
+        x: xBySku[sku],
+        nav: navBySku[sku],
+        tier: tierBySku[sku],
+      });
+    }
+
+    const categories = [];
+    const familiesBySku = Object.create(null);
+
+    for (const { dept, sub, rows } of bySub.values()) {
+      const deptName = departments[dept] || `Отдел ${dept}`;
+      const subId = `syn-sub-${dept}-${sub}`;
+      const headBuckets = new Map();
+      for (const r of rows) {
+        const head = extractHeadLabel(r.e[0], erpAbbrev, dept) || `товар`;
+        if (!headBuckets.has(head)) headBuckets.set(head, []);
+        headBuckets.get(head).push(r);
+      }
+      const rankedHeads = [...headBuckets.entries()].sort((a, b) => b[1].length - a[1].length);
+      const subLabel = rankedHeads[0] ? capitalizeRu(rankedHeads[0][0]) : deptName;
+      const subAgg = aggregateLocations(rows, mapIndex, departments, dept);
+      categories.push({
+        id: subId,
+        kind: "subgroup",
+        label: subLabel,
+        aliases: rankedHeads.slice(1, 5).map(([h]) => h),
+        dept,
+        department: deptName,
+        parents: [],
+        subgroups: [sub],
+        ...subAgg,
+      });
+      const parentRef = { id: subId, label: subLabel };
+      for (const [head, hRows] of rankedHeads) {
+        if (hRows.length < 2 && rankedHeads.length > 1) continue;
+        const famId = `syn-fam-${dept}-${sub}-${encodeURIComponent(head)}`;
+        const famLabel = capitalizeRu(head);
+        const famAgg = aggregateLocations(hRows, mapIndex, departments, dept);
+        categories.push({
+          id: famId,
+          kind: "family",
+          label: famLabel,
+          aliases: [],
+          dept,
+          department: deptName,
+          parents: [parentRef],
+          subgroups: [sub],
+          ...famAgg,
+        });
+        for (const r of hRows) {
+          if (!familiesBySku[r.sku]) familiesBySku[r.sku] = [];
+          familiesBySku[r.sku].push(famId);
+        }
+      }
+    }
+    return { categories, familiesBySku };
+  }
+
+  function parseTestRegistryJson(text) {
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error("Файл реестра не является корректным JSON"); }
+    if (!data || typeof data !== "object") throw new Error("Некорректная структура реестра JSON");
+    const locations = {};
+    const signs = {};
+    if (data.locations && typeof data.locations === "object") {
+      for (const [k, v] of Object.entries(data.locations)) {
+        if (!v || typeof v !== "object") continue;
+        if (/^\d+:[A-Za-z0-9]+$/.test(k)) {
+          const floor = v.floor === 1 || v.floor === 2 ? v.floor : null;
+          locations[k] = {
+            aisle: v.aisle,
+            floor,
+            label: typeof v.label === "string" ? v.label.trim() : "",
+            ...(typeof v.guide === "string" ? { guide: v.guide.trim() } : {}),
+            ...(v.access ? { access: v.access } : {}),
+            ...(v.customerType ? { customerType: v.customerType } : {}),
+            ...(v.anchor ? { anchor: v.anchor } : {}),
+          };
+        }
+      }
+    }
+    if (data.signs && typeof data.signs === "object") {
+      for (const [k, v] of Object.entries(data.signs)) {
+        if (!v || typeof v !== "object") continue;
+        if (/^[12]:\d+:\d+$/.test(k) && typeof v.officialName === "string" && v.officialName.trim()) {
+          signs[k] = { officialName: v.officialName.trim() };
+        }
+      }
+    }
+    const locCount = Object.keys(locations).length;
+    const signCount = Object.keys(signs).length;
+    if (!locCount && !signCount) {
+      throw new Error("В файле JSON не найдены разделы locations или signs");
+    }
+    return { schema: "test-registry-v1", locations, signs, locCount, signCount, loadedAt: new Date().toISOString() };
+  }
+
+  async function loadTestRegistry() {
+    const db = await openDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).get(REGISTRY_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error("Ошибка чтения реестра из IndexedDB"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function saveTestRegistry(registry) {
+    const db = await openDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(registry, REGISTRY_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("Ошибка сохранения реестра в IndexedDB"));
+        tx.onabort = () => reject(tx.error || new Error("Запись реестра в IndexedDB прервана"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async function deleteTestRegistry() {
+    const db = await openDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).delete(REGISTRY_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("Ошибка удаления реестра из IndexedDB"));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
   return {
     DB_NAME,
     STORE_NAME,
     RECORD_KEY,
+    REGISTRY_KEY,
     SCHEMA,
     DEFAULT_DEPARTMENTS,
     parseXlsxCatalog,
+    buildSyntheticCategories,
+    parseTestRegistryJson,
     loadTestCatalog,
     saveTestCatalog,
     deleteTestCatalog,
+    loadTestRegistry,
+    saveTestRegistry,
+    deleteTestRegistry,
   };
 });
