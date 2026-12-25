@@ -1419,28 +1419,34 @@
       return { strong: strongMap.size ? sortSvc(strongMap) : contextualServices(parsed), fuzzy: sortSvc(fuzzyMap) };
     }
 
-    function prefixSuggestions(prefixNorm, limit = 12) {
+    function prefixSuggestions(prefixNorm, limit = 12, opts = {}) {
       const p = norm(prefixNorm);
       if (!p || p.length < 2 || p.includes(" ")) return [];
+      const strictPrefixOnly = Boolean(opts.strictPrefixOnly);
+      const catalogOnly = Boolean(opts.catalogOnly);
       const seen = new Map();
       const push = (key, item, score) => {
         const prev = seen.get(key);
         if (!prev || score > prev.score) seen.set(key, { item, score });
       };
       const projectHits = [];
-      for (const e of servicePrefixEntries) {
-        const startsPhrase = e.norm.startsWith(p);
-        const startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
-        if (startsPhrase || startsWord) {
-          if (e.svc.project) {
-            if (!projectHits.includes(e.svc)) projectHits.push(e.svc);
-          } else {
-            push("svc:" + e.svc.id.split(":")[0], { ...e.svc, serviceIntent: true }, startsPhrase ? 120 : 88);
+      if (!catalogOnly) {
+        for (const e of servicePrefixEntries) {
+          const startsPhrase = strictPrefixOnly
+            ? (e.norm.length > p.length && e.norm.startsWith(p))
+            : e.norm.startsWith(p);
+          const startsWord = !startsPhrase && e.words.some(w => (strictPrefixOnly ? w.length > p.length : true) && w.startsWith(p));
+          if (startsPhrase || startsWord) {
+            if (e.svc.project) {
+              if (!projectHits.includes(e.svc)) projectHits.push(e.svc);
+            } else {
+              push("svc:" + e.svc.id.split(":")[0], { ...e.svc, serviceIntent: true }, startsPhrase ? 120 : 88);
+            }
           }
         }
       }
       if (projectHits.length) {
-        const order = ["service_joinery_design:2", "service_storage_design:2", "service_tile_design:2", "service_kitchen_design:2"];
+        const order = ["service_bath_design:2", "service_kitchen_design:2", "service_storage_design:2", "service_joinery_design:2"];
         const allProjects = services.filter(s => s.project && s.deptLink);
         allProjects.sort((a, b) => {
           const ia = order.indexOf(a.id), ib = order.indexOf(b.id);
@@ -1457,30 +1463,41 @@
         }, 105);
       }
       for (const e of prefixEntries) {
-        const startsPhrase = e.norm.startsWith(p);
-        const startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
+        let startsPhrase, startsWord;
+        if (strictPrefixOnly) {
+          const isLabel = e.norm === norm(e.item.label);
+          const head = e.words[0] || "";
+          startsPhrase = isLabel && head.length > p.length && head.startsWith(p);
+          startsWord = false;
+        } else {
+          startsPhrase = e.norm.startsWith(p);
+          startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
+        }
         if (startsPhrase || startsWord) {
           const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4;
           push(`${e.item.dept}|${norm(e.item.label)}`, stripItem(e.item), score);
         }
       }
-      for (const { norm: en, entity } of entityPrefixEntries) {
-        if (en.startsWith(p)) {
-          const depts = [...new Set(entity.skus.map(s => exact[s][1]))];
-          const primaryDept = depts[0];
-          const sample = entity.skus.slice(0, 3).map(s => makeProduct(s, exact[s]));
-          push("brand:" + entity.id, {
-            id: "brand:" + entity.id,
-            label: entity.canonical,
-            dept: primaryDept,
-            department: departments[primaryDept] || "",
-            locations: [],
-            otherLocations: [],
-            expoLocations: [],
-            peripheryLocations: [],
-            sampleProducts: sample,
-            kind: "brand_suggest",
-          }, 82);
+      if (!catalogOnly) {
+        for (const { norm: en, entity } of entityPrefixEntries) {
+          const ok = strictPrefixOnly ? (en.length > p.length && en.startsWith(p)) : en.startsWith(p);
+          if (ok) {
+            const depts = [...new Set(entity.skus.map(s => exact[s][1]))];
+            const primaryDept = depts[0];
+            const sample = entity.skus.slice(0, 3).map(s => makeProduct(s, exact[s]));
+            push("brand:" + entity.id, {
+              id: "brand:" + entity.id,
+              label: entity.canonical,
+              dept: primaryDept,
+              department: departments[primaryDept] || "",
+              locations: [],
+              otherLocations: [],
+              expoLocations: [],
+              peripheryLocations: [],
+              sampleProducts: sample,
+              kind: "brand_suggest",
+            }, 82);
+          }
         }
       }
       const sorted = [...seen.values()].sort((a, b) => b.score - a.score || String(a.item.label || a.item.name).localeCompare(String(b.item.label || b.item.name), "ru"));
@@ -2307,9 +2324,41 @@
       const merged = BuyerNaming?.mergeSemanticDuplicates
         ? BuyerNaming.mergeSemanticDuplicates(items, stemRu, mergePair)
         : items;
-      return BuyerNaming?.disambiguateDirections
-        ? BuyerNaming.disambiguateDirections(merged)
+      // Suppress redundant subgroup_fallback families when a primary family from the same (dept, subgroup) is already present.
+      const primaryDeptSubs = new Set();
+      for (const it of merged) {
+        if (!it || it.serviceIntent || it.brandEntity) continue;
+        const rawCat = byId.get(it.categoryId || it.id);
+        const pass = it.passport || rawCat?.passport;
+        const isFallback = Boolean(
+          (pass?.confidence === "low" && Array.isArray(pass?.evidence) && pass.evidence.includes("subgroup_fallback")) ||
+          ((rawCat?.kind === "family" || it.kind === "family") && Array.isArray(it.subgroups) && it.subgroups.length === 1 &&
+            BuyerNaming?.officialSubgroupLabel &&
+            norm(it.label || it.name) === norm(BuyerNaming.officialSubgroupLabel(it.dept, it.subgroups[0])))
+        );
+        const role = it.role || rawCat?.role || "primary";
+        if (!isFallback && role === "primary") {
+          for (const sub of (it.subgroups || [])) primaryDeptSubs.add(`${it.dept}:${sub}`);
+        }
+      }
+      const filtered = primaryDeptSubs.size
+        ? merged.filter(it => {
+            if (!it || it.serviceIntent || it.brandEntity) return true;
+            const rawCat = byId.get(it.categoryId || it.id);
+            const pass = it.passport || rawCat?.passport;
+            const isFallback = Boolean(
+              (pass?.confidence === "low" && Array.isArray(pass?.evidence) && pass.evidence.includes("subgroup_fallback")) ||
+              ((rawCat?.kind === "family" || it.kind === "family") && Array.isArray(it.subgroups) && it.subgroups.length === 1 &&
+                BuyerNaming?.officialSubgroupLabel &&
+                norm(it.label || it.name) === norm(BuyerNaming.officialSubgroupLabel(it.dept, it.subgroups[0])))
+            );
+            if (!isFallback) return true;
+            return !(it.subgroups || []).some(sub => primaryDeptSubs.has(`${it.dept}:${sub}`));
+          })
         : merged;
+      return BuyerNaming?.disambiguateDirections
+        ? BuyerNaming.disambiguateDirections(filtered)
+        : filtered;
     }
 
     function specificDirections(parsed, directCats) {
@@ -3067,6 +3116,17 @@
         svcMatch.strong = svcMatch.strong.filter(s => s._svcVia === "onsite_question" ||
           (parsed.hasServicePrefix && ["exact", "stem"].includes(s._svcVia)));
         if (!svcMatch.strong.length) {
+          if (!qSearch.includes(" ") && qSearch.length >= 2) {
+            const strictPref = prefixSuggestions(qSearch, limit, { strictPrefixOnly: true, catalogOnly: true });
+            if (strictPref.length) {
+              return {
+                type: "suggestions",
+                total: strictPref.length,
+                items: strictPref,
+                matchTier: "prefix_suggest",
+              };
+            }
+          }
           return { type: "suggestions", total: 0, items: [], matchTier: "out_of_scope" };
         }
       }

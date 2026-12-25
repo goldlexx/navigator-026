@@ -1009,6 +1009,7 @@ body[data-client-mode="mobile"] #keyboard {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   flex-shrink: 0;
   margin-right: 4px;
 }

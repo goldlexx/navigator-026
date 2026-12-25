@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=974-test3";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=974-test3";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=974-test3";
-import { createPanelManager } from "./panel-manager.js?v=975";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=981";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=981";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=981";
+import { createPanelManager } from "./panel-manager.js?v=981";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=979&test=1" : "./worker.js?v=979");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=981&test=1" : "./worker.js?v=981");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -140,6 +140,43 @@ function norm(str) {
 
 function departmentFloors(dept) {
   return [1, 2].filter(fl => navigation?.floors[String(fl)]?.areas[String(dept)]);
+}
+
+function formatCrossDeptFloorSummary(item, dests) {
+  if (!item || item.serviceIntent) return "";
+  const allDeptIds = new Set();
+  if (item.dept) allDeptIds.add(Number(item.dept));
+  for (const ed of item.extraDepts || []) if (ed) allDeptIds.add(Number(ed));
+  for (const d of dests || []) if (d && d.dept) allDeptIds.add(Number(d.dept));
+  if (allDeptIds.size <= 1) return "";
+  const byFloor = new Map();
+  const placedDepts = new Set();
+  const addToFloor = (fl, deptId, fallbackName) => {
+    const key = fl === 1 || fl === 2 ? fl : 0;
+    const name = fallbackName || mapData?.departments?.[deptId] || "";
+    if (!name) return;
+    if (!byFloor.has(key)) byFloor.set(key, []);
+    const arr = byFloor.get(key);
+    if (!arr.includes(name)) arr.push(name);
+    placedDepts.add(Number(deptId));
+  };
+  const primaryDests = (dests || []).filter(d => !d.isOtherLocation);
+  const srcDests = primaryDests.length ? primaryDests : (dests || []);
+  for (const d of srcDests) {
+    if (!d?.dept) continue;
+    addToFloor(d.floor || 0, d.dept, d.deptName || mapData?.departments?.[d.dept]);
+  }
+  for (const deptId of [item.dept, ...(item.extraDepts || [])]) {
+    const nId = Number(deptId);
+    if (!nId || placedDepts.has(nId)) continue;
+    const levels = departmentFloors(nId);
+    addToFloor(levels.length === 1 ? levels[0] : 0, nId, mapData?.departments?.[nId]);
+  }
+  const order = [1, 2, 0].filter(fl => byFloor.has(fl));
+  return order.map(fl => {
+    const names = byFloor.get(fl).join(", ");
+    return fl ? `${fl} этаж · ${names}` : names;
+  }).join(", ");
 }
 
 function resolveItemFloors(item, dests) {
@@ -297,9 +334,27 @@ function restoreDetailsAndScroll(openDetails, scrollTop) {
   });
 }
 
+function openServicesList(openGroupId = null) {
+  const menu = get("services-menu");
+  if (!menu) return;
+  menu.open = true;
+  if (openGroupId) {
+    const listEl = get("service-list");
+    const grp = listEl?.querySelector(`#${CSS.escape ? CSS.escape(openGroupId) : openGroupId}`);
+    if (grp instanceof HTMLDetailsElement) {
+      for (const sibling of listEl.querySelectorAll("details.v9-service-group[open]")) {
+        if (sibling !== grp) sibling.open = false;
+      }
+      grp.open = true;
+      requestAnimationFrame(() => revealDisclosure(listEl, grp));
+    }
+  }
+}
+
 function navigateBack() {
   const frame = navStack.pop();
   if (!frame) { closeActiveDirection(); return; }
+  if (frame.kind === "services") { openServicesList(frame.openGroupId); return; }
   if (frame.queryValue !== undefined) { query.value = frame.queryValue; clear.hidden = !query.value; }
   if (frame.kind === "card" && frame.item) {
     show(frame.item, { restoring: true });
@@ -1073,13 +1128,18 @@ function renderMinimalResultCard(args) {
   header.append(handle);
 
   const headRow = el("div", "", "v9-card-head-row");
-  if (navStack.length > 0) {
+  if (navStack.length > 0 || service) {
+    const isServiceBack = navStack.at(-1)?.kind === "services" || (!navStack.length && Boolean(service));
     const backBtn = document.createElement("button");
     backBtn.type = "button";
     backBtn.className = "v9-card-back";
-    backBtn.setAttribute("aria-label", "Назад к предыдущему списку");
-    backBtn.textContent = "← Назад";
-    backBtn.onclick = e => { e.stopPropagation(); navigateBack(); };
+    backBtn.setAttribute("aria-label", isServiceBack ? "Вернуться к списку услуг" : "Назад к предыдущему списку");
+    backBtn.textContent = isServiceBack ? "← К услугам" : "← Назад";
+    backBtn.onclick = e => {
+      e.stopPropagation();
+      if (navStack.length) navigateBack();
+      else openServicesList();
+    };
     headRow.append(backBtn);
   }
   headRow.append(el("h2", title, "v9-card-title"));
@@ -1431,12 +1491,27 @@ function showService(service) {
   fetchDepartmentRoute(selected);
 }
 
+const PROJECT_SERVICE_ORDER = [
+  "service_bath_design:2",
+  "service_kitchen_design:2",
+  "service_storage_design:2",
+  "service_joinery_design:2",
+];
+
+function sortProjectServices(items) {
+  return [...items].sort((a, b) => {
+    const ia = PROJECT_SERVICE_ORDER.indexOf(a.id);
+    const ib = PROJECT_SERVICE_ORDER.indexOf(b.id);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+}
+
 function projectServices() {
-  return (navigation?.services || []).filter(service => service.project && service.deptLink);
+  return sortProjectServices((navigation?.services || []).filter(service => service.project && service.deptLink));
 }
 
 function consultationServices() {
-  return (navigation?.services || []).filter(service => (service.project || service.consultation) && service.deptLink);
+  return sortProjectServices((navigation?.services || []).filter(service => (service.project || service.consultation) && service.deptLink));
 }
 
 function setProjectLayer(enabled) {
@@ -1483,6 +1558,8 @@ function populateServiceMenu() {
     button.type = "button";
     button.dataset.service = service.id;
     button.onclick = () => {
+      const openGroupId = button.closest("details.v9-service-group")?.id || null;
+      navStack = [{ kind: "services", openGroupId }];
       get("services-menu").open = false;
       showService(service);
       panel.querySelector(".v9-card-close")?.focus({ preventScroll: true });
@@ -1547,6 +1624,9 @@ function destinationSet(item) {
 
   const mainLocs = item.locations || [];
   const otherLocs = item.otherLocations || [];
+  const hasCrossDept = new Set(
+    [...mainLocs, ...otherLocs].map(l => l.dept ?? item.dept).concat(item.extraDepts || []).filter(Boolean).map(Number)
+  ).size > 1;
   for (const loc of [...mainLocs, ...otherLocs]) {
     const isOtherLocation = otherLocs.includes(loc);
     const locDept = loc.dept ?? item.dept;
@@ -1583,7 +1663,7 @@ function destinationSet(item) {
       dept: locDept,
       deptName: locDeptName,
       metaLabel: numeric ? (meta.label || "") : "",
-      chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
+      chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : "") + (hasCrossDept && locDeptName ? ` · ${locDeptName}` : ""),
       ...podium,
       isOtherLocation,
       textOnly,
@@ -1860,16 +1940,17 @@ function show(item, opts = {}) {
     }
     clearSelectionAndRoute();
     const knownFloors = [...new Set(places.map(p => p.floor).filter(Boolean))].sort();
-    const floorTextOverride = knownFloors.length === 1
+    const crossDeptSummary = formatCrossDeptFloorSummary(item, places);
+    const floorTextOverride = crossDeptSummary || (knownFloors.length === 1
       ? `${knownFloors[0]} этаж`
       : knownFloors.length > 1
         ? `${knownFloors.join(" и ")} этажи`
-        : "Этаж уточняется";
+        : "Этаж уточняется");
     const canRouteDept = !isExact && knownFloors.length === 1 &&
       Boolean(navigation?.departmentDestinations?.[`${item.dept}:${knownFloors[0]}`]);
     renderCard({
       title,
-      deptName,
+      deptName: crossDeptSummary ? "" : deptName,
       floor: knownFloors.length === 1 ? knownFloors[0] : null,
       floorTextOverride,
       note: [item.attributeNotice, item.brandEntity ? `Товаров бренда «${item.brandEntity}» в отделе: ${item.skuCount || item.count}.` : "", "Выберите место выкладки, чтобы построить маршрут."].filter(Boolean).join(" "),
@@ -1995,10 +2076,11 @@ function showChoices(limit) {
     const primaryDest = dests[0] || null;
     const isPrimaryPodium = Boolean(primaryDest && ["PM", "SZ"].includes(primaryDest.aisle));
     const displayDept = isPrimaryPodium ? (primaryDest.label || "Сезонный подиум") : dept;
+    const crossDeptText = isPrimaryPodium ? "" : formatCrossDeptFloorSummary(item, dests);
     const { floors, inferredFromDept } = resolveItemFloors(item, dests);
-    const floorText = item.serviceIntent && !item.floor
+    const floorText = crossDeptText || (item.serviceIntent && !item.floor
       ? "−1 и −2 этажи"
-      : floors.length ? `${floors.join(" и ")} этаж${floors.length > 1 ? "и" : ""}` : "Этаж уточняется";
+      : floors.length ? `${floors.join(" и ")} этаж${floors.length > 1 ? "и" : ""}` : "Этаж уточняется");
     const brandCountText = item.brandEntity && (item.skuCount || item.count)
       ? `${item.skuCount || item.count} ${pluralizeRu(item.skuCount || item.count, "товар", "товара", "товаров")}`
       : "";
@@ -2006,8 +2088,8 @@ function showChoices(limit) {
       ? (inferredFromDept ? "аллея уточняется у сотрудника" : "адрес уточните у сотрудника")
       : "";
     const subText = globalThis.NavigatorBuyerNaming?.formatSuggestionSubtitle
-      ? globalThis.NavigatorBuyerNaming.formatSuggestionSubtitle({ item, deptName: displayDept, floorText, brandCountText, noAddrNote })
-      : [displayDept === item.label ? "" : displayDept, brandCountText, floorText, noAddrNote].filter(Boolean).join(" · ");
+      ? globalThis.NavigatorBuyerNaming.formatSuggestionSubtitle({ item, deptName: crossDeptText ? "" : displayDept, floorText, brandCountText, noAddrNote })
+      : [crossDeptText ? "" : (displayDept === item.label ? "" : displayDept), brandCountText, floorText, noAddrNote].filter(Boolean).join(" · ");
     option.append(el("small", subText));
     option.onclick = () => choose(index);
     list.append(option);
@@ -2277,7 +2359,7 @@ function syncTestCatalogUi(data) {
       badge.hidden = false;
     }
     statusEl.textContent = data.staleParser
-      ? "Загружен тестовый каталог (локально в IndexedDB). Обновите XLSX для актуализации подиумов"
+      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v3)."
       : "Загружен тестовый каталог (локально в IndexedDB)";
     if (statsEl) {
       const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";

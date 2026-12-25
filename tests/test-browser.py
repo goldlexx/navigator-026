@@ -57,12 +57,12 @@ with tempfile.TemporaryDirectory() as host:
     page.locator('#toggle-split').click()
    page.locator('#route-start').select_option('right_entrance_f2')
    page.locator('#route-start').wait_for(state='visible');assert page.locator('#route-start').input_value()=='right_entrance_f2'
-   # Project service routes to its linked department; 4 project depts + bath consultation (dept 6).
-   for sid,label,floor,zone in [('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_bath_design:2','Ванные',2,'2-6-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:2','Столярные изделия',2,'2-2-1'),('service_tile_design:2','Настенная и напольная плитка',2,'2-6-1')]:
+   # Project service routes to its linked department; unified 4 project depts.
+   for sid,label,floor,zone in [('service_bath_design:2','Проект ванная комната',2,'2-6-1'),('service_kitchen_design:2','Кухни',2,'2-15-1'),('service_storage_design:2','Хранение',2,'2-14-1'),('service_joinery_design:2','Столярные изделия',2,'2-2-1')]:
     page.locator('#restart-session').click()
     page.locator('#services-menu > summary').click()
     page.locator('#project-group > summary').click()
-    assert page.locator('#project-group button').all_inner_texts()==['Кухни','Ванные','Хранение','Столярные изделия','Настенная и напольная плитка']
+    assert page.locator('#project-group button').all_inner_texts()==['Проект ванная комната','Кухни','Хранение','Столярные изделия']
     page.locator(f'#project-group button[data-service="{sid}"]').click()
     page.locator('#route-start').wait_for(state='visible')
     assert label.lower()[:4] in page.locator('#result').inner_text().lower()

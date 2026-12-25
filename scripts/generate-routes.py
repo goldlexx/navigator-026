@@ -146,6 +146,32 @@ for (dep,fl),aisles in groups.items():
    for step in ['false','true']:
     k=['',str(dep),str(fl),str(aisle),start,step];r=copy.deepcopy(ref[f'{dep}:{fl}::{start}:{step}'])
     extend(r,p);put(k,hydrate(r,k,zone['id'],'sample'))
+# Floor 2 checkouts sit on the south walkway directly in front of checkouts_bank (f2_s_mid = [1720.0, 1340.0]),
+# NOT at right_entrance_f2 ([2005.0, 1415.0]). Keep scripts/route-points.json untouched.
+f2_cash=[1720.0,1340.0]
+for start in starts:
+ for step in ['false','true']:
+  if start=='right_entrance_f2':
+   r={
+    'alreadyNear':False,
+    'destination':{'aisle':None,'approach':f2_cash.copy(),'department':0,'floor':2},
+    'elevatorIsShortest':False,
+    'floors':[2],
+    'scope':'service',
+    'segments':[{'floor':2,'kind':'walk','points':[[2005.0,1415.0],[2005.0,1340.0],f2_cash.copy()]}],
+    'status':'ROUTE_AVAILABLE',
+    'stepFree':step=='true',
+    'transitionKind':None,
+   }
+  else:
+   r=copy.deepcopy(ref[f'checkouts_bank:2:{start}:{step}'])
+   r['alreadyNear']=False
+   r['destination']['approach']=f2_cash.copy()
+   if step=='false':
+    r['segments'][-1]={'floor':2,'kind':'walk','points':[[1660.0,680.0],[1660.0,715.0],[1420.0,715.0],[1420.0,1340.0],f2_cash.copy()]}
+   else:
+    r['segments'][-1]={'floor':2,'kind':'walk','points':[[1465.0,650.0],[1420.0,650.0],[1420.0,1340.0],f2_cash.copy()]}
+  k=['checkouts_bank:2','','','',start,step];put(k,hydrate(r,k,None))
 # Explicitly demo-only approach to the public podium on F1: use an already published
 # walk point in front of its south face; re-use cash approach and follow the same corridor.
 f=floors['1'];podium=next(x for x in f['features']['blocks'] if x['id']=='podium')
@@ -215,24 +241,24 @@ assert door_dep['shortName']=='Двери' and len(door_dep['zones'])==1
 joinery=door_dep['zones'][0];p_joinery=dept_approach(6,2)
 assert tile['rect'][2]<p_joinery[0]<joinery['rect'][0]
 assert max(tile['rect'][1],joinery['rect'][1])<=p_joinery[1]<=min(tile['rect'][3],joinery['rect'][3])
-# Remove the superseded service when rebuilding from an older public fixture.
-old_joinery='service_joinery_design:1'
-nav['services']=[s for s in nav['services'] if s['id']!=old_joinery]
-services.pop(old_joinery,None)
+# Remove superseded services when rebuilding from an older public fixture.
+superseded_services={'service_joinery_design:1','service_tile_design:2'}
+nav['services']=[s for s in nav['services'] if s['id'] not in superseded_services]
+for old_id in superseded_services:
+ services.pop(old_id,None)
+tile_aliases=['проект плитки','проектирование плитки','дизайн плитки','консультация плитка','проектный отдел плитка','проект напольной плитки','проект настенной плитки','проектирование настенной и напольной плитки','проект ванная комната','проектирование ванной комнаты']
 projects=[
- ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Консультация по столярным изделиям и дверям — на 2 этаже, в начале отдела «Двери» со стороны отдела «Плитка».'),
+ ('service_bath_design:2','Проект ванная комната',6,2,tile['id'],p_bath,'Проектирование ванной комнаты и подбор плитки — в отделе «Плитка» (2 этаж), рядом с отделом «Сантехника».'),
+ ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Консультация по проектированию и установке кухонь — в отделе «Кухни» (2 этаж).'),
  ('service_storage_design:2','Хранение',14,2,nav['directionZones']['2:14'],dept_approach(14,2),'Консультация по системам хранения и гардеробным — в отделе «Хранение» (2 этаж).'),
- ('service_tile_design:2','Настенная и напольная плитка',6,2,tile['id'],[dept_approach(6,2)[0],748.0],'Проектная консультация в отделе «Плитка» (2 этаж, рядом с отделом «Сантехника»).'),
- ('service_kitchen_design:2','Кухни',15,2,nav['directionZones']['2:15'],dept_approach(15,2),'Консультация по проектированию и установке кухонь — в отделе «Кухни» (2 этаж).')]
-consult_only=[
- ('service_bath_design:2','Ванные',6,2,tile['id'],p_bath,'Проектирование ванной комнаты — в отделе «Плитка» (2 этаж), рядом с отделом «Сантехника».')]
+ ('service_joinery_design:2','Столярные изделия',2,2,joinery['id'],p_joinery,'Консультация по столярным изделиям и дверям — на 2 этаже, в начале отдела «Двери» со стороны отдела «Плитка».')]
+consult_only=[]
 for sid,label,dep,fl,zone,approach,landmark in projects+consult_only:
  is_project=any(p[0]==sid for p in projects)
  if sid not in services:
   meta={
    'service_storage_design:2':('Проектная консультация по хранению',['проект хранения']),
    'service_joinery_design:2':('Проектная консультация по столярным изделиям',['проект столярных изделий']),
-   'service_tile_design:2':('Проектный отдел: Настенная и напольная плитка',['проект плитки','проектирование плитки','дизайн плитки','проект напольной плитки','проект настенной плитки']),
   }
   name,aliases=meta[sid]
   services[sid]={'id':sid,'name':name,'aliases':aliases,'deptLink':{'dept':dep,'floor':fl},'floor':fl,'feature':None,'infoOnly':False}
@@ -240,11 +266,17 @@ for sid,label,dep,fl,zone,approach,landmark in projects+consult_only:
  svc=services[sid];note=landmark
  svc.update(menuLabel=label,project=is_project,consultation=True,approximate=True,approach=approach,note=note,deptLink={'dept':dep,'floor':fl},
             projectPoint=dict(floor=fl,zone=zone,approach=approach,approximate=True,landmark=landmark))
- if sid=='service_bath_design:2': svc['extraDepts']=[7]
+ if sid=='service_bath_design:2':
+  svc['name']='Проект ванная комната'
+  svc['extraDepts']=[7]
+  merged_aliases=list(svc.get('aliases') or [])
+  for al in tile_aliases:
+   if al not in merged_aliases: merged_aliases.append(al)
+  svc['aliases']=merged_aliases
  for start in starts:
   for step in ['false','true']:
    k=[sid,'','','',start,step]
-   approach_dep=6 if sid in ('service_joinery_design:2','service_bath_design:2','service_tile_design:2') else dep
+   approach_dep=6 if sid in ('service_joinery_design:2','service_bath_design:2') else dep
    r=copy.deepcopy(ref[f'{approach_dep}:{fl}::{start}:{step}'])
    r['destination']['department']=dep
    extend(r,approach);r=hydrate(r,k,zone);r['precision']='approximate-consultation'

@@ -16,16 +16,18 @@ def fingerprint(x):
 assert fingerprint(n['floors'])=='fb75519f7d219bc3bc92a87ad22a9a3c588874001566fe66f093917f628cd3c6', 'Public geometry changed'
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
 assert fingerprint(d['exact'])=='915ad864e900ddb15c1a2b749996e63ccf401f9de1f3601bd03d39f583b1dd4a', 'SKU names, departments, or conditional addresses changed'
-assert len(r)==920 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
+assert len(r)==912 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
 assert len(d['mapIndex']['locations'])==63
 assert '6:420' not in d['mapIndex']['locations'] and '6:421' not in d['mapIndex']['locations']
 starts={x['id']:x for x in n['starts']}
 assert len(starts)==4
 services={x['id']:x for x in n['services']}
-assert len(services)==23 and services['podium:1']['floor']==1 and 'podium:2' not in services
-for sid in ['service_kitchen_design:2','service_bath_design:2','service_tile_design:2']: assert services[sid]['deptLink']['floor']==2 and not services[sid]['infoOnly']
-assert services['service_bath_design:2']['project'] is False and services['service_bath_design:2']['consultation'] is True
+assert len(services)==22 and services['podium:1']['floor']==1 and 'podium:2' not in services
+assert 'service_tile_design:2' not in services
+for sid in ['service_kitchen_design:2','service_bath_design:2']: assert services[sid]['deptLink']['floor']==2 and not services[sid]['infoOnly']
+assert services['service_bath_design:2']['project'] is True and services['service_bath_design:2']['consultation'] is True
+assert services['service_bath_design:2']['menuLabel']=='Проект ванная комната'
 assert all(f"{x['deptLink']['dept']}:{x['deptLink']['floor']}" in n['departmentDestinations'] for x in services.values() if 'deptLink' in x)
 def key(q):return json.dumps(q,ensure_ascii=False,separators=(',',':'))
 def near(a,b):return math.dist(a,b)<0.001
@@ -158,11 +160,13 @@ projects={s['id']:s for s in services.values() if s.get('project')}
 assert 'service_joinery_design:1' not in services
 # Items #10 & #12: pickup:1 and pro_zone:1 are routable along verified F1 west/south corridor.
 assert not services['pickup:1']['infoOnly'] and not services['pro_zone:1']['infoOnly']
-for sid,pt in [('pro_zone:1',[1420.0,1480.0]),('pickup:1',[1420.0,1525.0])]:
+for sid,pt in [('pro_zone:1',[1420.0,1480.0]),('pickup:1',[1420.0,1525.0]),('checkouts_bank:2',[1720.0,1340.0])]:
  for st in starts:
   for step in ('true','false'):
    sr=r[key([sid,'','','',st,step])]
    assert sr['status']=='ROUTE_AVAILABLE' and near(sr['destination']['approach'],pt)
+   if sid=='checkouts_bank:2' and st=='right_entrance_f2':
+    assert sr['alreadyNear'] is False
 join=services['service_joinery_design:2'];anchor=join['approach']
 assert join['deptLink']=={'dept':2,'floor':2} and join['projectPoint']['zone']=='2-2-1'
 doors=zones[2]['2-2-1'][1];tiles=zones[2]['2-6-1'][1]
@@ -191,4 +195,4 @@ assert all(key([f'stock_podium:{code}','','','',st,step]) in r for code in ('PM'
 assert all(key(['',dep,fl,aisle,st,step]) in r for k in public['sampleKeys'] for dep,fl,aisle in [k.split(':')] for st in starts for step in ('true','false'))
 assert all(key(['',k.split(':')[0],k.split(':')[1],'',st,step]) in r for k in n['departmentDestinations'] for st in starts for step in ('true','false'))
 assert all(key([sid,'','','',st,step]) in r for sid,service in services.items() if not service['infoOnly'] and not service.get('deptLink') for st in starts for step in ('true','false'))
-print(f'PASS: exact V9.3 geometry (22 zones, 28 passages, both SVGs); 152 SKU; {checked} start-to-end routes, {walks} clear walking segments, {trans} portal transfers; {samples} sample aisle combinations; 22 services; {detour} non-centerline legs lie fully inside the public corridor.')
+print(f'PASS: exact V9.3 geometry (22 zones, 28 passages, both SVGs); 152 SKU; {checked} start-to-end routes, {walks} clear walking segments, {trans} portal transfers; {samples} sample aisle combinations; {len(services)} services; {detour} non-centerline legs lie fully inside the public corridor.')

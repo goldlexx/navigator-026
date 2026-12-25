@@ -27,7 +27,7 @@ with sync_playwright() as pw:
   checks=[state(p,f'#project-group button:nth-child({i})') for i in range(1,5)]
   if out: p.screenshot(path=str(out/f'{w}-project.png'))
   row={'size':[w,h],'project':checks}
-  choices=p.locator('#project-group button').all_inner_texts();assert choices==['Кухни','Ванные','Хранение','Столярные изделия']
+  choices=p.locator('#project-group button').all_inner_texts();assert choices==['Проект ванная комната','Кухни','Хранение','Столярные изделия']
   assert all(i['visible'] and i['hit'] for i in checks), checks
   box=p.locator('#service-list'); tree=box.locator('details > summary').all_inner_texts()
   assert tree==['Проектные отделы и консультации','Кассы','Лифт и траволаторы','Справочно (без маршрута)'],tree
