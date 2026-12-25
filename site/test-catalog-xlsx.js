@@ -14,6 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
+  const PARSER_VERSION = 2;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -794,6 +795,7 @@
 
     return {
       schema: SCHEMA,
+      parserVersion: PARSER_VERSION,
       fileName,
       loadedAt: new Date().toISOString(),
       skuCount: skuKeys.length,
@@ -1353,6 +1355,7 @@
     RECORD_KEY,
     REGISTRY_KEY,
     SCHEMA,
+    PARSER_VERSION,
     DEFAULT_DEPARTMENTS,
     parseXlsxCatalog,
     applyRegistryFloors,

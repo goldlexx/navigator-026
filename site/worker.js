@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=976",
-  "./buyer-naming.js?v=976",
-  "./search-v95.js?v=976",
-  "./test-catalog-xlsx.js?v=976"
+  "./query-parser.js?v=977",
+  "./buyer-naming.js?v=977",
+  "./search-v95.js?v=977",
+  "./test-catalog-xlsx.js?v=977"
 );
 
 let engine;
@@ -238,6 +238,7 @@ function activateTestRecord(record, ticket, prebuilt, registry) {
     locatedCount: record.locatedCount,
     rowCount: record.rowCount,
     fileName: record.fileName,
+    staleParser: (record.parserVersion || 1) < (TestCatalogXlsx.PARSER_VERSION || 2),
     registryLoaded: Boolean(registry),
     registryLocCount: registry?.locCount || 0,
     registrySignCount: registry?.signCount || 0,

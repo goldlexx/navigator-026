@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=976&test=1" : "./worker.js?v=976");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=977&test=1" : "./worker.js?v=977");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -140,6 +140,20 @@ function norm(str) {
 
 function departmentFloors(dept) {
   return [1, 2].filter(fl => navigation?.floors[String(fl)]?.areas[String(dept)]);
+}
+
+function resolveItemFloors(item, dests) {
+  const confirmed = item.serviceIntent
+    ? (item.floor ? [item.floor] : [])
+    : [...new Set((dests || []).filter(place => place.floor).map(place => place.floor))].sort();
+  if (confirmed.length || item.serviceIntent || !item.dept) {
+    return { floors: confirmed, inferredFromDept: false };
+  }
+  const levels = departmentFloors(item.dept);
+  if (levels.length === 1) {
+    return { floors: [levels[0]], inferredFromDept: true };
+  }
+  return { floors: [], inferredFromDept: false };
 }
 
 function activeRenderer() {
@@ -1714,6 +1728,7 @@ function show(item, opts = {}) {
   if (!places.length) {
     const levels = departmentFloors(item.dept);
     const knownFloor = levels.length === 1 ? levels[0] : null;
+    const canRouteDept = Boolean(knownFloor && navigation?.departmentDestinations?.[`${item.dept}:${knownFloor}`]);
     clearSelectionAndRoute();
     renderCard({
       title,
@@ -1727,11 +1742,18 @@ function show(item, opts = {}) {
       brandGroups,
       note: [
         item.attributeNotice,
-        deptName
-          ? `Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место в отделе «${deptName}» или на инфостойке.`
-          : "Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место у сотрудника отдела или на инфостойке.",
+        deptName && knownFloor
+          ? `Точная аллея выкладки в каталоге не указана. Товар относится к отделу «${deptName}» (${knownFloor} этаж) — уточните место у сотрудника.`
+          : deptName
+            ? `Точный этаж и аллея выкладки в каталоге не указаны. Уточните место в отделе «${deptName}» или на инфостойке.`
+            : "Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место у сотрудника отдела или на инфостойке.",
       ].filter(Boolean).join(" "),
+      actionButton: canRouteDept ? {
+        label: `Маршрут к отделу «${deptName}»`,
+        onClick: () => selectDepartmentApproach(item.dept, deptName, knownFloor),
+      } : null,
     });
+    if (knownFloor && floorMode !== "both") setFloorMode(knownFloor);
     return;
   }
 
@@ -1970,17 +1992,15 @@ function showChoices(limit) {
     const primaryDest = dests[0] || null;
     const isPrimaryPodium = Boolean(primaryDest && ["PM", "SZ"].includes(primaryDest.aisle));
     const displayDept = isPrimaryPodium ? (primaryDest.label || "Сезонный подиум") : dept;
-    const floors = item.serviceIntent
-      ? (item.floor ? [item.floor] : [])
-      : [...new Set(dests.filter(place => place.floor).map(place => place.floor))].sort();
+    const { floors, inferredFromDept } = resolveItemFloors(item, dests);
     const floorText = item.serviceIntent && !item.floor
       ? "−1 и −2 этажи"
       : floors.length ? `${floors.join(" и ")} этаж${floors.length > 1 ? "и" : ""}` : "Этаж уточняется";
     const brandCountText = item.brandEntity && (item.skuCount || item.count)
       ? `${item.skuCount || item.count} ${pluralizeRu(item.skuCount || item.count, "товар", "товара", "товаров")}`
       : "";
-    const noAddrNote = !item.serviceIntent && !floors.length && !dests.length
-      ? "адрес уточните у сотрудника"
+    const noAddrNote = !item.serviceIntent && !dests.length
+      ? (inferredFromDept ? "аллея уточняется у сотрудника" : "адрес уточните у сотрудника")
       : "";
     const subText = globalThis.NavigatorBuyerNaming?.formatSuggestionSubtitle
       ? globalThis.NavigatorBuyerNaming.formatSuggestionSubtitle({ item, deptName: displayDept, floorText, brandCountText, noAddrNote })
@@ -2253,7 +2273,9 @@ function syncTestCatalogUi(data) {
       badge.textContent = `${countText} арт. · ${dateText}`;
       badge.hidden = false;
     }
-    statusEl.textContent = "Загружен тестовый каталог (локально в IndexedDB)";
+    statusEl.textContent = data.staleParser
+      ? "Загружен тестовый каталог (локально в IndexedDB). Обновите XLSX для актуализации подиумов"
+      : "Загружен тестовый каталог (локально в IndexedDB)";
     if (statsEl) {
       const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";
       const regPart = data.registryLoaded ? ` · Реестр аллей: ${data.registryLocCount || 0} адр. / ${data.registrySignCount || 0} указ.` : "";

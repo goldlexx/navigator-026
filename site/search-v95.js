@@ -1891,8 +1891,114 @@
       return boundary >= 0 && subjectOf(label) !== subject && stemPhrase(label.slice(boundary)).includes(subject);
     }
 
+    const ACCESSORY_HEAD_STEMS = new Set([
+      "гайк", "отвод", "заглушк", "держател", "адаптер", "переходник", "отражател",
+      "прокладк", "кольц", "картридж", "ремкомплект", "ремонтн", "поликарбонат",
+      "крепеж", "хомут", "тройник", "уголок", "крышк", "рамк", "подставк", "розет",
+    ]);
+    const KIT_PART_COMPOUNDS = new Set(["кран-букса", "кран букса"]);
+
+    /**
+     * Classify a SKU's semantic relationship to the requested `subject` stem:
+     *   1 = direct target product or special variety / core compound
+     *   3 = accessory, spare part, or repair kit FOR the target product
+     *   4 = another product mentioning the target product in kit/specification
+     */
+    function classifySkuRelation(sku, subject, familyIds) {
+      if (!subject) return 1;
+      const e = exact[sku];
+      if (!e) return 4;
+      const rawClean = cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
+      const head = titleHeads.get(sku);
+      const rawTokens = tokens(rawClean).filter(t => t.length >= 2);
+      const firstRaw = rawTokens[0] || "";
+      const headIsSubject = head === subject;
+
+      // Explicit accessory / part FOR target (e.g. "гайка для сифона", "держатель для отверток", "заглушки к плинтусу")
+      const forTargetRe = new RegExp(`(?:^|[^а-яa-z0-9])(?:для|д\\/|под|к|от)\\s+(?:\\S+\\s+)?\\S*${subject.slice(0, Math.max(3, Math.min(5, subject.length)))}`);
+      if (!headIsSubject && forTargetRe.test(rawClean)) return 3;
+
+      const WB = "(?:^|[^а-яa-z0-9])";
+      const WE = "(?=$|[^а-яa-z0-9])";
+      // Explicit "набор <subject>" fastener kits (e.g. "набор плинтуса пп 6х40")
+      if (/^(?:топ\d+\s+)?(?:набор|к-т|комплект)\s+плинтус/.test(rawClean)) return 3;
+      if (/^поликарбонат\s+д\/защ/.test(rawClean)) return 3;
+      if (/^регулятор\s+давлен/.test(rawClean) && subject === processTerm("фильтр")) return 4;
+      if (new RegExp(`^респиратор${WE}`).test(rawClean) && subject === processTerm("фильтр")) return 4;
+      if (new RegExp(`^(?:ванна|перелив)${WE}`).test(rawClean) && subject === processTerm("сифон")) return 4;
+      if (new RegExp(`^шпатель${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 4;
+      if (new RegExp(`^мультиметр${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 4;
+      if (/^ключ-отверт/.test(rawClean) && subject === processTerm("отвертка")) return 4;
+      if (new RegExp(`^арматура${WE}`).test(rawClean) && subject === processTerm("подводка")) return 4;
+      if (new RegExp(`^пакет${WE}`).test(rawClean) && subject === processTerm("замок")) return 4;
+      if (/^(?:молоток|лом)-гвозд/.test(rawClean) && subject === processTerm("гвоздь")) return 4;
+      // Also catch "набор ... для <subject>" / "<subject> в комплекте" patterns generally
+      if (new RegExp(`${WB}с\\s+(?:\\S+\\s+)?${subject.slice(0, Math.max(3, Math.min(5, subject.length)))}`).test(rawClean) && !headIsSubject) return 4;
+
+      // Part compound (e.g. "кран-букса" when searching "кран")
+      if (KIT_PART_COMPOUNDS.has(`${rawTokens[0]} ${rawTokens[1]}`) && subject !== processTerm("букса")) {
+        return 3;
+      }
+
+      // Direct head match or compound head containing the subject (e.g. "гофросифон", "отвертка-пробник")
+      if (headIsSubject) return 1;
+      const subjStem = subject.slice(0, Math.max(3, Math.min(6, subject.length)));
+      if (firstRaw && firstRaw.includes(subjStem) && firstRaw.length >= subjStem.length + 2) {
+        if (!ACCESSORY_HEAD_STEMS.has(head)) return 1;
+      }
+
+      // Check hyphenated head token in first 2 tokens (e.g. "индикаторная отвертка-пробник", "фильтр-осушитель")
+      for (const tok of rawClean.split(/\s+/).slice(0, 3)) {
+        if (tok.includes("-")) {
+          const segs = tok.split("-").map(processTerm).filter(Boolean);
+          if (segs.includes(subject) && !ACCESSORY_HEAD_STEMS.has(head)) return 1;
+        }
+      }
+
+      // Family membership match when NOT an accessory head
+      if (familyIds && familyIds.size && skuFamilyIds(sku).some(id => familyIds.has(id))) {
+        if (ACCESSORY_HEAD_STEMS.has(head) && head !== subject) return 3;
+        return 1;
+      }
+
+      // Accessory head noun mentioning subject somewhere else
+      if (ACCESSORY_HEAD_STEMS.has(head) && head !== subject) return 3;
+
+      return 4;
+    }
+
     function matchesSkuSubject(sku, subject, familyIds) {
-      return titleHeads.get(sku) === subject || skuFamilyIds(sku).some(id => familyIds.has(id));
+      return classifySkuRelation(sku, subject, familyIds) <= 2;
+    }
+
+    function finalizeSemanticGroups(items) {
+      if (!Array.isArray(items) || !items.length) return items;
+      const mergePair = (keeper, donor) => {
+        const mergedSkuIds = [...new Set([...(keeper.skuIds || []), ...(donor.skuIds || [])])];
+        const useSkuDist = mergedSkuIds.length > 0 && keeper.dept === donor.dept;
+        const distRes = useSkuDist ? aggregateAisleDistribution(mergedSkuIds, keeper.dept, keeper.label) : null;
+        const uniq = (field, idFn) => [...new Map([...(keeper[field] || []), ...(donor[field] || [])].map(l => [idFn(l), l])).values()];
+        const mergedNavs = mergedSkuIds.length ? mergedSkuIds.map(s => navForSku(s, exact[s])).filter(Boolean) : [];
+        return {
+          ...keeper,
+          count: useSkuDist ? mergedSkuIds.length : ((keeper.count || 0) + (donor.count || 0)),
+          located: distRes ? distRes.located : ((keeper.located || 0) + (donor.located || 0)),
+          subgroups: [...new Set([...(keeper.subgroups || []), ...(donor.subgroups || [])])].sort((a, b) => a - b),
+          locations: distRes?.locations?.length ? distRes.locations : uniq("locations", l => `${l.floor}:${l.aisle}`),
+          otherLocations: distRes?.otherLocations ?? uniq("otherLocations", l => `${l.floor}:${l.aisle}`),
+          peripheryLocations: uniq("peripheryLocations", l => l.zone),
+          expoLocations: uniq("expoLocations", l => l.key),
+          skuIds: mergedSkuIds.length ? mergedSkuIds : (keeper.skuIds || undefined),
+          navigation: mergedNavs.length ? chooseGroupNavigation(mergedNavs) : keeper.navigation,
+          sampleProducts: [...(keeper.sampleProducts || []), ...(donor.sampleProducts || [])].slice(0, 3),
+        };
+      };
+      const merged = BuyerNaming?.mergeSemanticDuplicates
+        ? BuyerNaming.mergeSemanticDuplicates(items, stemRu, mergePair)
+        : items;
+      return BuyerNaming?.disambiguateDirections
+        ? BuyerNaming.disambiguateDirections(merged)
+        : merged;
     }
 
     function specificDirections(parsed, directCats) {
@@ -2177,9 +2283,23 @@
       const famNames = new Set(
         list.filter(x => x.c.kind !== "subgroup").map(x => `${x.c.dept}|${norm(x.c.label)}`)
       );
+      const famSubKeys = new Map();
+      for (const x of list) {
+        if (x.c.kind === "subgroup") continue;
+        const hStem = BuyerNaming?.canonicalWordformKey
+          ? BuyerNaming.canonicalWordformKey(x.c.label.split(/\s+/)[0] || "", stemRu)
+          : norm(x.c.label).split(/\s+/)[0];
+        for (const sg of x.c.subgroups || []) {
+          famSubKeys.set(`${x.c.dept}:${sg}:${hStem}`, true);
+        }
+      }
       const filtered = list.filter(x => {
         if (x.c.kind !== "subgroup") return true;
         if (famNames.has(`${x.c.dept}|${norm(x.c.label)}`)) return false;
+        const sgHead = BuyerNaming?.canonicalWordformKey
+          ? BuyerNaming.canonicalWordformKey(x.c.label.split(/\s+/)[0] || "", stemRu)
+          : norm(x.c.label).split(/\s+/)[0];
+        if ((x.c.subgroups || []).every(sg => famSubKeys.has(`${x.c.dept}:${sg}:${sgHead}`))) return false;
         return true;
       });
       filtered.sort((a, b) => b.score - a.score || (b.c.count || 0) - (a.c.count || 0) || a.c.label.localeCompare(b.c.label, "ru"));
@@ -2325,8 +2445,14 @@
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(item);
       }
-      return [...groups].map(([key, children]) => {
-        if (children.length === 1) return children[0];
+      return [...groups].flatMap(([key, children]) => {
+        if (children.length === 1) return children;
+        // Preserve distinct specific multi-word equipment/purpose directions flat instead of
+        // hiding them behind an opaque department-name wrapper (e.g. vacuum vs compressor filters).
+        const allSpecific = children.length <= 4 && children.every(item =>
+          String(item.label || "").trim().split(/\s+/).length >= 3
+        );
+        if (allSpecific) return children;
         const first = children[0];
         const unique = (field, identify) => [...new Map(children.flatMap(item =>
           (item[field] || []).map(loc => [identify(loc), loc]))).values()];
@@ -2345,7 +2471,7 @@
         const totalCount = skuPool.length || children.reduce((sum, c) => sum + (c.count || 0), 0);
         const totalLocated = aisleDist ? aisleDist.located : children.reduce((sum, c) => sum + (c.located || 0), 0);
         const deptTitle = departments[first.dept] || first.department || "";
-        return {
+        return [{
           id: `direction:${key}`,
           kind: "direction_group",
           dept: first.dept,
@@ -2359,7 +2485,7 @@
           expoLocations: unique("expoLocations", loc => loc.key),
           peripheryLocations: unique("peripheryLocations", loc => loc.zone),
           directionOptions: children,
-        };
+        }];
       });
     }
 
@@ -3199,7 +3325,9 @@
         const literalFamily = single && directCats.some(({ c }) => c.kind === "family" && norm(c.label) === subjectWord);
         const strictTitles = subject
           ? skuMs.search(words.join(" "), { prefix: false, fuzzy: false, combineWith: "AND" })
-            .filter(row => literalFamily ? titleHeads.get(row.id) === subject : matchesSkuSubject(row.id, subject, families))
+            .filter(row => literalFamily
+              ? (titleHeads.get(row.id) === subject && classifySkuRelation(row.id, subject, families) <= 2)
+              : matchesSkuSubject(row.id, subject, families))
           : [];
         // A single unknown word that only prefix-matches a stem is more likely a typo of a dictionary word.
         if (single && !full && !strictTitles.length && words[0].length >= 5 && directCats.length < 3 && directCats.every(row => row.source === "cat_ms") && !knownStem(processTerm(words[0]))) {
@@ -3301,10 +3429,10 @@
           ? ordered.filter(it => !/^плита\b|^плиты\b|строительн\S*\s+плит|варочн|теплоизоляц|потолки\s+и\s+перегородки|^хдф$|^мдф$|^дсп$|^двп$/i.test(it.label || ""))
           : ordered;
         const dedupedBeforeGroup = dedupItems([...new Map(cleanOrdered.map(item => [item.id, item])).values()]);
-        const combined = single ? groupDirections(dedupedBeforeGroup) : dedupedBeforeGroup;
-        const shown = (BuyerNaming?.disambiguateDirections
-          ? BuyerNaming.disambiguateDirections(combined.slice(0, limit))
-          : combined.slice(0, limit));
+        // Merge generic+specific semantic duplicates BEFORE groupDirections so they don't wrap into a dept header
+        const mergedBeforeGroup = finalizeSemanticGroups(dedupedBeforeGroup);
+        const combined = single ? groupDirections(mergedBeforeGroup) : mergedBeforeGroup;
+        const shown = finalizeSemanticGroups(combined).slice(0, limit);
         if (trace) trace({ stage: "catalog_direct_order", beforeLimit: combined.map(item => item.id),
           excluded: directCats.filter(({ c }) => !combined.some(item => item.id === c.id || item.categoryId === c.id))
             .map(({ c }) => ({ id: c.id, reason: "role_filter_or_merge" })) });
@@ -3343,7 +3471,14 @@
           const subjectFamilies = subjectWord ? familiesForSubject(subjectWord, subject) : new Set();
           const related = relation.test(parsed.searchText) && subject
             ? skuHits.filter(row => matchesSkuSubject(row.id, subject, subjectFamilies)) : [];
-          if (related.length) skuHits = related;
+          if (related.length) {
+            skuHits = related;
+          } else if (parsed.semanticTokens.length === 1 && subject && !ACCESSORY_HEAD_STEMS.has(subject)) {
+            // 4-relation filtering for single-word queries: keep direct products & varieties (Rel 1/2),
+            // exclude accessories FOR product (Rel 3) and kit mentions (Rel 4) from main results.
+            const rel12 = skuHits.filter(row => classifySkuRelation(row.id, subject, subjectFamilies) <= 2);
+            if (rel12.length) skuHits = rel12;
+          }
           // Separate core cooktop query from garden grill when dept 15 has confirmed cooktops
           if (/варочн/i.test(qSearch)) {
             const d15 = skuHits.filter(r => exact[r.id]?.[1] === 15);
@@ -3362,12 +3497,10 @@
             const groups = dynamicGroupFromSkus(skuHits.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap,
               related.length ? subjectFamilies : null);
             if (groups.length) {
-              const items = BuyerNaming?.disambiguateDirections
-                ? BuyerNaming.disambiguateDirections(groups.slice(0, limit).map(stripItem))
-                : groups.slice(0, limit).map(stripItem);
+              const items = finalizeSemanticGroups(groups.map(stripItem)).slice(0, limit);
               return {
                 type: "suggestions",
-                total: groups.length,
+                total: items.length,
                 matchedSkuCount: skuHits.length,
                 items,
                 matchTier: repSem.changed ? "sku_transposed_grouped" : "sku_grouped",
