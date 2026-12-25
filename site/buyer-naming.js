@@ -291,8 +291,48 @@
     "15:1570": "для бытовой техники",
   });
 
+  // Static domain sets for fuzzy anti-hijack and material-vs-object semantic role disambiguation.
+  const KNOWN_PRODUCT_CONCEPTS = Object.freeze(new Set([
+    "ацетон", "бензин", "керосин", "скипидар", "олифа", "битум", "гудрон",
+    "известь", "алебастр", "керамзит", "перлит", "вермикулит", "стекловата",
+    "поролон", "войлок", "брезент", "мешковина", "фетр", "канифоль", "припой",
+    "флюс", "графит", "парафин", "сода", "уксус", "аммиак", "дихлофос",
+    "тосол", "антифриз", "мазут", "солярка",
+  ]));
+
+  const MATERIAL_CODES = Object.freeze(new Set([
+    "мдф", "mdf", "дсп", "лдсп", "двп", "хдф", "hdf", "осб", "осп", "osb",
+    "пвх", "pvc", "гкл", "гклв", "гвл", "фанера", "поликарбонат", "оргстекло",
+  ]));
+
+  const MATERIAL_FORM_HEADS = Object.freeze(new Set([
+    "плит", "панел", "лист", "рейк", "угол", "уголок", "профил", "брус",
+    "доск", "щит", "полотн", "подоконник", "плитк", "труб", "пленк", "лент",
+    "пруток", "сетк", "штакетник", "наличник", "добор", "откос", "цокол",
+    "мдф", "дсп", "лдсп", "двп", "хдф", "осб", "осп", "пвх", "фанер",
+    "гипсокартон", "гкл", "гклв", "гвл", "поликарбонат", "оргстекл",
+  ]));
+
+  const FINISHED_OBJECT_HEADS = Object.freeze(new Set([
+    "сиден", "унитаз", "рамк", "фоторамк", "зеркал", "шкаф", "тумб", "стол",
+    "стул", "кресл", "двер", "плинтус", "ведр", "корзин", "штор", "коврик",
+    "светильник", "люстр", "ерш", "ершик", "бак", "мыльниц", "крючок", "подушк",
+    "чехол", "органайзер", "сушилк", "мойк",
+  ]));
+
   // Static buyer concept aliases (no SKUs, no counts, no store-specific data).
   const BUYER_CONCEPT_ALIASES = Object.freeze({
+    "Болты крепёжные": ["болт", "болты", "крепежный болт", "метрический болт"],
+    "Болты сантехнические (глухари)": ["болт", "болты", "сантехнический болт", "сантех болт", "глухарь"],
+    "Анкер-болты": ["анкер-болт", "анкерный болт", "болт"],
+    "Рым-болты": ["рым-болт", "рым болт", "болт"],
+    "Срезные болты для снегоуборщиков": ["срезной болт", "болт шнека", "болт"],
+    "Плиты МДФ": ["мдф", "mdf", "плита мдф", "плиты мдф"],
+    "Стеновые панели МДФ": ["мдф", "mdf", "панель мдф", "стеновая панель мдф"],
+    "Стеновые панели МДФ для кухни": ["мдф", "mdf", "стеновая панель мдф", "стеновая панель для кухни"],
+    "Рейки МДФ": ["мдф", "mdf", "рейка мдф", "рейки мдф"],
+    "Уголки МДФ": ["мдф", "mdf", "угол мдф", "уголок мдф"],
+    "Стеновые панели для кухни": ["стеновая панель", "стеновые панели для кухни", "кухонный фартук"],
     "Новогодние ёлки": ["ёлка", "елка", "ёлки", "елки", "новогодняя ёлка", "новогодняя елка", "новогодняя ель", "искусственная ёлка", "искусственная елка", "искусственная ель"],
     "Подставки под ёлку": ["подставка под елку", "подставка под ёлку", "подставка для елки", "подставка для ёлки"],
     "Ёлочные украшения": ["елочные украшения", "ёлочные украшения", "елочная игрушка", "ёлочная игрушка", "елочный шар", "ёлочный шар", "верхушка на елку", "верхушка на ёлку"],
@@ -377,6 +417,7 @@
     "мал", "бол", "ср", "обр", "рез", "отр", "лепест", "торц", "акк", "пневм",
     "авто", "раз", "дв", "пот", "гол", "оц", "лит", "мет", "меб", "нижн", "верхн",
     "комб", "перм", "сег", "нестрог", "сух", "хв", "сф", "фл", "ос", "штук", "поворотн",
+    "стен", "сиден", "сид", "наклад", "компенс", "комп-т", "эл-т", "столеш", "боль",
   ]);
 
   // Valid short Russian nouns (<= 6 chars) ending in consonant clusters or short length.
@@ -556,6 +597,16 @@
     // Universal confirmed Russian DIY/ERP contractions (never fabricate meanings for unknown tokens).
     text = text
       .replace(new RegExp(`${WB}ф\\.?\\s*д\\.?\\s*с\\.?\\s*ш\\.?`, "g"), "фигура декоративная стеклянный шар")
+      .replace(new RegExp(`${WB}сид(?:ен)?\\.?\\s*д\\/ун\\S*`, "g"), "сиденье для унитаза")
+      .replace(new RegExp(`${WB}креп(?:еж)?\\.?\\s*сидень\\S*`, "g"), "крепёж для сиденья унитаза")
+      .replace(new RegExp(`${WB}ст(?:ен)?\\.?\\s*[\\/.]?\\s*пан(?:ел[ьи])?\\.?`, "g"), "стеновая панель")
+      .replace(new RegExp(`${WB}столеш\\.?(?=\\s|$)`, "g"), "столешница")
+      .replace(new RegExp(`${WB}комп\\.?\\s*пл(?:ин)?\\.?(?=\\s|$)`, "g"), "комплект плинтуса")
+      .replace(new RegExp(`${WB}пан\\.?\\s*мдф`, "g"), "панель мдф")
+      .replace(new RegExp(`${WB}комп-т${WE}`, "g"), "комплект")
+      .replace(new RegExp(`${WB}эл-т${WE}`, "g"), "элемент")
+      .replace(new RegExp(`${WB}компенс\\.?(?=\\s|$)`, "g"), "компенсатор")
+      .replace(new RegExp(`${WB}наклад\\.?(?=\\s|$)`, "g"), "накладка")
       .replace(new RegExp(`${WB}(?:фиг\\.?\\s*дек\\.?|дек\\.?\\s*фиг\\.?)`, "g"), "декоративная фигура")
       .replace(new RegExp(`${WB}елочн\\.?\\s*укр\\.?`, "g"), "елочное украшение")
       .replace(new RegExp(`${WB}ср-во${WE}`, "g"), "средство")
@@ -841,6 +892,7 @@
       }
       if (/гвоздик/.test(low)) return "Гвоздика (семена и растения)";
       if (/гвозд/.test(low)) return "Гвозди для укрывного материала";
+      if (/болт/.test(low) && /срезн|шнек/.test(low)) return "Срезные болты для снегоуборщиков";
       if (/каминн\S*\s+ламп/.test(low) && subgroup === 980) return "Каминные лампы (декоративные)";
       if (/фильтр/.test(low) && subgroup === 920 && !/картридж/.test(low)) return "Фильтры для систем полива";
       if (/подводк/.test(low) && subgroup === 925) return "Гибкая подводка для насосов";
@@ -854,6 +906,11 @@
     } else if (dept === 10) {
       if (/шкаф/.test(low) && /ключ/.test(low)) return "Шкафы для ключей";
       if (/корп(?:ус)?/.test(low) && subgroup === 1005) return "Корпусы замков";
+      if (/сантех\S*\s+болт|болт\S*\s+глухар/.test(low) && subgroup === 1020) return "Болты сантехнические (глухари)";
+      if (/анкер-болт|анкерн\S*\s+болт/.test(low) && subgroup === 1020) return "Анкер-болты";
+      if (/рым-болт/.test(low) && subgroup === 1020) return "Рым-болты";
+      if (/(?:^|[^а-яa-z0-9])болт/.test(low) && subgroup === 1020) return "Болты крепёжные";
+      if (/^наклад(?:\.|\s|$)/.test(low)) return "Накладки дверные";
       if (/(?:^|[^а-яa-z0-9])дгв(?=$|[^а-яa-z0-9])|(?:^|[^а-яa-z0-9])дюбель-гвозд|(?:^|[^а-яa-z0-9])дюбель\s+гвозд/.test(low)) return "Дюбель-гвозди";
       if (/^(?:шу|шсм|шсмм|шг|пшо|пшс)(?=$|[^а-яa-z0-9])|саморез/.test(low)) return "Саморезы";
       if (/(?:^|[^а-яa-z0-9])гвозд/.test(low) && !/дюбель/.test(low)) return "Гвозди строительные";
@@ -924,7 +981,11 @@
         if (/коврик/.test(low)) return "Коврики на мойку";
         if (/мойк/.test(low)) return "Кухонные мойки";
       }
-      if (subgroup === 1530 && /столешн/.test(low)) return "Столешницы для кухни";
+      if (subgroup === 1530 && /столеш/.test(low)) return "Столешницы для кухни";
+      if (/стенов\S*\s+панел|ст\/пан|стен\s+пан/.test(low)) {
+        return /мдф/.test(low) ? "Стеновые панели МДФ для кухни" : "Стеновые панели для кухни";
+      }
+      if (/комп\.?\s*пл(?:ин)?\.?/.test(low)) return "Плинтусы для кухонной столешницы";
       if ((subgroup === 1510 || subgroup === 1530) && /плинтус/.test(low) && !/заглуш/.test(low)) {
         return "Плинтусы для кухонной столешницы";
       }
@@ -1041,6 +1102,12 @@
         if (/биде/.test(low)) return "Смесители для биде";
         return "Смесители для ванной комнаты";
       }
+      if (/сид(?:ен)?\.?\s*д\/ун|сидень\S*\s*(?:для|д\/)\s*унитаз/.test(low)) {
+        return "Сиденья для унитаза";
+      }
+      if (/креп(?:еж)?\.?\s*сидень/.test(low)) {
+        return "Крепёж для сиденья унитаза";
+      }
       if (/унитаз/.test(low)) {
         if (/сидень|крышк/.test(low)) return "Сиденья для унитаза";
         if (/инсталляц/.test(low)) return "Инсталляции для унитаза";
@@ -1082,7 +1149,12 @@
       if (/подоконник/.test(low)) return "Подоконники";
       if (/штор|жалюз/.test(low)) return "Шторы и жалюзи для окон";
       if (/(?:^|[^а-яa-z0-9])(?:osb|осб|осп)(?=$|[^а-яa-z0-9])/.test(low)) return "Плиты OSB (ОСП)";
-      if (/мдф|(?:^|[^а-яa-z0-9])mdf(?=$|[^а-яa-z0-9])/.test(low)) return "Плиты МДФ";
+      if (/мдф|(?:^|[^а-яa-z0-9])mdf(?=$|[^а-яa-z0-9])/.test(low)) {
+        if (/панел|пан\.?\s*мдф/.test(low)) return "Стеновые панели МДФ";
+        if (/рейк/.test(low)) return "Рейки МДФ";
+        if (/угол/.test(low)) return "Уголки МДФ";
+        return "Плиты МДФ";
+      }
       if (/хдф|(?:^|[^а-яa-z0-9])hdf(?=$|[^а-яa-z0-9])/.test(low)) return "Плиты ХДФ";
       if (/дсп|лдсп/.test(low)) return "Плиты ДСП и ЛДСП";
       if (/фанер/.test(low)) return "Фанера";
@@ -1128,7 +1200,8 @@
       // If bare adjective, pair with the next valid noun (e.g. "Дренажный насос"); otherwise skip it.
       if (isBareAdjective(tok)) {
         const nextTok = (parts[i + 1] || "").replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
-        if (nextTok && !isSkipToken(nextTok) && isAcceptableSingleWord(nextTok)) {
+        if (nextTok && !isSkipToken(nextTok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
+          if (tok === "крепежный" && /[яиаы]$/.test(nextTok)) continue;
           return capitalize(`${tok} ${nextTok}`);
         }
         continue;
@@ -1224,6 +1297,13 @@
         if (!curGeneric && !otherGeneric) continue;
         if (!curHead || curHead !== coreHeadStem(other.label || other.name)) continue;
         if (!overlapSub(cur, other)) continue;
+        // Prevent a smaller specialized subtype from swallowing a broader dominant group (e.g. "Болт" 136 SKU <- "Сантехнический болт" 23 SKU)
+        if (curGeneric !== otherGeneric) {
+          const [gen, spec] = curGeneric ? [cur, other] : [other, cur];
+          const specLbl = String(spec.label || spec.name || "");
+          if ((spec.count || 0) < (gen.count || 0) * 0.5) continue;
+          if ((gen.count || 0) >= 10 && /сантехническ|анкер|рым|срезн|кровельн|аккумуляторн|индикаторн|газов|потолочн|паяльн|каминн/i.test(specLbl)) continue;
+        }
         // Prefer specific label over generic label as keeper
         const [keeper, donor] = (!curGeneric && otherGeneric) ? [cur, other] :
           (curGeneric && !otherGeneric) ? [other, cur] :
@@ -1272,6 +1352,10 @@
     DEPT_PURPOSE_QUALIFIERS,
     SUBGROUP_PURPOSE_QUALIFIERS,
     BUYER_CONCEPT_ALIASES,
+    KNOWN_PRODUCT_CONCEPTS,
+    MATERIAL_CODES,
+    MATERIAL_FORM_HEADS,
+    FINISHED_OBJECT_HEADS,
     FORBIDDEN_STUB_SET,
     VALID_SHORT_NOUNS,
     STEM_COLLISION_GROUPS,

@@ -332,6 +332,60 @@
     return 0;
   }
 
+  // Russian phonetic/vowel confusion pairs & ЙЦУКЕН / QWERTY keyboard rows for plausible-typo gating.
+  const PHONETIC_GROUPS = [
+    "ао", "еияэё", "ую", "ыи", "бп", "вф", "гк", "дт", "жш", "зс", "шщ", "цс", "чщ", "лр", "мн",
+  ];
+  const KB_ROWS = [
+    "йцукенгшщзхъ",
+    "фывапролджэ",
+    "ячсмитьбю",
+    "qwertyuiop",
+    "asdfghjkl",
+    "zxcvbnm",
+  ];
+  function isKeyAdjacent(a, b) {
+    for (const row of KB_ROWS) {
+      const ia = row.indexOf(a);
+      const ib = row.indexOf(b);
+      if (ia >= 0 && ib >= 0 && Math.abs(ia - ib) === 1) return true;
+    }
+    return false;
+  }
+  function isPhoneticPair(a, b) {
+    return PHONETIC_GROUPS.some(g => g.includes(a) && g.includes(b));
+  }
+  /**
+   * Distinguish real typos & incomplete words from random unrelated consonant substitutions
+   * (e.g. "перфаратор"~"перфоратор" TRUE, "плинтуз"~"плинтус" TRUE, "ацетон"~"абетон" FALSE).
+   */
+  function isPlausibleTypo(qWord, mWord) {
+    const q = String(qWord || "").toLowerCase().replace(/ё/g, "е").trim();
+    const m = String(mWord || "").toLowerCase().replace(/ё/g, "е").trim();
+    if (!q || !m) return false;
+    if (q === m || m.startsWith(q) || q.startsWith(m)) return true;
+    const d = dist(q, m);
+    if (d === 0) return true;
+    if (d === 1) {
+      // Insertion, deletion, or adjacent transposition are always plausible typos.
+      if (q.length !== m.length) return true;
+      const diffs = [];
+      for (let i = 0; i < q.length; i++) if (q[i] !== m[i]) diffs.push(i);
+      if (diffs.length === 2 && diffs[1] === diffs[0] + 1 && q[diffs[0]] === m[diffs[1]] && q[diffs[1]] === m[diffs[0]]) {
+        return true;
+      }
+      if (diffs.length === 1) {
+        if (q.length >= 8) return true;
+        const a = q[diffs[0]];
+        const b = m[diffs[0]];
+        return isPhoneticPair(a, b) || isKeyAdjacent(a, b);
+      }
+      return false;
+    }
+    if (d === 2) return q.length >= 8 && m.length >= 8;
+    return false;
+  }
+
   function chooseNavigation(ordinary, periphery, expo, theoretical, shelf = {}) {
     const special = l => ["PM", "SZ", "CC"].includes(l.aisle);
     const asK = l => ({ kind: "K", key: `K:${l.aisle}:${l.floor}` });
@@ -1748,8 +1802,12 @@
             (r.queryTerms.includes(anchor) || r.queryTerms.length >= 3)).slice(0, 1200);
         }
       } else if (constraints.length) {
-        const cStr = constraints.map(c => c.raw).join(" ");
-        candidates = skuMs.search(cStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" });
+        if (constraints.length === 1 && constraints[0].kind === "code" && QueryParser.CODE_ALIASES?.[constraints[0].key]) {
+          candidates = skuMs.search(QueryParser.CODE_ALIASES[constraints[0].key].join(" "), { prefix: false, fuzzy: false, combineWith: "OR" });
+        } else {
+          const cStr = constraints.map(c => c.raw).join(" ");
+          candidates = skuMs.search(cStr, { prefix: term => term.length >= 4, fuzzy: false, combineWith: "AND" });
+        }
       } else {
         return { matched: [], semanticOnly: [], scoreMap: null };
       }
@@ -1899,15 +1957,57 @@
     const KIT_PART_COMPOUNDS = new Set(["кран-букса", "кран букса"]);
 
     /**
-     * Classify a SKU's semantic relationship to the requested `subject` stem:
-     *   1 = direct target product or special variety / core compound
+     * Classify a SKU's semantic word role relative to the requested `subject` stem:
+     *   1 = primary target product
+     *   2 = special variety / core compound
      *   3 = accessory, spare part, or repair kit FOR the target product
-     *   4 = another product mentioning the target product in kit/specification
+     *   4 = fabrication material attribute (e.g. MDF toilet seat when searching "мдф")
+     *   5 = brand / collection / mounting specification mention (e.g. "5 болт." on a heater)
+     *   6 = another product mentioning the target product in kit/specification
      */
-    function classifySkuRelation(sku, subject, familyIds) {
+    function isKnownProductConcept(word) {
+      const n = norm(word);
+      return Boolean(n && BuyerNaming?.KNOWN_PRODUCT_CONCEPTS?.has(n));
+    }
+
+    function isMaterialProductSku(sku, materialKey) {
+      const e = exact[sku];
+      if (!e) return false;
+      const mat = norm(materialKey);
+      const expanded = BuyerNaming?.expandErpTitle
+        ? BuyerNaming.expandErpTitle(e[0], e[1], erpAbbrev)
+        : cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
+      const rawToks = tokens(expanded).filter(t => t.length >= 2 && !knownBrands.has(t));
+      const headRaw = rawToks[0] || "";
+      const headStem = processTerm(headRaw);
+      const buyerLabel = BuyerNaming?.classifySkuBuyerGroup
+        ? norm(BuyerNaming.classifySkuBuyerGroup(e[0], e[1], skuSubgroups[sku], erpAbbrev, knownBrands, lemmaMap))
+        : "";
+      const buyerHead = buyerLabel.split(/\s+/)[0] || "";
+      const buyerHeadStem = processTerm(buyerHead);
+      const matForms = BuyerNaming?.MATERIAL_FORM_HEADS;
+      const finObjs = BuyerNaming?.FINISHED_OBJECT_HEADS;
+      const matchesSet = (set, ...vals) => {
+        if (!set) return false;
+        return vals.some(v => v && (set.has(v) || [...set].some(k => k.length >= 3 && (v === k || v.startsWith(k)))));
+      };
+      // If head or classified buyer group is a finished consumer object (toilet seat, frame, mirror, plinth, etc.),
+      // the material keyword is only a fabrication attribute (Role 4), NOT the primary product!
+      if (matchesSet(finObjs, headRaw, headStem, buyerHead, buyerHeadStem)) return false;
+      if (matchesSet(matForms, headRaw, headStem, buyerHead, buyerHeadStem)) return true;
+      // Also allow explicit "стеновая панель", "панель", "плита" in first 2 tokens (e.g. "белая панель мдф")
+      const secondRaw = rawToks[1] || "";
+      const secondStem = processTerm(secondRaw);
+      if (matchesSet(matForms, secondRaw, secondStem) && !matchesSet(finObjs, headRaw, headStem)) return true;
+      // Direct material code itself as head token
+      if (headRaw === mat) return true;
+      return false;
+    }
+
+    function classifySkuWordRole(sku, subject, familyIds) {
       if (!subject) return 1;
       const e = exact[sku];
-      if (!e) return 4;
+      if (!e) return 6;
       const rawClean = cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
       const head = titleHeads.get(sku);
       const rawTokens = tokens(rawClean).filter(t => t.length >= 2);
@@ -1920,20 +2020,24 @@
 
       const WB = "(?:^|[^а-яa-z0-9])";
       const WE = "(?=$|[^а-яa-z0-9])";
+      // Mounting / technical spec mention (Role 5), e.g. "НАГРЕВАТЕЛЬНЫЙ ЭЛЕМЕНТ 2КВТ, 5 БОЛТ."
+      if (subject === processTerm("болт") && (new RegExp(`${WB}\\d+\\s+болт`).test(rawClean) || /^нагревательн\S*\s+элемент/.test(rawClean))) {
+        return 5;
+      }
       // Explicit "набор <subject>" fastener kits (e.g. "набор плинтуса пп 6х40")
       if (/^(?:топ\d+\s+)?(?:набор|к-т|комплект)\s+плинтус/.test(rawClean)) return 3;
       if (/^поликарбонат\s+д\/защ/.test(rawClean)) return 3;
-      if (/^регулятор\s+давлен/.test(rawClean) && subject === processTerm("фильтр")) return 4;
-      if (new RegExp(`^респиратор${WE}`).test(rawClean) && subject === processTerm("фильтр")) return 4;
-      if (new RegExp(`^(?:ванна|перелив)${WE}`).test(rawClean) && subject === processTerm("сифон")) return 4;
-      if (new RegExp(`^шпатель${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 4;
-      if (new RegExp(`^мультиметр${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 4;
-      if (/^ключ-отверт/.test(rawClean) && subject === processTerm("отвертка")) return 4;
-      if (new RegExp(`^арматура${WE}`).test(rawClean) && subject === processTerm("подводка")) return 4;
-      if (new RegExp(`^пакет${WE}`).test(rawClean) && subject === processTerm("замок")) return 4;
-      if (/^(?:молоток|лом)-гвозд/.test(rawClean) && subject === processTerm("гвоздь")) return 4;
+      if (/^регулятор\s+давлен/.test(rawClean) && subject === processTerm("фильтр")) return 6;
+      if (new RegExp(`^респиратор${WE}`).test(rawClean) && subject === processTerm("фильтр")) return 6;
+      if (new RegExp(`^(?:ванна|перелив)${WE}`).test(rawClean) && subject === processTerm("сифон")) return 6;
+      if (new RegExp(`^шпатель${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 6;
+      if (new RegExp(`^мультиметр${WE}`).test(rawClean) && subject === processTerm("отвертка")) return 6;
+      if (/^ключ-отверт/.test(rawClean) && subject === processTerm("отвертка")) return 6;
+      if (new RegExp(`^арматура${WE}`).test(rawClean) && subject === processTerm("подводка")) return 6;
+      if (new RegExp(`^пакет${WE}`).test(rawClean) && subject === processTerm("замок")) return 6;
+      if (/^(?:молоток|лом)-гвозд/.test(rawClean) && subject === processTerm("гвоздь")) return 6;
       // Also catch "набор ... для <subject>" / "<subject> в комплекте" patterns generally
-      if (new RegExp(`${WB}с\\s+(?:\\S+\\s+)?${subject.slice(0, Math.max(3, Math.min(5, subject.length)))}`).test(rawClean) && !headIsSubject) return 4;
+      if (new RegExp(`${WB}с\\s+(?:\\S+\\s+)?${subject.slice(0, Math.max(3, Math.min(5, subject.length)))}`).test(rawClean) && !headIsSubject) return 6;
 
       // Part compound (e.g. "кран-букса" when searching "кран")
       if (KIT_PART_COMPOUNDS.has(`${rawTokens[0]} ${rawTokens[1]}`) && subject !== processTerm("букса")) {
@@ -1944,14 +2048,14 @@
       if (headIsSubject) return 1;
       const subjStem = subject.slice(0, Math.max(3, Math.min(6, subject.length)));
       if (firstRaw && firstRaw.includes(subjStem) && firstRaw.length >= subjStem.length + 2) {
-        if (!ACCESSORY_HEAD_STEMS.has(head)) return 1;
+        if (!ACCESSORY_HEAD_STEMS.has(head)) return 2;
       }
 
       // Check hyphenated head token in first 2 tokens (e.g. "индикаторная отвертка-пробник", "фильтр-осушитель")
       for (const tok of rawClean.split(/\s+/).slice(0, 3)) {
         if (tok.includes("-")) {
           const segs = tok.split("-").map(processTerm).filter(Boolean);
-          if (segs.includes(subject) && !ACCESSORY_HEAD_STEMS.has(head)) return 1;
+          if (segs.includes(subject) && !ACCESSORY_HEAD_STEMS.has(head)) return 2;
         }
       }
 
@@ -1964,7 +2068,11 @@
       // Accessory head noun mentioning subject somewhere else
       if (ACCESSORY_HEAD_STEMS.has(head) && head !== subject) return 3;
 
-      return 4;
+      return 6;
+    }
+
+    function classifySkuRelation(sku, subject, familyIds) {
+      return classifySkuWordRole(sku, subject, familyIds);
     }
 
     function matchesSkuSubject(sku, subject, familyIds) {
@@ -2354,18 +2462,20 @@
         for (const t of dictByLen.get(len) || []) {
           if (seenTerms.has(t)) continue;
           const d = dist(word, t);
-          if (d === 1) {
+          if (d === 1 && isPlausibleTypo(word, t)) {
             seenTerms.add(t);
             hits.push({ term: t, ids: [...new Set([...(dictExact.get(t)?.ids || []),
-              ...(catExactName.get(t) || []), ...(catWordToIds.get(t) || [])])], dist: d, src: "dict" });
+              ...(catExactName.get(t) || []), ...(catStemName.get(stemKey(t)) || []),
+              ...(catWordToIds.get(t) || [])])], dist: d, src: "dict" });
           }
         }
         for (const t of catWordByLen.get(len) || []) {
           if (seenTerms.has(t)) continue;
           const d = dist(word, t);
-          if (d === 1) {
+          if (d === 1 && isPlausibleTypo(word, t)) {
             seenTerms.add(t);
-            hits.push({ term: t, ids: catWordToIds.get(t) || [], dist: d, src: "cat" });
+            hits.push({ term: t, ids: [...new Set([...(catStemName.get(stemKey(t)) || []),
+              ...(catWordToIds.get(t) || [])])], dist: d, src: "cat" });
           }
         }
       }
@@ -2448,11 +2558,19 @@
       return [...groups].flatMap(([key, children]) => {
         if (children.length === 1) return children;
         // Preserve distinct specific multi-word equipment/purpose directions flat instead of
-        // hiding them behind an opaque department-name wrapper (e.g. vacuum vs compressor filters).
+        // hiding them behind an opaque department-name wrapper (e.g. vacuum vs compressor filters,
+        // or bolts + anchor-bolts + eyebolts).
         const allSpecific = children.length <= 4 && children.every(item =>
           String(item.label || "").trim().split(/\s+/).length >= 3
         );
-        if (allSpecific) return children;
+        const allConcreteSameHead = children.length <= 4 && children.every(item => item.kind !== "subgroup") && (() => {
+          const heads = children.map(item => {
+            const parts = norm(item.label || "").split(/[\s-]+/).filter(Boolean);
+            return parts.map(processTerm).filter(Boolean);
+          });
+          return heads.every((h, idx) => idx === 0 || h.some(st => heads[0].includes(st)));
+        })();
+        if (allSpecific || allConcreteSameHead) return children;
         const first = children[0];
         const unique = (field, identify) => [...new Map(children.flatMap(item =>
           (item[field] || []).map(loc => [identify(loc), loc]))).values()];
@@ -2948,10 +3066,18 @@
 
       // TIER 4: Constrained queries (dimensions, threads, fractions, units, codes, brands)
       if (parsed.constraints.length > 0 && !svcMatch.strong.length) {
+        const bareMaterialCode = parsed.constraints.length === 1 &&
+          parsed.constraints[0].kind === "code" &&
+          BuyerNaming?.MATERIAL_CODES?.has(parsed.constraints[0].key) &&
+          parsed.semanticTokens.every(t => norm(t) === parsed.constraints[0].key)
+          ? parsed.constraints[0].key
+          : null;
         if (parsed.constraints.every(c => c.kind === "code")) {
           const official = (catExactName.get(qSearch) || []).map(id => byId.get(id))
             .filter(c => norm(c.label) === qSearch);
-          if (official.length) return {
+          const officialTotal = official.reduce((s, c) => s + (c.count || 0), 0);
+          // Don't short-circuit a bare material query (e.g. "мдф") on a tiny legacy stub category
+          if (official.length && (!bareMaterialCode || officialTotal >= 10)) return {
             type: "suggestions",
             total: official.length,
             items: official.slice(0, limit).map(stripItem),
@@ -2964,10 +3090,10 @@
         const exactScope = new Set(parsed.semanticTokens.length > 1 ? (catStemName.get(stemKey(parsed.semanticTokens.join(" "))) || [])
           .filter(id => byId.get(id)?.kind === "family" && subjectOf(byId.get(id).label) === subject) : []);
         const activeScope = exactScope.size ? exactScope : subjectFamilies;
-        const strictSubject = exactScope.size > 0 || subjectFamilies.size > 0 && (parsed.semanticTokens.length === 1 ||
-          parsed.semanticTokens.filter(word => processTerm(word) !== subject).every(word => isDescriptor(word) || GENERIC_HEAD_STOP.has(word)));
+        const strictSubject = !bareMaterialCode && (exactScope.size > 0 || subjectFamilies.size > 0 && (parsed.semanticTokens.length === 1 ||
+          parsed.semanticTokens.filter(word => processTerm(word) !== subject).every(word => isDescriptor(word) || GENERIC_HEAD_STOP.has(word))));
         const searchConstrained = (words, fuzzy = false, or = false) => findSkusWithConstraints(
-          words, parsed.constraints, fuzzy, or, {
+          bareMaterialCode ? [] : words, parsed.constraints, fuzzy, or, {
             subject: strictSubject ? subject : null,
             subjectFamilies: activeScope,
             expandFamilies: strictSubject && !fuzzy && !or,
@@ -3042,6 +3168,12 @@
           }
         }
         if (matched.length > 0) {
+          // For bare material code queries (e.g. "мдф", "дсп", "пвх"), prioritize direct material/sheet/panel
+          // products over finished goods where the material is only a fabrication attribute (e.g. MDF toilet seat).
+          if (bareMaterialCode) {
+            const directMat = matched.filter(sku => isMaterialProductSku(sku, bareMaterialCode));
+            if (directMat.length > 0) matched = directMat;
+          }
           const omitted = exactScope.size ? [] : parsed.semanticTokens.filter(word => word !== subjectWord);
           const compatibility = parsed.searchText.match(/\s(?:под|для)\s+(.+)$/i)?.[1];
           const measurements = new Set(["dim", "dim_mm", "unit", "thread", "thread_length", "frac", "square_mm"]);
@@ -3102,12 +3234,13 @@
               ...partial,
             };
           }
-          const groups = dynamicGroupFromSkus(matched, parsed.raw, Math.max(limit, 12), scoreMap, activeScope);
+          const groups = dynamicGroupFromSkus(matched, parsed.raw, Math.max(limit, 12), scoreMap, bareMaterialCode ? null : activeScope);
+          const semItems = finalizeSemanticGroups(groups.map(stripItem)).slice(0, limit);
           return {
             type: "suggestions",
-            total: groups.length,
+            total: semItems.length,
             matchedSkuCount: matched.length,
-            items: groups.slice(0, limit).map(stripItem),
+            items: semItems,
             matchTier: tierHit + "_grouped",
             ...partial,
           };
@@ -3474,8 +3607,12 @@
           if (related.length) {
             skuHits = related;
           } else if (parsed.semanticTokens.length === 1 && subject && !ACCESSORY_HEAD_STEMS.has(subject)) {
-            // 4-relation filtering for single-word queries: keep direct products & varieties (Rel 1/2),
-            // exclude accessories FOR product (Rel 3) and kit mentions (Rel 4) from main results.
+            if (BuyerNaming?.MATERIAL_CODES?.has(norm(parsed.semanticTokens[0]))) {
+              const directMat = skuHits.filter(row => isMaterialProductSku(row.id, parsed.semanticTokens[0]));
+              if (directMat.length) skuHits = directMat;
+            }
+            // 6-role filtering for single-word queries: keep direct products & varieties (Role 1/2),
+            // exclude accessories FOR product (Role 3), material attrs (Role 4), specs (Role 5) & kit mentions (Role 6).
             const rel12 = skuHits.filter(row => classifySkuRelation(row.id, subject, subjectFamilies) <= 2);
             if (rel12.length) skuHits = rel12;
           }
@@ -3605,6 +3742,14 @@
         }
       }
 
+      // Known-concept anti-hijack guard: if a single-word query is a known standalone product concept
+      // (e.g. "ацетон", "керосин", "скипидар") and had ZERO direct/dictionary/SKU matches, return an
+      // honest empty result instead of hijacking with unrelated fuzzy collection names like "Абетоне".
+      const singleKnownConcept = effSemTokens.length === 1 && !parsed.constraints.length && isKnownProductConcept(effSemTokens[0]);
+      if (singleKnownConcept) {
+        return { type: "suggestions", total: 0, items: [], matchTier: "none" };
+      }
+
       const typo = typoResult(qNorm, svcMatch, limit);
       if (typo) return typo;
 
@@ -3713,20 +3858,44 @@
         }
       }
 
-      // Stage B2: Fuzzy SKU AND
-      const fuzzySkus = skuMs.search(effSearch, {
+      // Stage B2: Fuzzy SKU AND (strictly gated against unrelated consonant swaps & collection names)
+      let fuzzySkus = skuMs.search(effSearch, {
         prefix: term => term.length >= 4,
         fuzzy: term => fuzzyMaxFor(term),
         combineWith: "AND",
       }).slice(0, 600);
+      if (effSemTokens.length === 1 && fuzzySkus.length) {
+        const fq = norm(effSemTokens[0]);
+        fuzzySkus = fuzzySkus.filter(r => {
+          const e = exact[r.id];
+          if (!e) return false;
+          const expanded = BuyerNaming?.expandErpTitle
+            ? BuyerNaming.expandErpTitle(e[0], e[1], erpAbbrev)
+            : cleanTitleForIndex(e[0]).toLowerCase().replace(/ё/g, "е");
+          const rawToks = expanded.split(/[\s,;()]+/).filter(Boolean);
+          // Require plausible typo match inside first 2 non-brand/non-code tokens (not behind model code like L805)
+          let checked = 0;
+          for (const rawTok of rawToks) {
+            const ct = norm(rawTok);
+            if (!ct || ct.length < 3 || QueryParser.STOP_WORDS.has(ct) || knownBrands.has(ct)) continue;
+            // Alphanumeric model/collection prefix (e.g. "l805") means following token is a decor/collection name
+            if (/[a-z]\d|\d[a-z]/i.test(rawTok)) return false;
+            if (checked >= 2) return false;
+            checked++;
+            if (isPlausibleTypo(fq, ct)) return true;
+          }
+          return false;
+        });
+      }
       if (fuzzySkus.length) {
         const scoreMap = new Map(fuzzySkus.map(r => [r.id, r.score]));
         const groups = dynamicGroupFromSkus(fuzzySkus.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap);
         if (groups.length) {
+          const items = finalizeSemanticGroups(groups.map(stripItem)).slice(0, limit);
           return {
             type: "suggestions",
-            total: groups.length,
-            items: groups.slice(0, limit).map(stripItem),
+            total: items.length,
+            items,
             notice: `Показаны ближайшие совпадения для «${parsed.raw}»`,
             matchTier: "sku_fuzzy",
           };

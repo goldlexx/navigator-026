@@ -61,13 +61,20 @@
     "15": "Кухни",
   };
 
-  const ADDRESS_RE = /^(\d+)-([A-Z0-9]+)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/;
+  const ADDRESS_RE = /^(\d+)-([A-ZА-ЯЁ0-9]+)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/i;
   const CROSS_RE = /^(\d+)-CR(\d+|P\d*|C)-(?:[LR])?\d+-K\d+(?:\([^()]+\))?$/;
   const PERIPHERY = new Set(["P", "P2", "P3"]);
   const PODIUM = new Set(["PM", "SZ", "CC"]);
   const CONFIRMED_PODIUMS = new Set(["9:PM", "9:SZ"]);
   const WAREHOUSE_RE = /-[ER]M(?:-|$)/;
   const SKU_STR_RE = /^[0-9]{1,40}$/;
+
+  function normalizeAddressCode(raw) {
+    const up = String(raw || "").trim().toUpperCase();
+    if (up === "ПМ") return "PM";
+    if (up === "СЗ") return "SZ";
+    return up;
+  }
 
   function decodeXmlEntities(text) {
     if (!text) return "";
@@ -466,7 +473,7 @@
       const pm = trimmed ? ADDRESS_RE.exec(trimmed) : null;
       if (pm) {
         const own = Number(pm[1]);
-        const rawCode = pm[2];
+        const rawCode = normalizeAddressCode(pm[2]);
         if (own === dept && CONFIRMED_PODIUMS.has(`${dept}:${rawCode}`)) {
           if (typeof expo !== "boolean") return ["unknown_expo_flag", null];
           return expo
@@ -496,7 +503,7 @@
     if (!m) return ["unrecognized_address", null];
     const own = Number(m[1]);
     if (own !== dept) return ["foreign_department", null];
-    const rawCode = m[2];
+    const rawCode = normalizeAddressCode(m[2]);
     const code = /^\d+$/.test(rawCode) ? Number(rawCode) : rawCode;
     if (typeof expo !== "boolean") return ["unknown_expo_flag", null];
 
@@ -507,7 +514,15 @@
         ? ["accepted_expo", { kind: "periphery", zone, key: `EP:${zone}` }]
         : ["accepted_P", { zone }];
     }
-    if (code === "C" || PODIUM.has(String(code))) {
+    if (code === "PM" || code === "SZ") {
+      // Allow explicit dept-scoped "Подиум" (never merged with 9:PM, floor remains null/unconfirmed);
+      // reject unconfirmed "Промо" or "Обычная" podium codes in other departments.
+      if (!CONFIRMED_PODIUMS.has(`${dept}:${code}`) && alleyType !== "Подиум") return ["unconfirmed_podium", null];
+      return expo
+        ? ["accepted_expo", { kind: "aisle", aisle: code, floor: null, key: `E:${code}:null` }]
+        : ["accepted_K", [code, null]];
+    }
+    if (code === "C" || (code === "CC" && dept === 11)) {
       return expo
         ? ["accepted_expo", { kind: "aisle", aisle: code, floor: null, key: `E:${code}:null` }]
         : ["accepted_K", [code, null]];

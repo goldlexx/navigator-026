@@ -734,6 +734,7 @@
   return {
     STOP_WORDS,
     TECH_LATIN,
+    CODE_ALIASES,
     MEASUREMENT_FILLER,
     norm,
     tokens,

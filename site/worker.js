@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=977",
-  "./buyer-naming.js?v=977",
-  "./search-v95.js?v=977",
-  "./test-catalog-xlsx.js?v=977"
+  "./query-parser.js?v=978",
+  "./buyer-naming.js?v=978",
+  "./search-v95.js?v=978",
+  "./test-catalog-xlsx.js?v=978"
 );
 
 let engine;
