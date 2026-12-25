@@ -412,6 +412,21 @@
     "Шкафы для ключей": ["ключница", "шкаф для ключей", "шкаф"],
     "Шкаф-чехол": ["шкаф-чехол", "шкаф чехол"],
     "Светорегуляторы (диммеры)": ["диммер", "светорегулятор", "диммеры"],
+    "Зеркала декоративные": ["зеркало", "зеркала", "зеркало декоративное", "декоративное зеркало", "зеркала декоративные", "интерьерное зеркало", "зеркала интерьерные", "настенное зеркало"],
+    "Зеркала для ванной": ["зеркало", "зеркала", "зеркало для ванной", "зеркала для ванной", "зеркало в ванную"],
+    "Зеркала дорожные (обзорные)": ["зеркало дорожное", "дорожное зеркало", "зеркало сферическое", "обзорное зеркало"],
+    "Зеркала инспекционные (телескопические)": ["зеркало телескопическое", "зеркало инспекционное"],
+    "Зеркала косметические с подсветкой": ["зеркало с подсветкой", "косметическое зеркало"],
+    "Крепёж и держатели для зеркал": ["крепеж для зеркала", "крепёж для зеркала", "крепление для зеркала", "зеркалодержатель", "держатель для зеркала"],
+    "Блоки управления фильтрами воды": ["блок управления фильтром", "автоматический блок управления"],
+    "Воздухоотводчики": ["воздухоотводчик", "автоматический воздухоотводчик"],
+    "Скребки строительные": ["скребок", "скребки", "скребок строительный", "скребок малярный", "скребок для краски"],
+    "Скребки для швов и затирки": ["скребок", "скребки", "скребок для затирки", "скребок для швов", "скребок для межплиточных швов"],
+    "Скребки для снега и льда": ["скребок", "скребки", "скребок для снега", "скребок для льда", "скребок автомобильный"],
+    "Скребки для пола и окон": ["скребок", "скребки", "скребок для пола", "скребок для окон", "скребок для стекла"],
+    "Скребки для стеклокерамики и кухни": ["скребок", "скребки", "скребок для стеклокерамики", "скребок для плиты"],
+    "Скребки для стекла и душа": ["скребок", "скребки", "скребок для душа", "водосгон"],
+    "Лезвия для скребков": ["лезвия для скребка", "лезвие для скребка", "сменные лезвия для скребка"],
     "Дифавтоматы": ["авдт", "дифавтомат", "дифавтоматы", "дифференциальный автомат"],
     "УЗО": ["узо", "вдт", "выключатель дифференциального тока"],
     "Автоматические выключатели": ["автомат", "автоматический выключатель", "автоматы"],
@@ -480,6 +495,19 @@
     "аккум", "монтаж", "универсал", "шайн",
     "г-да", "г-дафеерверк", "перех-к", "комбин", "вык-тель", "выкл-ль", "герм-к",
     "суперкл", "предохранит", "гидроиз-я", "гидроизоляц", "унитазу", "раковин", "потолка",
+    // Systemic audit stubs & bare truncated modifiers (47k catalog audit)
+    "удал", "удаление", "двухстор", "двухст", "одност", "трехст", "полиэст",
+    "интерьерн", "искусст", "искусств", "раздвиж", "керамогр", "выдвиж",
+    "коллект", "универсальн", "кондукт", "коннект", "прожект", "антис",
+    "антисеп", "антиг", "покрыв", "декорат", "пододеял", "уплотнит",
+    "нагреват", "накопит", "распределит", "распред", "направ", "инструм",
+    "крюч", "украш", "украшен", "након", "бумаж", "глад", "никел",
+    "ароматиз", "подсвеч", "корич", "быстросох", "разделит", "свар",
+    "супердиффузион", "ступ", "изол", "клав", "новогод", "посуд",
+    "одноф", "быстросъем", "кром", "шлиф", "мини", "мульти", "холод",
+    "спец", "биметалл", "скрыт", "сменных", "запасных", "треков",
+    "неодимов", "уголов", "стенов", "шпатлев", "телескоп", "автомат.",
+    "свет", "переход", "поворот",
   ]);
 
   // Valid short Russian nouns (<= 6 chars) ending in consonant clusters or short length.
@@ -688,6 +716,72 @@
     text = text
       .replace(new RegExp(`${WB}ф\\.?\\s*д\\.?\\s*с\\.?\\s*ш\\.?`, "g"), "фигура декоративная стеклянный шар")
       .replace(new RegExp(`${WB}г-да(?=\\s|[а-яё]|$)`, "g"), "гирлянда ")
+      .replace(new RegExp(`${WB}(?:удл-ль|удл-тель)${WE}`, "g"), "удлинитель")
+      .replace(new RegExp(`${WB}(?:держ-ль|дер-ль)${WE}`, "g"), "держатель")
+      .replace(new RegExp(`${WB}(?:свет-к|свет-ник)${WE}`, "g"), "светильник")
+      .replace(new RegExp(`${WB}полот-ль${WE}`, "g"), "полотенцесушитель")
+      .replace(new RegExp(`${WB}вык-ль${WE}`, "g"), "выключатель")
+      .replace(new RegExp(`${WB}ф-ра${WE}`, "g"), "фигура")
+      .replace(new RegExp(`${WB}под-ник${WE}`, "g"), "пододеяльник")
+      .replace(new RegExp(`${WB}(?:диф-р|дифф-р|диф-зор)${WE}`, "g"), "диффузор")
+      .replace(new RegExp(`${WB}нак-к${WE}`, "g"), "наконечник")
+      .replace(new RegExp(`${WB}под-ка${WE}`, "g"), "подводка")
+      .replace(new RegExp(`${WB}пр-т${WE}`, "g"), "препарат")
+      .replace(new RegExp(`${WB}прож-р${WE}`, "g"), "прожектор")
+      .replace(new RegExp(`${WB}воздух-д${WE}`, "g"), "воздуховод")
+      .replace(new RegExp(`${WB}шпат-ка${WE}`, "g"), "шпатлевка")
+      .replace(new RegExp(`${WB}(?:вент-тор|вент-ор)${WE}`, "g"), "вентилятор")
+      .replace(new RegExp(`${WB}орг-р${WE}`, "g"), "органайзер")
+      .replace(new RegExp(`${WB}аэр-ль${WE}`, "g"), "аэрозоль")
+      .replace(new RegExp(`${WB}л-па${WE}`, "g"), "лампа")
+      .replace(new RegExp(`${WB}(?:пр-д|пр-од)${WE}`, "g"), "провод")
+      .replace(new RegExp(`${WB}рак-на${WE}`, "g"), "раковина")
+      .replace(new RegExp(`${WB}удоб-е${WE}`, "g"), "удобрение")
+      .replace(new RegExp(`${WB}сред-во${WE}`, "g"), "средство")
+      .replace(new RegExp(`${WB}конт-р${WE}`, "g"), "контейнер")
+      .replace(new RegExp(`${WB}ком-т${WE}`, "g"), "комплект")
+      .replace(new RegExp(`${WB}спл-сист${WE}`, "g"), "сплит-система")
+      .replace(new RegExp(`${WB}термоус-х${WE}`, "g"), "термоусадочных")
+      .replace(new RegExp(`${WB}б-ма${WE}`, "g"), dept === 9 ? "гирлянда бахрома" : "$&")
+      .replace(new RegExp(`${WB}гсп-[на]\\d*${WE}`, "g"), dept === 1 ? "гипсокартон" : "$&")
+      .replace(new RegExp(`${WB}управ\\.?(?=\\s|$)`, "g"), "управления")
+      .replace(new RegExp(`${WB}нагреват\\.?(?=\\s|$)`, "g"), "нагревательный")
+      .replace(new RegExp(`${WB}накопит\\.?(?=\\s|$)`, "g"), "накопительный")
+      .replace(new RegExp(`${WB}(?:распределит|распред)\\.?(?=\\s|$)`, "g"), "распределительная")
+      .replace(new RegExp(`${WB}пододеял\\.?(?=\\s|$)`, "g"), "пододеяльник")
+      .replace(new RegExp(`${WB}подсвеч\\.?(?=\\s|$)`, "g"), "подсвечник")
+      .replace(new RegExp(`${WB}разделит\\.?(?=\\s|$)`, "g"), "разделитель")
+      .replace(new RegExp(`${WB}уплотнит\\.?(?=\\s|$)`, "g"), "уплотнитель")
+      .replace(new RegExp(`${WB}ароматиз\\.?(?=\\s|$)`, "g"), "ароматизатор")
+      .replace(new RegExp(`${WB}(?:украш|украшен)\\.?(?=\\s|$)`, "g"), "украшение")
+      .replace(new RegExp(`${WB}кондукт\\.?(?=\\s|$)`, "g"), "кондуктор")
+      .replace(new RegExp(`${WB}(?:антис|антисеп)\\.?(?=\\s|$)`, "g"), "антисептик")
+      .replace(new RegExp(`${WB}керамогр\\.?(?=\\s|$)`, "g"), "керамогранит")
+      .replace(new RegExp(`${WB}прожект\\.?(?=\\s|$)`, "g"), "прожектор")
+      .replace(new RegExp(`${WB}коллект\\.?(?=\\s|$)`, "g"), "коллектор")
+      .replace(new RegExp(`${WB}коннект\\.?(?=\\s|$)`, "g"), "коннектор")
+      .replace(new RegExp(`${WB}покрыв\\.?(?=\\s|$)`, "g"), "покрывало")
+      .replace(new RegExp(`${WB}кром\\.?(?=\\s|$)`, "g"), dept === 15 ? "кромка" : "$&")
+      .replace(new RegExp(`${WB}крюч\\.?(?=\\s|$)`, "g"), (dept === 10 || dept === 15 || dept === 7 || dept === 12) ? "крючок" : "$&")
+      .replace(new RegExp(`${WB}инструм\\.?(?=\\s|$)`, "g"), "инструмент")
+      .replace(new RegExp(`${WB}шлиф\\.?(?=\\s|$)`, "g"), "шлифовальный")
+      .replace(new RegExp(`${WB}интерьерн\\.?(?=\\s|$)`, "g"), "интерьерная")
+      .replace(new RegExp(`${WB}искусств?\\.?(?=\\s|$)`, "g"), "искусственное")
+      .replace(new RegExp(`${WB}декорат\\.?(?=\\s|$)`, "g"), "декоративное")
+      .replace(new RegExp(`${WB}раздвиж\\.?(?=\\s|$)`, "g"), "раздвижная")
+      .replace(new RegExp(`${WB}выдвиж\\.?(?=\\s|$)`, "g"), "выдвижной")
+      .replace(new RegExp(`${WB}универсальн\\.?(?=\\s|$)`, "g"), "универсальный")
+      .replace(new RegExp(`${WB}быстросох\\.?(?=\\s|$)`, "g"), "быстросохнущая")
+      .replace(new RegExp(`${WB}супердиффузион\\.?(?=\\s|$)`, "g"), "супердиффузионная")
+      .replace(new RegExp(`${WB}свар\\.?(?=\\s|$)`, "g"), "сварочный")
+      .replace(new RegExp(`${WB}бумаж\\.?(?=\\s|$)`, "g"), "бумажный")
+      .replace(new RegExp(`${WB}глад\\.?(?=\\s|$)`, "g"), dept === 7 ? "гладильная" : "$&")
+      .replace(new RegExp(`${WB}встр\\.?\\s+посуд\\.?`, "g"), "встраиваемая посудомоечная")
+      .replace(new RegExp(`${WB}свет\\.(?=\\s|$)`, "g"), dept === 13 ? "светильник" : "$&")
+      .replace(new RegExp(`${WB}крепл\\.?(?=\\s|$)`, "g"), "крепление")
+      .replace(new RegExp(`${WB}двухстор\\.?(?=\\s|$)`, "g"), "двухсторонний")
+      .replace(new RegExp(`${WB}удал\\.?(?=\\s|$)`, "g"), "удаления")
+      .replace(new RegExp(`${WB}телескоп\\.?(?=\\s|$)`, "g"), "телескопический")
       .replace(new RegExp(`${WB}перех-к${WE}`, "g"), "переходник")
       .replace(new RegExp(`${WB}перех\\.?(?=\\s|$)`, "g"), "переходник")
       .replace(new RegExp(`${WB}(?:вык-тель|выкл-ль)${WE}`, "g"), "выключатель")
@@ -816,30 +910,81 @@
     return /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие)$/.test(low);
   }
 
+  const VALID_HYPHEN_RIGHT_SHORT = new Set([
+    "газ", "пол", "бак", "щит", "люк", "нож", "бур", "душ", "шар", "мат", "сад", "дом",
+    "ток", "лед", "мел", "лен", "мех", "таз", "лом", "узо", "бра", "тэн", "свп", "ушм",
+  ]);
+  const STUB_HYPHEN_RIGHT_FRAG = /^(?:ник|тель|тор|зор|сист|опол|каб|лаз|пен|кор|ль|ка|на|ра|па|ма|е|й|х|в|т|р|д|к|н|а)$/;
+  const TRUNCATED_STEM_RE = /(?:аторн|очн|ечн|ичн|ачн|тельн|альн|ельн|ильн|ульн|ивн|овн|евн|ущ|ющ|ащ|ящ|жн|вн|чн|очн|ечн|анн|енн|ённ)$/;
+  const GENITIVE_ADJ_PLURAL_RE = /(?:ных|них|тых|мых|вых|ких|гих|хих|ших|щих|чих)$/;
+
+  function isTruncatedStem(word) {
+    const low = String(word || "").toLowerCase().replace(/ё/g, "е").trim();
+    if (!low || VALID_SHORT_NOUNS.has(low) || PLURAL_WHITELIST_NOUNS.has(low)) return false;
+    if (FORBIDDEN_STUB_SET.has(low)) return true;
+    return TRUNCATED_STEM_RE.test(low);
+  }
+
+  function isHyphenatedErpStub(tok) {
+    const low = String(tok || "").toLowerCase().replace(/ё/g, "е").trim();
+    if (!low.includes("-")) return false;
+    if (/^(?:тв|usb|led|rgb|pvc|mdf|hdf|osb|spc|lvt|3d|2d)-/.test(low)) {
+      const rest = low.split("-").slice(1).join("-");
+      return !rest || isTruncatedStem(rest);
+    }
+    const parts = low.split("-");
+    if (parts.some(p => !p)) return true;
+    const left = parts[0];
+    const right = parts.slice(1).join("-");
+    if (left.length < 3) return true;
+    if (STUB_HYPHEN_RIGHT_FRAG.test(right)) return true;
+    if (right.length <= 3 && !VALID_HYPHEN_RIGHT_SHORT.has(right)) return true;
+    if (isTruncatedStem(left) || isTruncatedStem(right)) return true;
+    return false;
+  }
+
+  function isCleanModifierWord(word, erpAbbrev, corpusDotAbbrevs) {
+    const low = String(word || "").toLowerCase().replace(/ё/g, "е").trim();
+    if (!low || low.length < 4) return false;
+    if (FORBIDDEN_STUB_SET.has(low)) return false;
+    if (isTruncatedStem(low) || isHyphenatedErpStub(low)) return false;
+    if (corpusDotAbbrevs && corpusDotAbbrevs.has(low)) return false;
+    if (erpAbbrev && Object.prototype.hasOwnProperty.call(erpAbbrev, low) && !VALID_SHORT_NOUNS.has(low) && !PLURAL_WHITELIST_NOUNS.has(low)) return false;
+    if (/^(?:удаление|телескоп|автомат)$/.test(low)) return false;
+    return true;
+  }
+
   function isAcceptableSingleWord(word) {
     const low = String(word || "").toLowerCase().replace(/ё/g, "е").trim();
     if (!low || low.length < 3) return false;
     if (FORBIDDEN_STUB_SET.has(low) || SYNTH_STOP.has(low)) return false;
     if (/[.\d]/.test(low)) return false;
     if (!/^[а-я]+(?:-[а-я]+)?$/.test(low)) return false;
+    if (low.includes("-") && isHyphenatedErpStub(low)) return false;
     if (isBareAdjective(low)) return false;
+    if (GENITIVE_ADJ_PLURAL_RE.test(low)) return false;
     if (VALID_SHORT_NOUNS.has(low) || PLURAL_WHITELIST_NOUNS.has(low)) return true;
     // Reject short consonant-cluster ERP stubs (e.g. "корп", "перекр", "прох", "удлн", "шсмм")
     if (low.length <= 6 && /[бвгджзклмнпрстфхцчшщ]{2,}$/.test(low)) return false;
     // Reject common truncated adjective/participle stems ending in "-ющ", "-жн", "-вн", "-чн", "-ск", "-ль"
-    if (/(?:ющ|ащ|ящ|жн|вн|чн|очн|ечн|анн|енн|ённ)$/.test(low)) return false;
+    if (TRUNCATED_STEM_RE.test(low)) return false;
     return low.length >= 4;
   }
 
-  function isForbiddenStub(label) {
+  const OFFICIAL_SUBGROUP_SET = new Set(Object.values(OFFICIAL_SUBGROUP_LABELS));
+
+  function isForbiddenStub(label, corpusDotAbbrevs) {
     const s = String(label || "").trim();
     if (!s) return true;
     if (ERP_PREFIX_RE.test(s) && /^(?:OUT_|!CR_|!TG_|НП_)/i.test(s)) return true;
     const low = s.toLowerCase().replace(/ё/g, "е");
+    // Known curated buyer concept labels and official taxonomy subgroup labels are never stubs
+    if (Object.prototype.hasOwnProperty.call(BUYER_CONCEPT_ALIASES, s) || OFFICIAL_SUBGROUP_SET.has(s)) return false;
     // Single token checks
     if (!/[\s/·,()]/.test(low)) {
       if (FORBIDDEN_STUB_SET.has(low)) return true;
       if (low.length <= 2) return true;
+      if (corpusDotAbbrevs && corpusDotAbbrevs.has(low) && !VALID_SHORT_NOUNS.has(low) && !PLURAL_WHITELIST_NOUNS.has(low)) return true;
       // Known valid uppercase acronyms (e.g. УЗО)
       if (/^(?:узо|бра|тэн|спот)$/.test(low)) return false;
       if (!isAcceptableSingleWord(low)) return true;
@@ -847,13 +992,12 @@
     }
     const words = low.split(/[\s/·,()]+/).filter(Boolean);
     if (!words.length) return true;
-    // Detect concatenated ERP stub tokens inside multi-word labels
-    if (words.some(w => ["вар", "рул", "бат", "кух", "дпг", "дпо", "см-ль", "зат-ка", "эпок", "поверхн", "корп", "перек", "перекр", "св-к", "свк", "к-т", "удлн", "светорег", "отверт", "полукомб", "фосф", "шсмм", "аэр", "направляющ", "розет", "сушил", "ушилка", "насеч", "полуб", "аккум", "насад"].includes(w))) {
-      return true;
-    }
+    if (words.some(w => FORBIDDEN_STUB_SET.has(w) && !SYNTH_STOP.has(w) && w !== "свет" && w !== "переход" && w !== "поворот")) return true;
+    if (words.some(w => w.includes("-") && isHyphenatedErpStub(w))) return true;
+    if (corpusDotAbbrevs && words.some(w => corpusDotAbbrevs.has(w) && !VALID_SHORT_NOUNS.has(w) && !PLURAL_WHITELIST_NOUNS.has(w) && !SYNTH_STOP.has(w) && w !== "под")) return true;
     if (low === "эпоксидная ремкомплект") return true;
     // Truncated token ending with a dot like "мед." or "гл."
-    if (/[а-яa-z]{1,4}\.(?:\s|$)/i.test(s)) return true;
+    if (/[а-яa-z]{1,}\.(?:\s|$)/i.test(s)) return true;
     // Hyphenated ERP stub like "см-ль", "зат-ка"
     if (/(?:^|\s)[а-я]{1,5}-[а-я]{1,3}(?:\s|$)/i.test(low) && !/(?:^|\s)(?:тв|usb|led)-/i.test(low) && low.length < 10) {
       return true;
@@ -912,7 +1056,10 @@
   function isGenitivePluralForm(word) {
     const low = String(word || "").toLowerCase().replace(/ё/g, "е");
     if (low.includes(" ") || low.length < 4) return false;
-    return /(?:ов|ев|ей|ок|ек)$/.test(low) && !/(?:дом|ров|шов|улов|полог|поток|отток|блок|крючок|уголок|брусок|порог|молоток|замок|совок|станок|рынок|приток|шнурок|клинок|гребешок|мешок|поясок|бачок|бочок|смычок|росток|лесток|листок|виток|щиток|лоток|паток|источ|значок|жучок|сучок|волчок|башмачок|каблучок|колпачок|язычок|носок|песок|кусок|висок|бросок|лесок|тисок|потолок|носочек)$/.test(low);
+    if (VALID_SHORT_NOUNS.has(low) || PLURAL_WHITELIST_NOUNS.has(low)) return false;
+    if (/(?:клей|суперклей|спрей|шалфей|сельдерей|иней|репей|ручей|улей|засов|кузов|шов|ров|улов|кров|плов|обогрев|нагрев|посев|высев)$/.test(low)) return false;
+    if (/(?:ов|ев|ей)$/.test(low) && !/(?:дом|ров|шов|улов|полог|поток|отток|блок|крючок|уголок|брусок|порог|молоток|замок|совок|станок|рынок|приток|шнурок|клинок|гребешок|мешок|поясок|бачок|бочок|смычок|росток|лесток|листок|виток|щиток|лоток|паток|источ|значок|жучок|сучок|волчок|башмачок|каблучок|колпачок|язычок|носок|песок|кусок|висок|бросок|лесок|тисок|потолок|носочек)$/.test(low)) return true;
+    return /(?:онок|анок|илок|адок|еток|ушек|очек|ечек|еек|убок|аек|учек|ашек|ышек|ошек|ипок|апок|опок|епок|упок)$/.test(low);
   }
 
   /**
@@ -1019,7 +1166,7 @@
    * Evidence-based SKU-level semantic passport:
    * { buyerLabel, headNoun, role, purpose, material, compat, conceptId, confidence, evidence }
    */
-  function classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
+  function classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs) {
     const cleaned = cleanErpTitle(rawTitle);
     const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
     const low = expanded.toLowerCase().replace(/ё/g, "е");
@@ -1039,15 +1186,15 @@
       evidence: opts.evidence || ["title_rule"],
     });
 
-    const rawOut = classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap);
+    const rawOut = classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs);
     const isGenericFallback = Boolean(rawOut && typeof rawOut === "object" && rawOut._genericFallback);
     const lbl = rawOut && typeof rawOut === "object" ? rawOut.label : rawOut;
     if (!lbl) return make("", { confidence: "low", evidence: ["none"] });
     const offSub = officialSubgroupLabel(dept, subgroup);
     const isSubFallback = Boolean(offSub && lbl === offSub);
     let effRole = role;
-    if (/^(?:Щётки и оснастка|Стойки и кожухи|Оснастка и стойки|Оснастка и смазки|Шлифовальные и отрезные круги|Насадки|Аксессуары|Комплектующие|Патрубки и манжеты|Крепёж для|Держатели|Рамки|Сиденья для|Прокладки|Фильтры для|Картриджи для|Баллоны для|Аккумуляторы для|Зарядные устройства|Светофильтры для|Шины для цепных)/i.test(lbl)) {
-      effRole = /^(?:Шлифовальные|Сверл|Свёрл|Бит|Фрез|Щётки и оснастка|СВП и клинья)/i.test(lbl)
+    if (/^(?:Щётки и оснастка|Стойки и кожухи|Оснастка и стойки|Оснастка и смазки|Шлифовальные и отрезные круги|Лезвия для|Насадки|Аксессуары|Комплектующие|Патрубки и манжеты|Крепёж для|Крепёж и держатели|Держатели|Рамки|Сиденья для|Прокладки|Фильтры для|Картриджи для|Баллоны для|Аккумуляторы для|Зарядные устройства|Светофильтры для|Шины для цепных)/i.test(lbl)) {
+      effRole = /^(?:Шлифовальные|Сверл|Свёрл|Бит|Фрез|Щётки и оснастка|СВП и клинья|Лезвия для)/i.test(lbl)
         ? "consumable"
         : /^(?:Комплектующие|Патрубки|Прокладки|Картриджи|Кран-букс)/i.test(lbl)
           ? "spare_part"
@@ -1075,11 +1222,11 @@
    * Derive a clean, buyer-friendly product group name from an actual SKU title + (dept, subgroup).
    * Thin wrapper around classifySkuPassport for full backward compatibility.
    */
-  function classifySkuBuyerGroup(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
-    return classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap).buyerLabel;
+  function classifySkuBuyerGroup(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs) {
+    return classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs).buyerLabel;
   }
 
-  function classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
+  function classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs) {
 
     // Department-aware semantic grouping grounded strictly in actual SKU title content
     if (dept === 3) {
@@ -1188,7 +1335,10 @@
       if (/горшок/.test(low) && subgroup === 975) return "Горшки и кашпо для растений";
       if (/держател/.test(low) && (subgroup === 910 || subgroup === 975)) return "Держатели и опоры для растений";
       if (/ручк/.test(low) && subgroup === 915) return "Ручки для садовых черенков";
+      if (/^скреб/.test(low)) return "Скребки для снега и льда";
     } else if (dept === 10) {
+      if (/креп(?:л|еж|лени)\S*\s*зеркал|пластин\S*\s*.*зеркал|зеркалодержат/.test(low)) return "Крепёж и держатели для зеркал";
+      if (/^зеркал/.test(low) && /дорожн|сферич|обзорн/.test(low)) return "Зеркала дорожные (обзорные)";
       if (/плинтус/.test(low) && subgroup === 1020) return "Крепёж для плинтуса";
       if (/шкаф/.test(low) && /ключ/.test(low)) return "Шкафы для ключей";
       if (/корп(?:ус)?/.test(low) && subgroup === 1005) return "Корпусы замков";
@@ -1289,7 +1439,17 @@
       if (/^(?:пила|пилы)\b/.test(low) && !/цепн/.test(low)) return "Пилы циркулярные, торцовочные и ручные";
       if (/масл/.test(low) && subgroup === 430) return "Масла для компрессоров и пневмоинструмента";
       if (/держател/.test(low)) return "Держатели для инструмента и электродов";
+      if (/скреб/.test(low)) {
+        if (/^(?:лезв|набор|запасн|комплект)/.test(low) && /лезв/.test(low)) return "Лезвия для скребков";
+        if (/шв|затир/.test(low)) return "Скребки для швов и затирки";
+        return "Скребки строительные";
+      }
+      if (/^зеркал/.test(low)) return "Зеркала инспекционные (телескопические)";
     } else if (dept === 15) {
+      if (/скреб/.test(low)) {
+        if (/^(?:комплект|набор|лезв|сменн)/.test(low) && /лезв/.test(low)) return "Лезвия для скребков";
+        return "Скребки для стеклокерамики и кухни";
+      }
       if (subgroup === 1570 || /вар\.?\s*пов|варочн|дух\S*\s+шкаф/.test(low)) {
         if (/вар\.?\s*пов|варочн/.test(low)) return "Варочные панели";
         if (/духов|дух\.?\s*шкаф/.test(low)) return "Духовые шкафы";
@@ -1363,6 +1523,7 @@
       if (/проф(?:ил|\s+алюм)/.test(low) && subgroup === 1343) return "Профили для светодиодной ленты";
       if (/лент/.test(low) && subgroup === 1343) return "Светодиодные ленты";
       if (/панел/.test(low) && (subgroup === 1333 || subgroup === 1341)) return "Светодиодные панели (светильники)";
+      if (/^зеркал/.test(low)) return "Зеркала косметические с подсветкой";
     } else if (dept === 12) {
       if (subgroup === 1230 || /рулон\S*\s+штор|рул\.?\s*штор|рольштор/.test(low)) {
         if (/рулон|рул\.|рольштор/.test(low)) return "Рулонные шторы";
@@ -1382,7 +1543,7 @@
       }
       if (subgroup === 1222 && /лент/.test(low) && /штор/.test(low)) return "Шторная лента";
       if (/подушк/.test(low)) return "Декоративные подушки";
-      if (/зеркал/.test(low)) return "Интерьерные зеркала";
+      if (/зеркал/.test(low)) return "Зеркала декоративные";
       if (/арома|ар\.?\s*спрей|диффузор/.test(low)) return "Аромадиффузоры и спреи";
       if (/розетк/.test(low)) {
         return /потолочн/.test(low)
@@ -1438,7 +1599,10 @@
       if (/пленк/.test(low) && subgroup === 1130) return "Укрывная защитная плёнка для ремонта";
       if (/(?:средств|ср-во)/.test(low) && (subgroup === 1150 || subgroup === 1165)) return "Чистящие и моющие средства";
       if (/ручк/.test(low) && subgroup === 1130) return "Телескопические ручки для валиков";
+      if (/скреб/.test(low)) return "Скребки для пола и окон";
     } else if (dept === 8) {
+      if (subgroup === 820 && /блок\s+управ|автомат\S*\s+блок/.test(low)) return "Блоки управления фильтрами воды";
+      if (subgroup === 835 && /воздухоотводч/.test(low)) return "Воздухоотводчики";
       if (subgroup === 825 && /сифон/.test(low) && !/гайк|отвод|отражател|проклад|рем(?:онт|\.)|набор|трубк|розет/.test(low)) {
         return "Сифоны сантехнические";
       }
@@ -1518,7 +1682,9 @@
       if (/держател|держ\.?\s+д/.test(low)) return "Держатели для душа и ванной";
       if (/масл/.test(low) && subgroup === 760) return "Эфирные масла для бани и сауны";
       if (/панел/.test(low) && subgroup === 725) return "Экраны и панели для ванн";
+      if (/скреб/.test(low)) return "Скребки для стекла и душа";
     } else if (dept === 6) {
+      if (/скреб/.test(low)) return "Скребки для швов и затирки";
       if (/эпок/.test(low)) return /клей/.test(low) ? "Эпоксидный клей" : "Эпоксидная затирка";
       if (/цем/.test(low) && /затир/.test(low)) return "Цементная затирка";
       if (/затир|зат-?к/.test(low)) return "Затирка для плитки";
@@ -1615,15 +1781,21 @@
     // General fallback: extract clean non-brand, non-stub Russian head noun (or agreed <Adj> <Noun>) before comma/complement.
     // Never guess or invent meanings when data is insufficient!
     const parts = subjectPart.split(/[\s,;()]+/).filter(Boolean);
-    const isSkipToken = tok =>
+    const isSkipToken = (tok, rawTok = tok, prevTok = "") =>
       !tok || tok.length < 3 || /^\d/.test(tok) || SYNTH_STOP.has(tok) ||
       /^[a-z]/.test(tok) || LEADING_BRAND_TOKENS.has(tok) || brandSet?.has(tok) ||
-      tok.includes(".") || FORBIDDEN_STUB_SET.has(tok);
+      /\./.test(rawTok) || tok.includes(".") || FORBIDDEN_STUB_SET.has(tok) ||
+      isHyphenatedErpStub(tok) || isTruncatedStem(tok) ||
+      (corpusDotAbbrevs && corpusDotAbbrevs.has(tok) && !VALID_SHORT_NOUNS.has(tok) && !PLURAL_WHITELIST_NOUNS.has(tok)) ||
+      (GENITIVE_ADJ_PLURAL_RE.test(tok) && !VALID_SHORT_NOUNS.has(tok)) ||
+      (/^(?:набор|комплект|к-т|н-р|упаковка)$/.test(prevTok) && isGenitivePluralForm(tok));
 
     for (let i = 0; i < Math.min(parts.length, 4); i++) {
-      let tok = parts[i].replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
+      const rawTok = parts[i];
+      if (/\.$/.test(rawTok)) continue;
+      let tok = rawTok.replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
       const prevTok = (parts[i - 1] || "").toLowerCase();
-      if (isSkipToken(tok) || isObliqueCaseNoun(tok, prevTok)) continue;
+      if (isSkipToken(tok, rawTok, prevTok) || isObliqueCaseNoun(tok, prevTok)) continue;
       if (lemmaMap && Object.prototype.hasOwnProperty.call(lemmaMap, tok)) {
         if (/^(?:наб|набор|к-т|комплект)/.test(prevTok)) {
           tok = String(lemmaMap[tok]).toLowerCase();
@@ -1631,8 +1803,10 @@
       }
       // If bare adjective, pair with the next valid noun with gender agreement (e.g. "Цементная штукатурка").
       if (isBareAdjective(tok)) {
-        const nextTok = (parts[i + 1] || "").replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
-        if (nextTok && !isSkipToken(nextTok) && !isObliqueCaseNoun(nextTok, tok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
+        const nextRaw = parts[i + 1] || "";
+        if (/\.$/.test(nextRaw)) continue;
+        const nextTok = nextRaw.replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
+        if (nextTok && !isSkipToken(nextTok, nextRaw, tok) && !isObliqueCaseNoun(nextTok, tok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
           if (tok === "крепежный" && /[яиаы]$/.test(nextTok)) continue;
           return { label: capitalize(agreeAdjectiveWithNoun(tok, nextTok)), _genericFallback: true };
         }
@@ -1874,6 +2048,9 @@
     expandErpTitle,
     isBareAdjective,
     isAcceptableSingleWord,
+    isHyphenatedErpStub,
+    isTruncatedStem,
+    isCleanModifierWord,
     isForbiddenStub,
     isGenitivePluralForm,
     isConfirmedProductHead,

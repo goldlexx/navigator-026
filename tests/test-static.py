@@ -196,6 +196,12 @@ assert sum(map(len,distinct.values()))==62 and samples==62*len(starts)*2
 assert set(n.get('podiumDestinations',{}))=={'9:PM:1','9:SZ:1','11:C:1'}
 assert all(key([f'stock_podium:{code}','','','',st,step]) in r for code in ('PM','SZ') for st in starts for step in ('true','false'))
 assert all(key(['cleaning_island:1','','','',st,step]) in r for st in starts for step in ('true','false'))
+for st in ('info_desk','right_entrance_f1'):
+ for step in ('true','false'):
+  cr=r[key(['cleaning_island:1','','','',st,step])]
+  pts=cr['segments'][-1]['points']
+  assert pts[-3:]==[[1940.0,735.0],[1826.0,735.0],[1826.0,676.0]],('cleaning U-turn',st,step,pts)
+  assert all(p[0]!=1700.0 for p in pts),('cleaning visited x=1700',st,step,pts)
 assert all(key(['',dep,fl,aisle,st,step]) in r for k in public['sampleKeys'] for dep,fl,aisle in [k.split(':')] for st in starts for step in ('true','false'))
 assert all(key(['',k.split(':')[0],k.split(':')[1],'',st,step]) in r for k in n['departmentDestinations'] for st in starts for step in ('true','false'))
 assert all(key([sid,'','','',st,step]) in r for sid,service in services.items() if not service['infoOnly'] and not service.get('deptLink') for st in starts for step in ('true','false'))

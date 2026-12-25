@@ -325,7 +325,7 @@ export class StoreMapSvgV94 {
     for (const dept of fdata.departments) for (const zone of dept.zones) {
       const isSel = this.selectedDept?.zone
         ? this.selectedDept.zone === zone.id
-        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor);
+        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2");
       const project = this.projectDepartments.has(`${floor}:${dept.dept}`);
       const fam = DEPT_SVG_PALETTE.get(dept.dept) || { fill: "#ffffff", stroke: "#b8c5d6" };
       const dg = svgEl("g", {
@@ -434,7 +434,7 @@ export class StoreMapSvgV94 {
     for (const dept of fdata.departments) for (const zone of dept.zones) {
       const isSel = this.selectedDept?.zone
         ? this.selectedDept.zone === zone.id
-        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor);
+        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2");
       const project = this.projectDepartments.has(`${floor}:${dept.dept}`);
       this._drawPill(
         g, this._project(zone.labelPoint, floor), zone.label || dept.shortName,

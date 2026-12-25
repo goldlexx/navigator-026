@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=982";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=982";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=982";
-import { createPanelManager } from "./panel-manager.js?v=982";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=983";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=983";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=983";
+import { createPanelManager } from "./panel-manager.js?v=983";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=982&test=1" : "./worker.js?v=982");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=983&test=1" : "./worker.js?v=983");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -337,7 +337,9 @@ function restoreDetailsAndScroll(openDetails, scrollTop) {
 function openServicesList(openGroupId = null) {
   const menu = get("services-menu");
   if (!menu) return;
+  closeActiveDirection({ skipFocus: true });
   menu.open = true;
+  panelManager.openServices();
   if (openGroupId) {
     const listEl = get("service-list");
     const grp = listEl?.querySelector(`#${CSS.escape ? CSS.escape(openGroupId) : openGroupId}`);
@@ -349,6 +351,7 @@ function openServicesList(openGroupId = null) {
       requestAnimationFrame(() => revealDisclosure(listEl, grp));
     }
   }
+  syncOverlayHistory();
 }
 
 function navigateBack() {
@@ -466,7 +469,7 @@ function setSheetState(state) {
   map3d?.onLayoutChanged?.();
 }
 
-function closeActiveDirection() {
+function closeActiveDirection({ skipFocus = false } = {}) {
   hideIdleWarning();
   hideUndoToast();
   if (photoDialog.open) photoDialog.close();
@@ -485,7 +488,7 @@ function closeActiveDirection() {
   clearSelectionAndRoute();
   panelManager.reset();
   panelManager.closeResult();
-  if (clientMode !== "mobile") query.focus({ preventScroll: true });
+  if (!skipFocus && clientMode !== "mobile") query.focus({ preventScroll: true });
   syncOverlayHistory();
 }
 
@@ -1817,6 +1820,12 @@ function destinationSet(item) {
       const registry = Number.isInteger(place.aisle) ? mapData.locations[`${place.dept}:${place.aisle}`] : null;
       const isConfirmedAisle = Boolean(registry && registry.floor === place.floor && !registry.anchor?.provisional);
       place.approximate = !isConfirmedAisle && Boolean(place.aisle && !Number.isInteger(place.aisle));
+    } else if (Number(place.dept) === 11 && Number(place.floor) === 1 && dept.zones.some(zone => zone.id === "1-11-1")) {
+      // Non-cleaning items in Paints (d11, F1) highlight only main block 1-11-1, never the cleaning island 1-11-2.
+      place.zone = "1-11-1";
+      const registry = Number.isInteger(place.aisle) ? mapData.locations[`${place.dept}:${place.aisle}`] : null;
+      const isConfirmedAisle = Boolean(registry && registry.floor === place.floor && !registry.anchor?.provisional);
+      place.approximate = !isConfirmedAisle && Boolean(place.aisle && !Number.isInteger(place.aisle));
     } else {
       place.approximate = true;
       place.note = [place.note, "Маршрут ведёт к подтверждённому подходу. Конкретный блок отдела не подтверждён."]
@@ -2400,7 +2409,7 @@ function syncTestCatalogUi(data) {
       badge.hidden = false;
     }
     statusEl.textContent = data.staleParser
-      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v4)."
+      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v5)."
       : "Загружен тестовый каталог (локально в IndexedDB)";
     if (statsEl) {
       const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";

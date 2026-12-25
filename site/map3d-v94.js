@@ -1829,7 +1829,7 @@ export class StoreMap3DV94 {
     for (const [key, entry] of this.deptMeshes.entries()) {
       const isSelected = this.selectedDept?.zone
         ? this.selectedDept.zone === key
-        : (this.selectedDept?.dept === entry.dept && this.selectedDept?.floor === entry.floor);
+        : (this.selectedDept?.dept === entry.dept && this.selectedDept?.floor === entry.floor && key !== "1-11-2");
       const isHovered = this.hoveredKey === key;
       const project = this.projectDepartments.has(`${entry.floor}:${entry.dept}`);
       entry.targetLift = isSelected ? DEPT_ACTIVE_LIFT : isHovered ? 0.16 : 0;
@@ -1871,7 +1871,7 @@ export class StoreMap3DV94 {
       const department = item.zone && this.deptMeshes.get(item.zone);
       const zoneSelected = this.selectedDept?.zone
         ? this.selectedDept.zone === item.zone
-        : Boolean(department && this.selectedDept?.dept === department.dept && this.selectedDept?.floor === department.floor);
+        : Boolean(department && this.selectedDept?.dept === department.dept && this.selectedDept?.floor === department.floor && item.zone !== "1-11-2");
       const isSelected = Boolean(
         (item.zone && zoneSelected) ||
         (item.service && this.selectedDept?.service === item.service) ||

@@ -810,6 +810,10 @@
       const nextCats = [];
       const VAGUE_FAMILY_LABELS = new Set(["сушилка", "герметик", "подвес", "розет декор", "сушил", "ушилка", "крестик"]);
       for (const c of enrichedCats) {
+        if (c.kind === "family" && c.dept === 12 && /^декоративное зеркало$/i.test(c.label)) {
+          c.label = "Зеркала декоративные";
+          c.aliases = [...new Set([...(c.aliases || []), "декоративное зеркало", "зеркала декоративные", "зеркало декоративное"])];
+        }
         if (c.kind !== "family" || (c.count || 0) <= 0) {
           nextCats.push(c);
           continue;
@@ -2729,8 +2733,18 @@
       }
 
       // Suppress identically named parent subgroup when concrete family already matched cleanly
+      let maxPrimaryCount = 0;
+      if (!allowFuzzy && !qNorm.includes(" ")) {
+        for (const x of scored.values()) {
+          const isAcc = x.c.role === "accessory" || x.c.role === "consumable" || x.c.role === "spare_part";
+          if (x.c.kind !== "subgroup" && !isAcc && !isComplement(x.c.label, qStem) && subjectOf(x.c.label) === qStem) {
+            if ((x.c.count || 0) > maxPrimaryCount) maxPrimaryCount = x.c.count || 0;
+          }
+        }
+      }
       const list = [...scored.values()].map(x => {
         let effRel = x.rel;
+        let effIsFull = x.isFull;
         // Monotonic prefix guard: penalize stem-only homonyms (e.g. "розе"->"Роза", "смеси"->"Смесь")
         // when strong literal-prefix product families exist.
         if (hasStrongPrefix && !qNorm.includes(" ") && (x.source === "cat_stem" || x.source === "dict_stem" || x.source === "cat_ms")) {
@@ -2738,9 +2752,21 @@
           const lblStarts = lblNorm.startsWith(qNorm) || lblNorm.split(" ").some(w => w.startsWith(qNorm));
           if (!lblStarts && (x.c.count || 0) < 25) effRel -= 4.2;
         }
+        // Broad single-word ranking: core primary categories (>=15 SKU) beat tiny 1-5 SKU niche cards.
+        if (!allowFuzzy && !qNorm.includes(" ") && maxPrimaryCount >= 15) {
+          const isAcc = x.c.role === "accessory" || x.c.role === "consumable" || x.c.role === "spare_part";
+          const isOwnSubject = !isComplement(x.c.label, qStem) && subjectOf(x.c.label) === qStem;
+          const cnt = x.c.count || 0;
+          if (x.c.kind !== "subgroup" && !isAcc && isOwnSubject && cnt >= 15) {
+            effRel = Math.max(effRel, 12.2 + Math.min(2.0, 0.35 * Math.log1p(cnt)));
+          } else if (x.c.kind === "family" && cnt <= 5 && cnt * 5 <= maxPrimaryCount) {
+            effRel = Math.min(effRel, 11.0);
+            effIsFull = false;
+          }
+        }
         return {
           ...x,
-          score: scoreCategory(x.c, effRel, x.isFull, true, qNorm),
+          score: scoreCategory(x.c, effRel, effIsFull, true, qNorm),
         };
       });
       const famNames = new Set(
@@ -2869,11 +2895,12 @@
       for (const [index, word] of starts[0].entries()) {
         if (!/^[а-я]+$/.test(word) || !starts.every(words => words[index] === word)) break;
         if (index === 2 && !QueryParser.STOP_WORDS.has(prefix[1])) break;
-        // Skip truncated ERP abbreviations like "мед." / "г." after the head noun (DEF-09)
+        // Skip truncated ERP abbreviations/modifiers (e.g. "мед.", "удал", "двухстор", "телескоп")
         if (index >= 1 && !QueryParser.STOP_WORDS.has(word)) {
           if (word.length < 4) break;
           const abbrRe = new RegExp(`(?:^|[^а-яa-z0-9])${word}\\.`, "i");
           if (item.sampleProducts.some(product => abbrRe.test(String(product.name || "")))) break;
+          if (BuyerNaming?.isCleanModifierWord && !BuyerNaming.isCleanModifierWord(word, erpAbbrev)) break;
         }
         prefix.push(word);
       }
@@ -2946,12 +2973,18 @@
         const totalCount = skuPool.length || children.reduce((sum, c) => sum + (c.count || 0), 0);
         const totalLocated = aisleDist ? aisleDist.located : children.reduce((sum, c) => sum + (c.located || 0), 0);
         const deptTitle = departments[first.dept] || first.department || "";
+        const dominant = children.find(ch => ch.kind !== "subgroup" && !isGenericLabel(ch.label))
+          || children.find(ch => ch.kind !== "subgroup")
+          || children[0];
+        const headingLabel = (dominant && dominant.kind !== "subgroup" && dominant.label)
+          ? dominant.label
+          : (deptTitle || first.label);
         return [{
           id: `direction:${key}`,
           kind: "direction_group",
           dept: first.dept,
           department: deptTitle,
-          label: deptTitle || first.label,
+          label: headingLabel,
           count: totalCount,
           located: totalLocated,
           subgroups: [...new Set(children.flatMap(item => item.subgroups || []))],

@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 4;
+  const PARSER_VERSION = 5;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -1291,6 +1291,25 @@
       ...Object.values(lemmaMap || {}).map(s => String(s).toLowerCase().replace(/ё/g, "е")),
       ...Object.keys(lexData?.synonyms || {}).map(s => String(s).toLowerCase().replace(/ё/g, "е")),
     ]);
+    // Corpus-driven dot-abbreviation detector across all SKU titles (systemic, not per-SKU).
+    const _dotCounts = new Map();
+    const _fullCounts = new Map();
+    for (const e of Object.values(exact || {})) {
+      const raw = String(e?.[0] || "").toLowerCase().replace(/ё/g, "е");
+      for (const m of raw.matchAll(/([а-я]{3,})(\.)?/g)) {
+        const w = m[1];
+        if (m[2]) _dotCounts.set(w, (_dotCounts.get(w) || 0) + 1);
+        else _fullCounts.set(w, (_fullCounts.get(w) || 0) + 1);
+      }
+    }
+    const corpusDotAbbrevs = new Set();
+    for (const [w, dc] of _dotCounts) {
+      const fc = _fullCounts.get(w) || 0;
+      if (dc >= 2 && (dc >= fc * 0.15 || dc >= 15)) {
+        if (naming?.VALID_SHORT_NOUNS?.has(w) || naming?.PLURAL_WHITELIST_NOUNS?.has(w)) continue;
+        corpusDotAbbrevs.add(w);
+      }
+    }
 
     for (const { dept, sub, rows } of bySub.values()) {
       const deptName = departments[dept] || `Отдел ${dept}`;
@@ -1298,14 +1317,14 @@
       const headBuckets = new Map();
       for (const r of rows) {
         const passport = naming?.classifySkuPassport
-          ? naming.classifySkuPassport(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap)
+          ? naming.classifySkuPassport(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs)
           : null;
         let head = passport
           ? passport.buyerLabel
           : (naming
-            ? naming.classifySkuBuyerGroup(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap)
+            ? naming.classifySkuBuyerGroup(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs)
             : capitalizeRu(extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || ""));
-        if (!head || (naming && naming.isForbiddenStub(head))) continue;
+        if (!head || (naming && naming.isForbiddenStub(head, corpusDotAbbrevs))) continue;
         const role = passport?.role || "primary";
         const bKey = `${head}|${role}`;
         if (!headBuckets.has(bKey)) {

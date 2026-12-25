@@ -264,17 +264,27 @@ for start in starts:
   else:
    rp=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}']);rp['destination']['department']=0;extend(rp,pro_anchor.copy());extend(rp,left_exit.copy())
   kp=['pickup:1','','','',start,step];put(kp,hydrate(rp,kp,None))
-# Cleaning island 11:C -> [1826.0, 676.0] along verified F1 north walkway y=676
+# Cleaning island 11:C -> direct turn at [1826.0, 735.0] to [1826.0, 676.0] (no U-turn via x=1700)
+clean_jct=[1826.0,735.0]
 clean_pt=[1826.0,676.0]
 for start in starts:
  for step in ['false','true']:
-  rc=copy.deepcopy(ref[f'14:1:{""}:{start}:{step}'])
-  last_pts=rc['segments'][-1]['points']
-  assert last_pts[-1]==[1700,643.47]
-  last_pts[-1]=[1700.0,676.0]
-  last_pts.append(clean_pt.copy())
-  rc['destination']={'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'}
-  rc['alreadyNear']=False
+  if start=='info_desk':
+   rc={'alreadyNear':False,'destination':{'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1907.0,1465.0],[1940.0,1480.0],[1940.0,735.0],clean_jct.copy(),clean_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif start=='right_entrance_f1':
+   rc={'alreadyNear':False,'destination':{'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1940.0,1525.0],[1940.0,735.0],clean_jct.copy(),clean_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif start=='left_entrance_f1':
+   rc={'alreadyNear':False,'destination':{'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1420.0,1525.0],[1420.0,735.0],clean_jct.copy(),clean_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif step=='false':
+   rc=copy.deepcopy(ref['14:1::right_entrance_f2:false'])
+   rc['segments'][-1]={'floor':1,'kind':'walk','points':[[1470.0,705.0],[1420.0,705.0],[1420.0,735.0],clean_jct.copy(),clean_pt.copy()]}
+   rc['destination']={'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'}
+   rc['alreadyNear']=False
+  else:
+   rc=copy.deepcopy(ref['14:1::right_entrance_f2:true'])
+   rc['segments'][-1]={'floor':1,'kind':'walk','points':[[1465.0,580.0],[1420.0,580.0],[1420.0,735.0],clean_jct.copy(),clean_pt.copy()]}
+   rc['destination']={'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'}
+   rc['alreadyNear']=False
   kc=['cleaning_island:1','','','',start,step];put(kc,hydrate(rc,kc,'1-11-2'))
 # Woodcut service ("Распил") -> [1130.0, 705.0] along verified west passage
 wood_pt=[1130.0,705.0]
