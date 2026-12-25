@@ -711,6 +711,108 @@
       return { locations, otherLocations, located, primary };
     }
 
+    // Semantic Family Passport pass: refine opaque/stub family labels and safely split broad
+    // mixed-purpose families (e.g. "Герметик" -> sanitary, acrylic, heat-resistant, roofing, universal)
+    // strictly from actual SKU compositions, before building dictionary/category/prefix indexes.
+    const splitMap = new Map();
+    const splitOriginals = new Map();
+    const splitFamSkusOverride = new Map();
+    if (BuyerNaming?.synthesizeFamilyPassport && familiesBySku && typeof familiesBySku === "object") {
+      const preFamSkus = new Map();
+      for (const [sku, fids] of Object.entries(familiesBySku)) {
+        if (!exact[sku] || !Array.isArray(fids)) continue;
+        for (const fid of fids) {
+          if (!preFamSkus.has(fid)) preFamSkus.set(fid, []);
+          preFamSkus.get(fid).push(sku);
+        }
+      }
+      const nextCats = [];
+      const VAGUE_FAMILY_LABELS = new Set(["сушилка", "герметик", "подвес", "розет декор", "сушил", "ушилка"]);
+      for (const c of enrichedCats) {
+        if (c.kind !== "family" || (c.count || 0) <= 0) {
+          nextCats.push(c);
+          continue;
+        }
+        const cLow = norm(c.label);
+        const isSplittable = BuyerNaming.SPLITTABLE_CONCEPTS?.has(cLow);
+        const isStubOrVague = BuyerNaming.isForbiddenStub(c.label) || VAGUE_FAMILY_LABELS.has(cLow);
+        if (!isSplittable && !isStubOrVague) {
+          nextCats.push(c);
+          continue;
+        }
+        const skus = preFamSkus.get(c.id) || [];
+        if (!skus.length) {
+          nextCats.push(c);
+          continue;
+        }
+        const rows = skus.map(sku => ({ sku, title: exact[sku][0], subgroup: skuSubgroups[sku] }));
+        const passport = BuyerNaming.synthesizeFamilyPassport(rows, c.dept, erpAbbrev, knownBrands, lemmaMap);
+        const viableBuckets = (passport.buckets || []).filter(b => b.count >= 3 && b.label && !BuyerNaming.isForbiddenStub(b.label));
+        const coveredCount = viableBuckets.reduce((acc, b) => acc + b.count, 0);
+        // Case A: split broad mixed-purpose family into distinct purpose sub-families
+        if (isSplittable && viableBuckets.length >= 2 && coveredCount >= skus.length * 0.55) {
+          const subIds = [];
+          for (let bi = 0; bi < viableBuckets.length; bi++) {
+            const b = viableBuckets[bi];
+            const subId = `${c.id}::${bi}`;
+            subIds.push(subId);
+            const distRes = aggregateAisleDistribution(b.skus, c.dept, b.label);
+            const pCounts = new Map(), eCounts = new Map(), navs = [];
+            let inStock = 0;
+            for (const sku of b.skus) {
+              if ((skuTier(sku) || 0) > 0) inStock++;
+              for (const pl of skuP(sku)) pCounts.set(pl.zone, (pCounts.get(pl.zone) || 0) + 1);
+              for (const ex of skuExpo(sku)) {
+                if (!eCounts.has(ex.key)) eCounts.set(ex.key, { ...ex, count: 0 });
+                eCounts.get(ex.key).count++;
+              }
+              navs.push(navForSku(sku, exact[sku]));
+            }
+            const subCat = {
+              ...c,
+              id: subId,
+              label: b.label,
+              aliases: [...new Set([c.label.toLowerCase(), ...(c.aliases || []), ...(b.aliases || [])])],
+              subgroups: b.subgroups.length ? b.subgroups.sort((a, b2) => a - b2) : c.subgroups,
+              count: b.skus.length,
+              located: distRes.located,
+              inStockCount: inStock,
+              inStockShare: b.skus.length ? +(inStock / b.skus.length).toFixed(4) : 0,
+              locations: distRes.locations,
+              otherLocations: distRes.otherLocations,
+              peripheryLocations: [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b2) => b2.count - a.count),
+              expoLocations: [...eCounts.values()].sort((a, b2) => b2.count - a.count),
+              primary: distRes.primary,
+              navigation: chooseGroupNavigation(navs),
+              skuIds: b.skus,
+              passport: { concept: b.label.split(/\s+/)[0], purpose: b.label, confidence: "high", parentFamilyId: c.id },
+            };
+            splitFamSkusOverride.set(subId, b.skus);
+            nextCats.push(subCat);
+          }
+          splitMap.set(c.id, subIds);
+          splitOriginals.set(c.id, c);
+          continue;
+        }
+        // Case B: unanimous stub/vague label refinement (high confidence only)
+        if (passport.confidence === "high" && passport.buyerLabel && !BuyerNaming.isForbiddenStub(passport.buyerLabel)) {
+          nextCats.push({
+            ...c,
+            label: passport.buyerLabel,
+            aliases: [...new Set([c.label.toLowerCase(), ...(c.aliases || []), ...(passport.aliases || [])])],
+            passport: { concept: passport.concept, purpose: passport.purpose, confidence: passport.confidence },
+          });
+          continue;
+        }
+        nextCats.push(c);
+      }
+      if (splitMap.size || nextCats.length !== enrichedCats.length || nextCats.some((c, i) => c !== enrichedCats[i])) {
+        enrichedCats = nextCats;
+        byId.clear();
+        for (const c of enrichedCats) byId.set(c.id, c);
+      }
+    }
+
     // Build reverse dictionary index: categoryId -> attached synonym/slang terms
     const dictExact = new Map();
     const dictStem = new Map();
@@ -726,7 +828,12 @@
     const addDictEntry = (rawTerm, entry) => {
       const nt = norm(rawTerm);
       if (!nt || !Array.isArray(entry?.ids)) return;
-      const ids = entry.ids.filter(id => byId.has(id) && (byId.get(id).count || 0) > 0);
+      const expandedIds = [];
+      for (const id of entry.ids) {
+        if (splitMap.has(id)) expandedIds.push(...splitMap.get(id));
+        else expandedIds.push(id);
+      }
+      const ids = expandedIds.filter(id => byId.has(id) && (byId.get(id).count || 0) > 0);
       if (!ids.length) return;
       if (dictExact.has(nt)) {
         const prev = dictExact.get(nt);
@@ -907,7 +1014,21 @@
       }
     };
     for (const term of [...catExactName.keys(), ...dictExact.keys()]) tokens(term).forEach(addTranslit);
-    const skuFamilyIds = sku => [...(familiesBySku?.[sku] || []), ...(searchFamilyBySku?.[sku] ? [searchFamilyBySku[sku]] : [])];
+    const skuFamilyIds = sku => {
+      const raw = [...(familiesBySku?.[sku] || []), ...(searchFamilyBySku?.[sku] ? [searchFamilyBySku[sku]] : [])];
+      if (!splitMap.size) return raw;
+      const out = [];
+      for (const id of raw) {
+        if (splitMap.has(id)) {
+          for (const subId of splitMap.get(id)) {
+            if ((splitFamSkusOverride.get(subId) || []).includes(sku)) out.push(subId);
+          }
+        } else {
+          out.push(id);
+        }
+      }
+      return out;
+    };
     for (const [sku, e] of Object.entries(exact)) {
       const cleaned = QueryParser.fixMixedScript(cleanTitleForIndex(e[0]));
       const normTitle = norm(cleaned);
@@ -1030,11 +1151,12 @@
     };
     for (const c of enrichedCats) {
       if ((c.count || 0) <= 0 || !hasAnyAddr(c) || noisyPrefixLabel(c.label)) continue;
+      if (BuyerNaming?.isForbiddenStub?.(c.label)) continue;
       const base = (c.kind === "family" ? 30 : c.kind === "scoped_family" ? 20 : 10) +
         (hasConfirmedK(c) ? 18 : 6) + Math.log1p(c.inStockCount || c.count || 0) * 2.5;
       addPrefixEntry(c.label, c, c.kind === "family" ? 3 : 2, base);
       for (const a of c.aliases || []) {
-        if (!noisyPrefixLabel(a)) addPrefixEntry(a, c, 2, base - 4);
+        if (!noisyPrefixLabel(a) && !BuyerNaming?.isForbiddenStub?.(a)) addPrefixEntry(a, c, 2, base - 4);
       }
     }
     const entityPrefixEntries = [];
@@ -1297,10 +1419,10 @@
       const svcTop = projEntry
         ? [projEntry, ...svcAll.filter(x => x !== projEntry).slice(0, 1)]
         : svcAll.slice(0, 2);
-      const catTop = sorted.filter(x => !x.item.serviceIntent);
+      const catTop = finalizeSemanticGroups(sorted.filter(x => !x.item.serviceIntent).map(x => x.item));
       const merged = [];
-      for (const x of [...catTop.slice(0, 4), ...svcTop, ...catTop.slice(4)]) {
-        if (!merged.includes(x.item)) merged.push(x.item);
+      for (const item of [...catTop.slice(0, 4), ...svcTop.map(x => x.item), ...catTop.slice(4)]) {
+        if (!merged.includes(item)) merged.push(item);
       }
       return merged.slice(0, limit);
     }
@@ -2524,7 +2646,9 @@
       }
       if (prefix.length < 2 || processTerm(prefix[0]) !== subject || QueryParser.STOP_WORDS.has(prefix.at(-1))) return item;
       const label = prefix.join(" ");
-      return { ...item, label: label[0].toUpperCase() + label.slice(1) };
+      const candidate = label[0].toUpperCase() + label.slice(1);
+      if (BuyerNaming?.isForbiddenStub?.(candidate)) return item;
+      return { ...item, label: candidate };
     }
 
     function groupDirections(items) {
@@ -2559,8 +2683,8 @@
         if (children.length === 1) return children;
         // Preserve distinct specific multi-word equipment/purpose directions flat instead of
         // hiding them behind an opaque department-name wrapper (e.g. vacuum vs compressor filters,
-        // or bolts + anchor-bolts + eyebolts).
-        const allSpecific = children.length <= 4 && children.every(item =>
+        // sealant purposes, or bolts + anchor-bolts + eyebolts).
+        const allSpecific = children.length <= 6 && children.every(item =>
           String(item.label || "").trim().split(/\s+/).length >= 3
         );
         const allConcreteSameHead = children.length <= 4 && children.every(item => item.kind !== "subgroup") && (() => {
@@ -3427,12 +3551,15 @@
       }
 
       const specific = !svcMatch.strong.length && specificDirections(parsed, phraseCategories);
-      if (specific) return {
-        type: "suggestions", total: specific.length, items: specific.slice(0, limit),
-        matchTier: specific.length ? "catalog_title_evidence" : "compatibility_unconfirmed",
-        ambiguous: specific.length > 1,
-        ...(!specific.length ? { notice: "Уточните тип или модель изделия." } : {}),
-      };
+      if (specific) {
+        const mergedSpecific = finalizeSemanticGroups(specific);
+        return {
+          type: "suggestions", total: mergedSpecific.length, items: mergedSpecific.slice(0, limit),
+          matchTier: mergedSpecific.length ? "catalog_title_evidence" : "compatibility_unconfirmed",
+          ambiguous: mergedSpecific.length > 1,
+          ...(!mergedSpecific.length ? { notice: "Уточните тип или модель изделия." } : {}),
+        };
+      }
 
       if (directCats.length) {
         const words = parsed.semanticTokens;
@@ -4029,7 +4156,7 @@
     }
 
     function select(id) {
-      return byId.get(id) || dynamicById.get(id) || null;
+      return byId.get(id) || dynamicById.get(id) || splitOriginals.get(id) || null;
     }
 
     function findProducts(query, limit = 8, dept = null, subgroup = null) {
