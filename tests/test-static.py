@@ -16,7 +16,7 @@ def fingerprint(x):
 assert fingerprint(n['floors'])=='fb75519f7d219bc3bc92a87ad22a9a3c588874001566fe66f093917f628cd3c6', 'Public geometry changed'
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
 assert fingerprint(d['exact'])=='915ad864e900ddb15c1a2b749996e63ccf401f9de1f3601bd03d39f583b1dd4a', 'SKU names, departments, or conditional addresses changed'
-assert len(r)==904 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
+assert len(r)==920 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
 assert len(d['mapIndex']['locations'])==63
 assert '6:420' not in d['mapIndex']['locations'] and '6:421' not in d['mapIndex']['locations']
@@ -116,7 +116,7 @@ checked=legs=walks=samples=trans=detour=0; distinct=collections.defaultdict(dict
 for raw,route in r.items():
  service,dep,floor,aisle,start,stepfree=json.loads(raw)
  dest=route['destination'];assert route['status']=='ROUTE_AVAILABLE'
- expected=services[service]['floor'] if service else int(floor)
+ expected=1 if service in ('stock_podium:PM','stock_podium:SZ') else (services[service]['floor'] if service else int(floor))
  assert dest['floor']==expected
  st=starts[start];cur=[st['x'],st['y']];fl=st['floor'];assert route['floors'][0]==fl and route['startLabel']==st['label']
  assert route['instructions'] and route['stepsByFloor'] and route['start']==start and route['stepFree']==(stepfree=='true')
@@ -186,6 +186,8 @@ for sid,srv in projects.items():
    assert dest['service']==sid and dest['department']==dep and dest['zone']==zone and dest['approximate'] and near(p,dest['approach'])
 assert all(len(points)==len(set(points.values())) for points in distinct.values())
 assert sum(map(len,distinct.values()))==62 and samples==62*len(starts)*2
+assert set(n.get('podiumDestinations',{}))=={'9:PM:1','9:SZ:1'}
+assert all(key([f'stock_podium:{code}','','','',st,step]) in r for code in ('PM','SZ') for st in starts for step in ('true','false'))
 assert all(key(['',dep,fl,aisle,st,step]) in r for k in public['sampleKeys'] for dep,fl,aisle in [k.split(':')] for st in starts for step in ('true','false'))
 assert all(key(['',k.split(':')[0],k.split(':')[1],'',st,step]) in r for k in n['departmentDestinations'] for st in starts for step in ('true','false'))
 assert all(key([sid,'','','',st,step]) in r for sid,service in services.items() if not service['infoOnly'] and not service.get('deptLink') for st in starts for step in ('true','false'))

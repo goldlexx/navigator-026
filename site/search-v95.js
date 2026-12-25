@@ -557,10 +557,13 @@
     const hasAnyAddr = c => hasConfirmedK(c) || (c.peripheryLocations?.length || 0) > 0 || (c.expoLocations?.length || 0) > 0;
     const catCount = c => c.count || 0;
 
-    // Shared Variant B (Balanced Ratio+Share) unique-SKU aisle concentration aggregator.
-    function aggregateAisleDistribution(skuIds, dept) {
+    // Shared Variant B (Balanced Ratio+Share) unique-SKU aisle concentration aggregator
+    // with multi-factor primary selection (unique SKU count, placement confirmation,
+    // positive availability ratio, and semantic match to aisle sign label).
+    function aggregateAisleDistribution(skuIds, dept, labelHint = "") {
       const aisleSkus = new Map();
       const aisleFloor = new Map();
+      const aisleInStock = new Map();
       let located = 0;
       const uniqueInput = [...new Set(skuIds)];
       for (const sku of uniqueInput) {
@@ -568,14 +571,37 @@
         if (!e || !e[2]?.length) continue;
         if (dept !== null && dept !== undefined && e[1] !== dept) continue;
         located++;
+        const inStock = (skuTier(sku) || 0) > 0;
         for (const [aisle, floor] of e[2]) {
           const k = String(aisle);
-          if (!aisleSkus.has(k)) aisleSkus.set(k, new Set());
+          if (!aisleSkus.has(k)) {
+            aisleSkus.set(k, new Set());
+            aisleInStock.set(k, new Set());
+          }
           aisleSkus.get(k).add(sku);
+          if (inStock) aisleInStock.get(k).add(sku);
           if (!aisleFloor.has(k) || aisleFloor.get(k) === null) aisleFloor.set(k, floor);
         }
       }
       if (!aisleSkus.size) return { locations: [], otherLocations: [], located, primary: false };
+      const hintStems = labelHint
+        ? new Set(stemPhrase(String(labelHint)).filter(st => st.length >= 3))
+        : new Set();
+      const aisleScore = row => {
+        const meta = dept !== null && dept !== undefined ? (mapIndex.locations?.[`${dept}:${row.aisle}`] || {}) : {};
+        const isConfirmedK = typeof row.aisle === "number" && (row.floor === 1 || row.floor === 2 || meta.floor === 1 || meta.floor === 2);
+        const isConfirmedPodium = (row.aisle === "PM" || row.aisle === "SZ") && meta.customerType && (row.floor === 1 || meta.floor === 1);
+        const placeBonus = isConfirmedK ? 1.0 : isConfirmedPodium ? 1.0 : row.aisle === "C" ? 0.65 : 0.4;
+        const stockRatio = row.count > 0 ? (aisleInStock.get(String(row.aisle))?.size || 0) / row.count : 0;
+        let labelBonus = 0;
+        if (hintStems.size && meta.label) {
+          const lStems = new Set(stemPhrase(meta.label));
+          let hits = 0;
+          for (const st of hintStems) if (lStems.has(st)) hits++;
+          if (hits > 0) labelBonus = Math.min(0.25, hits * 0.12);
+        }
+        return row.count * (1 + 0.08 * placeBonus + 0.05 * stockRatio + labelBonus);
+      };
       const rawRanked = [...aisleSkus.entries()]
         .map(([k, skus]) => ({
           aisle: /^\d+$/.test(k) ? Number(k) : k,
@@ -584,7 +610,12 @@
           count: skus.size,
           share: located ? +(skus.size / located).toFixed(4) : 0,
         }))
+        .map(row => ({ ...row, _rankScore: aisleScore(row) }))
         .sort((a, b) => {
+          // Only let secondary factors override raw count when competing aisles are within 60% of each other
+          if (Math.min(a.count, b.count) >= 0.6 * Math.max(a.count, b.count) && Math.abs(b._rankScore - a._rankScore) > 0.01) {
+            return b._rankScore - a._rankScore;
+          }
           if (b.count !== a.count) return b.count - a.count;
           const an = typeof a.aisle === "number" ? 0 : 1;
           const bn = typeof b.aisle === "number" ? 0 : 1;
@@ -1289,7 +1320,55 @@
         }
         const isPrimary = dept === primaryDept;
         const isSignificant = isPrimary || (uniqueCount >= 10 && uniqueCount / primaryCount >= 0.15);
-        const children = dynamicGroupFromSkus(deptSkus, entity.canonical, Infinity).map(stripItem);
+        const rawChildren = dynamicGroupFromSkus(deptSkus, entity.canonical, Infinity).map(stripItem);
+        // Merge any same-concept / wordform-duplicate children inside the same department
+        const mergedChildMap = new Map();
+        for (const ch of rawChildren) {
+          const cleanLabel = BuyerNaming?.isForbiddenStub?.(ch.label)
+            ? (BuyerNaming.officialSubgroupLabel(dept, ch.subgroups?.[0]) || ch.label)
+            : ch.label;
+          const wfKey = BuyerNaming?.canonicalWordformKey
+            ? BuyerNaming.canonicalWordformKey(cleanLabel, stemRu)
+            : norm(cleanLabel);
+          if (!mergedChildMap.has(wfKey)) {
+            mergedChildMap.set(wfKey, { items: [], labelVotes: [], skuIds: new Set(), subgroups: new Set(), samples: [] });
+          }
+          const bucket = mergedChildMap.get(wfKey);
+          bucket.items.push(ch);
+          bucket.labelVotes.push({ label: cleanLabel, count: ch.count || 0 });
+          for (const s of ch.skuIds || []) bucket.skuIds.add(s);
+          for (const sg of ch.subgroups || []) bucket.subgroups.add(sg);
+          for (const sp of ch.sampleProducts || []) if (bucket.samples.length < 3) bucket.samples.push(sp);
+        }
+        const children = [...mergedChildMap.values()].map(bucket => {
+          if (bucket.items.length === 1 && !BuyerNaming?.isForbiddenStub?.(bucket.items[0].label)) {
+            return bucket.items[0];
+          }
+          const first = bucket.items[0];
+          const chosenLabel = BuyerNaming?.choosePreferredWordform
+            ? BuyerNaming.choosePreferredWordform(bucket.labelVotes)
+            : first.label;
+          const mergedSkuIds = [...bucket.skuIds];
+          const chDist = mergedSkuIds.length
+            ? aggregateAisleDistribution(mergedSkuIds, dept, chosenLabel)
+            : { locations: first.locations || [], otherLocations: first.otherLocations || [], located: first.located || 0, primary: first.primary || false };
+          const uniqLoc = (field, idFn) => [...new Map(bucket.items.flatMap(it => (it[field] || []).map(l => [idFn(l), l]))).values()];
+          const navs = mergedSkuIds.length ? mergedSkuIds.map(s => navForSku(s, exact[s])) : [];
+          return {
+            ...first,
+            label: chosenLabel,
+            subgroups: [...bucket.subgroups].sort((a, b) => a - b),
+            count: mergedSkuIds.length || bucket.items.reduce((acc, it) => acc + (it.count || 0), 0),
+            located: chDist.located,
+            locations: chDist.locations,
+            otherLocations: chDist.otherLocations,
+            peripheryLocations: uniqLoc("peripheryLocations", l => l.zone),
+            expoLocations: uniqLoc("expoLocations", l => l.key),
+            navigation: navs.length ? chooseGroupNavigation(navs) : first.navigation,
+            skuIds: mergedSkuIds,
+            sampleProducts: bucket.samples,
+          };
+        }).sort((a, b) => (b.count || 0) - (a.count || 0) || a.label.localeCompare(b.label, "ru"));
         const aisleDist = aggregateAisleDistribution(deptSkus, dept);
         const unique = (field, identify) => [...new Map(children.flatMap(item =>
           (item[field] || []).map(loc => [identify(loc), loc]))).values()];
@@ -1455,7 +1534,9 @@
       const specScore = isFamilyPreferred
         ? (c.kind === "subgroup" ? -0.55 : c.kind === "scoped_family" ? 0.1 : 0.45)
         : (c.kind === "subgroup" ? 0.4 : 0.0);
-      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore - genericPenalty - accessoryPenalty + (isFull ? 1.5 : 0);
+      // Gentle capped assortment volume signal so core 30-100 SKU directions lead tiny 2-3 SKU niche ones
+      const volumeScore = hasAnyAddr(c) ? Math.min(1.8, 0.35 * Math.log1p(totalCount)) : 0;
+      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + volumeScore - genericPenalty - accessoryPenalty + (isFull ? 1.5 : 0);
     }
 
     function resolveDepartmentIds(term) {
@@ -1491,6 +1572,13 @@
         evidence.set(id, score);
         return score;
       };
+      const classifyConcept = (e, sub) => {
+        if (BuyerNaming?.classifySkuBuyerGroup) {
+          const concept = BuyerNaming.classifySkuBuyerGroup(e[0], e[1], sub, erpAbbrev, knownBrands, lemmaMap);
+          if (concept && !BuyerNaming.isForbiddenStub(concept)) return concept;
+        }
+        return BuyerNaming?.officialSubgroupLabel?.(e[1], sub) || departments[e[1]] || `Отдел ${e[1]}`;
+      };
       for (const sku of skuIds) {
         const e = exact[sku];
         if (!e) continue;
@@ -1500,29 +1588,59 @@
         const familyId = familyIds.reduce((best, id) => !best || scopeScore(id) > scopeScore(best) ? id : best, null);
         let parent = byId.get(familyId) || (!subjectFamilies && restoredFamilies.get(sku)) ||
           subgroupByDeptCode.get(`${e[1]}:${sub}`);
-        if (!parent) {
-          const fallbackId = `sub:${e[1]}:${sub ?? "0"}`;
-          const headTok = tokens(cleanTitleForIndex(e[0])).find(t => t.length >= 2 && /^[а-яa-z]+$/.test(t));
-          const expandedHead = headTok && Object.prototype.hasOwnProperty.call(erpAbbrev, headTok)
-            ? String(erpAbbrev[headTok]).split(/\s+/)[0] : headTok;
-          const fallbackLabel = expandedHead
-            ? expandedHead[0].toUpperCase() + expandedHead.slice(1)
-            : (departments[e[1]] || `Отдел ${e[1]}`);
-          parent = {
-            id: fallbackId,
-            kind: "subgroup",
-            dept: e[1],
-            department: departments[e[1]] || "",
-            label: fallbackLabel,
-            subgroups: sub !== undefined && sub !== null ? [sub] : [],
-            parents: [],
-          };
+        let bucketKey = parent ? parent.id : null;
+        let conceptOverride = null;
+        // For broad subgroup-only matches, missing parents, or stub labels, refine by actual SKU concept
+        // and merge same-purpose SKUs across subgroups of the same department.
+        const isBroadSubgroup = !parent || parent.kind === "subgroup" || BuyerNaming?.isForbiddenStub?.(parent.label);
+        if (isBroadSubgroup) {
+          const concept = classifyConcept(e, sub);
+          const offSub = BuyerNaming?.officialSubgroupLabel?.(e[1], sub) || "";
+          if (concept && concept !== offSub && !BuyerNaming?.isForbiddenStub?.(concept)) {
+            const cKey = BuyerNaming?.canonicalWordformKey
+              ? BuyerNaming.canonicalWordformKey(concept, stemRu)
+              : norm(concept);
+            bucketKey = `concept:${e[1]}:${cKey}`;
+            conceptOverride = concept;
+          } else if (!parent) {
+            const safeLabel = offSub || departments[e[1]] || `Отдел ${e[1]}`;
+            bucketKey = `sub:${e[1]}:${sub ?? "0"}`;
+            parent = {
+              id: bucketKey,
+              kind: "subgroup",
+              dept: e[1],
+              department: departments[e[1]] || "",
+              label: safeLabel,
+              subgroups: sub !== undefined && sub !== null ? [sub] : [],
+              parents: [],
+            };
+          }
         }
-        if (!byParent.has(parent.id)) byParent.set(parent.id, { parent, rows: [] });
-        byParent.get(parent.id).rows.push({ sku, e, bm25: scoreBySku ? (scoreBySku.get(sku) || 0) : 0 });
+        if (!byParent.has(bucketKey)) {
+          byParent.set(bucketKey, {
+            parent: conceptOverride
+              ? {
+                  id: parent ? parent.id : `sub:${e[1]}:${sub ?? "0"}`,
+                  kind: "concept",
+                  dept: e[1],
+                  department: departments[e[1]] || "",
+                  label: conceptOverride,
+                  subgroups: new Set(sub !== undefined && sub !== null ? [sub] : []),
+                  parents: parent?.parents || [],
+                }
+              : { ...parent, subgroups: new Set(parent.subgroups || (sub !== undefined && sub !== null ? [sub] : [])) },
+            labelVotes: new Map([[conceptOverride || parent.label, 0]]),
+            rows: [],
+          });
+        }
+        const entry = byParent.get(bucketKey);
+        if (sub !== undefined && sub !== null) entry.parent.subgroups.add(sub);
+        const voteLabel = conceptOverride || parent.label;
+        entry.labelVotes.set(voteLabel, (entry.labelVotes.get(voteLabel) || 0) + 1);
+        entry.rows.push({ sku, e, bm25: scoreBySku ? (scoreBySku.get(sku) || 0) : 0 });
       }
       const groups = [];
-      for (const { parent, rows } of byParent.values()) {
+      for (const { parent, labelVotes, rows } of byParent.values()) {
         const queryTerms = [...meaning].filter(st => st.length >= 2 && !knownBrands.has(st));
         if (queryTerms.length) {
           const titleRel = r => {
@@ -1548,28 +1666,32 @@
           }
           navs.push(navForSku(r.sku, r.e));
         }
-        const aisleDist = aggregateAisleDistribution(rows.map(r => r.sku), parent.dept);
+        const subList = [...(parent.subgroups || [])].sort((a, b) => a - b);
+        let titleLabel = BuyerNaming?.choosePreferredWordform
+          ? BuyerNaming.choosePreferredWordform([...labelVotes.entries()].map(([label, count]) => ({ label, count })))
+          : parent.label;
+        const direction = parent.kind === "subgroup" && titleDirections.get(`${parent.dept}:${subList[0]}`);
+        if (direction && rows.every(row => direction[0].test(row.e[0]))) titleLabel = direction[1];
+        if (BuyerNaming?.isForbiddenStub?.(titleLabel)) {
+          const sampleLabel = rows[0] && classifyConcept(rows[0].e, subList[0]);
+          if (sampleLabel && !BuyerNaming.isForbiddenStub(sampleLabel)) titleLabel = sampleLabel;
+        }
+        const aisleDist = aggregateAisleDistribution(rows.map(r => r.sku), parent.dept, titleLabel);
         const located = aisleDist.located;
         const finalVis = aisleDist.locations;
         const otherLocations = aisleDist.otherLocations;
         const primary = aisleDist.primary;
-        const id = `title:${parent.id}:${encodeURIComponent(norm(queryLabel))}`;
-        const direction = parent.kind === "subgroup" && titleDirections.get(`${parent.dept}:${parent.subgroups[0]}`);
-        let titleLabel = direction && rows.every(row => direction[0].test(row.e[0])) ? direction[1] : parent.label;
-        if (BuyerNaming?.isForbiddenStub?.(titleLabel)) {
-          const sampleLabel = rows[0] && BuyerNaming.classifySkuBuyerGroup(rows[0].e[0], parent.dept, parent.subgroups?.[0], erpAbbrev, knownBrands);
-          if (sampleLabel && !BuyerNaming.isForbiddenStub(sampleLabel)) titleLabel = sampleLabel;
-        }
+        const id = `title:${parent.id}:${encodeURIComponent(norm(titleLabel))}:${encodeURIComponent(norm(queryLabel))}`;
         const c = {
           kind: "catalog_match",
           id,
           categoryId: parent.id,
-          label: parent.dept === 2 && parent.label === "Брусок" ? "Деревянный брусок" : titleLabel,
+          label: parent.dept === 2 && titleLabel === "Брусок" ? "Деревянный брусок" : titleLabel,
           matchedQuery: String(queryLabel).trim(),
           dept: parent.dept,
           department: parent.department,
           parents: parent.parents,
-          subgroups: parent.subgroups,
+          subgroups: subList,
           count: rows.length,
           located,
           inStockCount: inStock,
@@ -1989,11 +2111,29 @@
       // 5. Prefix matching for single-word queries >= 3 chars (e.g. "плит" -> Плитка + Плита, "зати" -> Затирка + Эпоксидная/Цементная затирка)
       let hasStrongPrefix = false;
       if (!allowFuzzy && !qNorm.includes(" ") && qNorm.length >= 3) {
+        // Compute homonym collision terms to block false prefix bleed (e.g. "гвозди" -/-> "Гвоздика", "роза" -/-> "Розетка")
+        const qCanonKey = BuyerNaming?.canonicalWordformKey ? BuyerNaming.canonicalWordformKey(qNorm, stemRu) : qNorm;
+        const collisionBlockers = [];
+        for (const group of BuyerNaming?.STEM_COLLISION_GROUPS || []) {
+          const groupKeys = group.map(w => BuyerNaming.canonicalWordformKey(w, stemRu));
+          const myIdx = groupKeys.indexOf(qCanonKey);
+          if (myIdx >= 0) {
+            group.forEach((w, idx) => {
+              if (idx !== myIdx) collisionBlockers.push(w.toLowerCase().replace(/ё/g, "е"));
+            });
+          }
+        }
+        const hitsCollision = normLabel =>
+          collisionBlockers.length > 0 &&
+          collisionBlockers.some(bw => normLabel.startsWith(bw) || normLabel.split(/\s+/).some(w => w.startsWith(bw)));
         for (const id of (dictPrefix.get(qNorm) || []).slice(0, 12)) {
+          const dc = byId.get(id);
+          if (dc && hitsCollision(norm(dc.label))) continue;
           upsert(id, 7.2, false, "dict_prefix");
         }
         for (const e of prefixEntries) {
           if (e.item.kind !== "family" && e.item.kind !== "scoped_family") continue;
+          if (hitsCollision(e.norm)) continue;
           const startsPhrase = e.norm.startsWith(qNorm);
           const startsWord = !startsPhrase && e.words.some(w => w.startsWith(qNorm));
           if (startsPhrase) {
@@ -2063,8 +2203,12 @@
 
       const head = [];
       const seenDept = new Set();
-      // First pass: up to 1 strongest item per competing department within nearBand
+      const maxAssort = Math.max(...nearBand.map(x => x.c.count || 0), 1);
+      // First pass: up to 1 strongest item per competing department within nearBand,
+      // preventing tiny niche groups (count < 5) from jumping ahead of core assortment (count >= 15).
       for (const x of nearBand) {
+        const isTinyNiche = maxAssort >= 15 && (x.c.count || 0) > 0 && (x.c.count || 0) < 5;
+        if (isTinyNiche) continue;
         if (!seenDept.has(x.c.dept) && head.length < Math.min(6, limit)) {
           head.push(x);
           seenDept.add(x.c.dept);
@@ -2112,9 +2256,13 @@
       const seen = new Set();
       const out = [];
       for (const item of items) {
+        const rawLabel = item.label || item.name || "";
+        const wfKey = !item.serviceIntent && BuyerNaming?.canonicalWordformKey
+          ? BuyerNaming.canonicalWordformKey(rawLabel, stemRu)
+          : norm(rawLabel);
         const key = item.serviceIntent
           ? `svc:${item.id}`
-          : `${item.dept}|${norm(item.label || item.name)}`;
+          : `${item.dept}|${wfKey}`;
         if (seen.has(key)) continue;
         seen.add(key);
         out.push(item);
@@ -2383,7 +2531,13 @@
         if (Object.prototype.hasOwnProperty.call(exact, parsed.skuCandidate)) {
           return { type: "exact", ...makeProduct(parsed.skuCandidate, exact[parsed.skuCandidate]), total: 1 };
         }
-        return { type: "exact-not-found", sku: parsed.skuCandidate, total: 0 };
+        return {
+          type: "exact-not-found",
+          sku: parsed.skuCandidate,
+          total: 0,
+          notice: "Товар с таким артикулом не найден в текущем ассортименте магазина",
+          detail: "Возможно, товар доступен только онлайн или сейчас отсутствует в ассортименте магазина",
+        };
       }
 
       // TIER 1B: Short numeric typing hint (1-4 digits without exact SKU)
@@ -2422,7 +2576,13 @@
           };
         }
         if (parsed.explicitEmbeddedSku && !foundSkus.length) {
-          return { type: "exact-not-found", sku: parsed.embeddedSkus[0], total: 0 };
+          return {
+            type: "exact-not-found",
+            sku: parsed.embeddedSkus[0],
+            total: 0,
+            notice: "Товар с таким артикулом не найден в текущем ассортименте магазина",
+            detail: "Возможно, товар доступен только онлайн или сейчас отсутствует в ассортименте магазина",
+          };
         }
       }
 
@@ -3140,8 +3300,11 @@
         const cleanOrdered = isTileKa
           ? ordered.filter(it => !/^плита\b|^плиты\b|строительн\S*\s+плит|варочн|теплоизоляц|потолки\s+и\s+перегородки|^хдф$|^мдф$|^дсп$|^двп$/i.test(it.label || ""))
           : ordered;
-        const combined = single ? groupDirections([...new Map(cleanOrdered.map(item => [item.id, item])).values()]) : dedupItems(cleanOrdered);
-        const shown = combined.slice(0, limit);
+        const dedupedBeforeGroup = dedupItems([...new Map(cleanOrdered.map(item => [item.id, item])).values()]);
+        const combined = single ? groupDirections(dedupedBeforeGroup) : dedupedBeforeGroup;
+        const shown = (BuyerNaming?.disambiguateDirections
+          ? BuyerNaming.disambiguateDirections(combined.slice(0, limit))
+          : combined.slice(0, limit));
         if (trace) trace({ stage: "catalog_direct_order", beforeLimit: combined.map(item => item.id),
           excluded: directCats.filter(({ c }) => !combined.some(item => item.id === c.id || item.categoryId === c.id))
             .map(({ c }) => ({ id: c.id, reason: "role_filter_or_merge" })) });
@@ -3199,11 +3362,14 @@
             const groups = dynamicGroupFromSkus(skuHits.map(r => r.id), parsed.raw, Math.max(limit, 12), scoreMap,
               related.length ? subjectFamilies : null);
             if (groups.length) {
+              const items = BuyerNaming?.disambiguateDirections
+                ? BuyerNaming.disambiguateDirections(groups.slice(0, limit).map(stripItem))
+                : groups.slice(0, limit).map(stripItem);
               return {
                 type: "suggestions",
                 total: groups.length,
                 matchedSkuCount: skuHits.length,
-                items: groups.slice(0, limit).map(stripItem),
+                items,
                 matchTier: repSem.changed ? "sku_transposed_grouped" : "sku_grouped",
               };
             }

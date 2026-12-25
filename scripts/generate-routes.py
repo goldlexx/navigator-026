@@ -88,7 +88,10 @@ def hydrate(r,key,zone,reason=''):
   r['precision']='sample-aisle' if reason=='sample' else 'department'
   if reason=='sample':d['aisle']=int(aisle);d['demoOnly']=True;d['zone']=zone
   elif aisle:r['requestedAisle']=int(aisle)
- else:name=services[svc]['name'];r['scope']='service';r['precision']='service';d['service']=svc
+ else:
+  stock_podium_names={'stock_podium:PM':'Сезонный подиум','stock_podium:SZ':'Подиум растений'}
+  name=stock_podium_names[svc] if svc in stock_podium_names else services[svc]['name']
+  r['scope']='service';r['precision']='service';d['service']=svc
  steps=[];by={}
  for seg in r['segments']:
   if seg['kind']=='walk':t='Следуйте по линии на демонстрационной схеме.'
@@ -98,6 +101,8 @@ def hydrate(r,key,zone,reason=''):
  if reason=='sample':t+=f' Демо-аллея {aisle}: условная точка, не фактическая выкладка.'
  elif svc=='customer_service:1':t+=' Центр обслуживания клиентов справа от правого входа (возврат, обмен, сервисный центр).'
  elif svc=='podium:1':t+=' Актуальные сезонные товары.'
+ elif svc=='stock_podium:PM':t+=' Сезонный подиум. Маршрут ведёт к подходу со стороны касс.'
+ elif svc=='stock_podium:SZ':t+=' Подиум растений напротив левого входа (1 этаж). На карте отмечен подход.'
  elif svc=='pickup:1':t+=' Выйдите через левый вход, поверните направо вдоль здания и пройдите мимо «Отдела ПРО» ещё около 5 метров.'
  elif svc=='pro_zone:1':t+=' Пройдите прямо вдоль линии касс до левого входа — отдел слева от входа.'
  steps.append(t);by.setdefault(str(d['floor']),[]).append(t);r['instructions']=steps;r['stepsByFloor']=by
@@ -172,6 +177,25 @@ for start in starts:
    extend(rp,left_exit.copy())
   k=['pro_zone:1','','','',start,step];put(k,hydrate(r,k,None))
   kp=['pickup:1','','','',start,step];put(kp,hydrate(rp,kp,None))
+# Confirmed Floor 1 podium destinations (reusing existing verified walkway points; zero new geometry).
+nav['podiumDestinations']={
+ '9:PM:1':{'feature':'podium','service':'stock_podium:PM','note':'Сезонный подиум. Маршрут ведёт к подходу со стороны касс.'},
+ '9:SZ:1':{'feature':None,'service':'stock_podium:SZ','note':'Подиум растений напротив левого входа (1 этаж). На карте отмечен подход.'},
+}
+for start in starts:
+ for step in ['false','true']:
+  rpm=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}']);extend(rpm,p.copy())
+  kpm=['stock_podium:PM','','','',start,step];put(kpm,hydrate(rpm,kpm,None))
+  if start=='left_entrance_f1':
+   rsz=copy.deepcopy(ref[f'1:1::left_entrance_f1:{step}'])
+   rsz['segments']=[{'floor':1,'kind':'walk','points':[left_exit.copy(),pro_anchor.copy()]}]
+   rsz['destination']={'aisle':None,'approach':pro_anchor.copy(),'department':0,'floor':1}
+   rsz['alreadyNear']=False
+  else:
+   rsz=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}'])
+   rsz['destination']['department']=0
+   extend(rsz,pro_anchor.copy())
+  ksz=['stock_podium:SZ','','','',start,step];put(ksz,hydrate(rsz,ksz,None))
 # Consultation anchors are explicitly approximate, never a desk or stock address.
 # Existing named polygons and passage endpoints are the only geometry inputs.
 def dept_approach(dep,fl):

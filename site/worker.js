@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=975",
-  "./buyer-naming.js?v=975",
-  "./search-v95.js?v=975",
-  "./test-catalog-xlsx.js?v=975"
+  "./query-parser.js?v=976",
+  "./buyer-naming.js?v=976",
+  "./search-v95.js?v=976",
+  "./test-catalog-xlsx.js?v=976"
 );
 
 let engine;
@@ -192,7 +192,7 @@ function buildTestEngine(record, lexData, registry) {
   }
   const mergedMapIndex = mergeTestMapIndex(d.mapIndex, registry);
   if (typeof TestCatalogXlsx.applyRegistryFloors === "function") {
-    TestCatalogXlsx.applyRegistryFloors(d.exact, mergedMapIndex, registry);
+    TestCatalogXlsx.applyRegistryFloors(d.exact, mergedMapIndex, registry, d.expo);
   }
   let cats = d.categories;
   let familiesBySku = d.familiesBySku || null;

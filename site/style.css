@@ -2660,3 +2660,14 @@ body.vk-open .test-catalog-bar {
     text-overflow: ellipsis;
   }
 }
+.status-primary {
+  display: block;
+  font-weight: 700;
+}
+.status-detail {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9em;
+  font-weight: 500;
+  opacity: 0.85;
+}
