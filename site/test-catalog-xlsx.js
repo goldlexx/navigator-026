@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 5;
+  const PARSER_VERSION = 6;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -565,7 +565,7 @@
     return ka[2] - kb[2];
   }
 
-  function computeNavigation(ordinary, peripheral, expo, positive, unknown, theoretical, warehouse) {
+  function computeNavigation(ordinary, peripheral, expo, positive, unknown, theoretical, warehouse, subgroup = null, reservePositive = false) {
     const main = [];
     const special = [];
     for (const [code, floor] of ordinary) {
@@ -573,13 +573,22 @@
       if (PODIUM.has(String(code))) special.push(k);
       else main.push(k);
     }
-    const retail = main.concat(peripheral.map(p => `P:${p.zone}`), special);
-    let chosen = main.find(k => positive.has(k)) || main[0] || null;
+    const preferPm = special.filter(k => k.startsWith("K:PM:"));
+    let retail, chosen;
+    if (preferPm.length && subgroup === 980) {
+      retail = preferPm.concat(main, peripheral.map(p => `P:${p.zone}`), special.filter(k => !preferPm.includes(k)));
+      chosen = preferPm.find(k => positive.has(k)) || preferPm[0];
+    } else {
+      retail = main.concat(peripheral.map(p => `P:${p.zone}`), special);
+      chosen = main.find(k => positive.has(k)) || main[0] || null;
+    }
     if (!chosen) chosen = retail.find(k => positive.has(k)) || null;
     if (!chosen && theoretical) chosen = retail.find(k => unknown.has(k)) || null;
     if (!chosen && expo.length) return { kind: "expo", key: expo[0].key };
     if (!chosen) chosen = retail[0] || null;
-    if (!chosen) return { kind: "none", key: null };
+    if (!chosen) {
+      return { kind: "none", key: null, ...((warehouse || theoretical || reservePositive) ? { warehouseOnly: true } : {}) };
+    }
     return { kind: chosen[0], key: chosen, staff: Boolean(warehouse && !positive.has(chosen) && main.includes(chosen)) };
   }
 
@@ -800,7 +809,7 @@
 
       const posSet = positive.get(sku) || new Set();
       const unkSet = unknown.get(sku) || new Set();
-      const nav = computeNavigation(ordList, perList, expList, posSet, unkSet, theoretical.has(sku), warehouse.has(sku));
+      const nav = computeNavigation(ordList, perList, expList, posSet, unkSet, theoretical.has(sku), warehouse.has(sku), subgroups[sku], reservePositive.has(sku));
       navBySku[sku] = nav;
       if (nav.kind !== "none") locatedCount++;
 
@@ -1222,7 +1231,27 @@
         promotedFromExpo = true;
       }
     }
+    // Podium dominance rule: if a confirmed podium (PM/SZ on floor 1) accounts for the overwhelming
+    // majority (>=5 unique SKUs and >=5x stray numeric K of <=2 SKUs), promote it to primary.
+    if (locations.length && typeof locations[0].aisle === "number" && (locations[0].uniqueCount || locations[0].count || 0) <= 2) {
+      const podCands = [...locations, ...otherLocations].filter(l =>
+        (l.aisle === "PM" || l.aisle === "SZ") && l.floor === 1 && (l.uniqueCount || l.count || 0) >= 5
+      );
+      if (podCands.length) {
+        const bestP = podCands.sort((a, b) => (b.uniqueCount || 0) - (a.uniqueCount || 0))[0];
+        if ((bestP.uniqueCount || 0) >= 5 * (locations[0].uniqueCount || 1)) {
+          const stray = locations.filter(l => l !== bestP);
+          locations.length = 0;
+          locations.push(bestP);
+          const rest = otherLocations.filter(l => l !== bestP);
+          otherLocations.length = 0;
+          for (const s of stray) otherLocations.push(s);
+          for (const o of rest) otherLocations.push(o);
+        }
+      }
+    }
     // Align navigation.key strictly with top-ranked confirmed location (fixes 179 route mismatches).
+    const warehouseOnly = locations.length === 0 && peripheryLocations.length === 0 && expoLocations.length === 0 && inStock > 0;
     const nav = locations.length > 0
       ? {
           kind: "K",
@@ -1233,7 +1262,7 @@
         ? { kind: "P", key: `P:${peripheryLocations[0].zone}` }
         : expoLocations.length > 0
           ? { kind: "expo", key: expoLocations[0].key }
-          : { kind: "none", key: null };
+          : { kind: "none", key: null, ...(warehouseOnly ? { warehouseOnly: true } : {}) };
     return {
       count: seenSku.size,
       located,
@@ -1245,6 +1274,7 @@
       peripheryLocations,
       expoLocations,
       signLocations: [],
+      ...(warehouseOnly ? { warehouseOnly: true } : {}),
       primary: locations.length === 1 && locations[0].uniqueCount >= 2 && locations[0].share >= 0.6 && (seenSku.size ? located / seenSku.size >= 0.5 : false),
       navigation: nav,
     };
@@ -1384,6 +1414,10 @@
       }
     }
 
+    const demandByConcept = lexData?.demandIndex?.byConceptId || null;
+    const demandByFamily = lexData?.demandIndex?.byFamily || null;
+    const chosenFamilies = [];
+    const singleWordDepts = new Map();
     for (const { dept, deptName, role, conceptId, confidence, evidence, labelVotes, subs, parents, rows } of mergedFamilies.values()) {
       const voteArr = [...labelVotes.entries()].map(([label, count]) => ({ label, count }));
       const head = naming?.choosePreferredWordform
@@ -1394,17 +1428,75 @@
       if (rows.length === 1 && !evidence.has("title_rule") && !(naming?.isConfirmedProductHead?.(head, confirmedDict))) {
         continue;
       }
-      const altForms = voteArr.map(v => v.label.toLowerCase()).filter(l => l !== head.toLowerCase());
+      chosenFamilies.push({ dept, deptName, role, conceptId, confidence, evidence, voteArr, head, subs, parents, rows });
+      if (head && !/[\s(]/.test(head)) {
+        const sk = head.toLowerCase().replace(/ё/g, "е");
+        if (!singleWordDepts.has(sk)) singleWordDepts.set(sk, new Set());
+        singleWordDepts.get(sk).add(dept);
+      }
+    }
+
+    for (const { dept, deptName, role: rawRole, conceptId, confidence, evidence, voteArr, head, subs, parents, rows } of chosenFamilies) {
+      const subCounts = new Map();
+      for (const r of rows) {
+        const rs = subgroups?.[r.sku];
+        if (rs !== undefined) subCounts.set(rs, (subCounts.get(rs) || 0) + 1);
+      }
+      const domSubEntry = [...subCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+      const domSub = domSubEntry && (subs.size === 1 || domSubEntry[1] >= rows.length * 0.55) ? domSubEntry[0] : null;
+      const headLow = String(head || "").toLowerCase().replace(/ё/g, "е");
+      const isSingleWord = Boolean(head && !/[\s(]/.test(head));
+      const collidesMultiDept = isSingleWord && (singleWordDepts.get(headLow)?.size || 0) > 1;
+      const isAmbigSingle = isSingleWord && Boolean(naming?.AMBIGUOUS_SINGLE_WORD_HEADS?.has(headLow));
+      let qualifiedHead = (isAmbigSingle || collidesMultiDept) && naming?.qualifyAmbiguousSingleWord
+        ? naming.qualifyAmbiguousSingleWord(
+            head,
+            dept,
+            domSub !== null ? [domSub] : [...subs],
+            collidesMultiDept ? ((domSub !== null && naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`]) || naming.DEPT_PURPOSE_QUALIFIERS?.[dept] || "") : ""
+          )
+        : head;
+      // Avoid wordform duplicate when qualifying produces the exact same canonical key as an existing family in same dept
+      if (qualifiedHead !== head && naming?.canonicalWordformKey) {
+        const qKey = `${dept}|${naming.canonicalWordformKey(qualifiedHead, stemRu)}`;
+        const dup = chosenFamilies.find(cf => cf.head !== head && cf.dept === dept && naming.canonicalWordformKey(cf.head, stemRu) === naming.canonicalWordformKey(qualifiedHead, stemRu));
+        if (dup) {
+          qualifiedHead = naming.qualifyAmbiguousSingleWord(
+            head,
+            dept,
+            domSub !== null ? [domSub] : [...subs],
+            domSub !== null && naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`]
+              ? naming.SUBGROUP_PURPOSE_QUALIFIERS[`${dept}:${domSub}`]
+              : `${naming.DEPT_PURPOSE_QUALIFIERS?.[dept] || ""} · общее`
+          );
+          if (naming.canonicalWordformKey(qualifiedHead, stemRu) === naming.canonicalWordformKey(dup.head, stemRu)) {
+            qualifiedHead = `${head} (${domSub !== null ? naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`] || "прочие" : "прочие"})`;
+          }
+        }
+      }
+      const finalLabel = qualifiedHead || head;
+      let role = rawRole || "primary";
+      if (role === "primary" && naming?.inferRoleFromTypeOrLabel) {
+        const inferred = naming.inferRoleFromTypeOrLabel(head, dept, domSub);
+        if (inferred && inferred !== "primary") role = inferred;
+      }
+      const altForms = voteArr.map(v => v.label.toLowerCase()).filter(l => l !== finalLabel.toLowerCase());
+      if (finalLabel !== head && !altForms.includes(head.toLowerCase())) altForms.push(head.toLowerCase());
       const staticAliases = conceptAliases[head] || [];
       const aliases = [...new Set([...altForms, ...staticAliases.map(a => a.toLowerCase())])];
-      const famId = `syn-fam-${dept}-${encodeURIComponent(head.toLowerCase())}`;
+      const famId = `syn-fam-${dept}-${encodeURIComponent(finalLabel.toLowerCase())}`;
       const famAgg = aggregateLocations(rows, mapIndex, departments, dept, head, stemRu);
+      const dTier = (conceptId && demandByConcept && demandByConcept[conceptId])
+        || (demandByFamily && demandByFamily[`${dept}:${finalLabel.toLowerCase().replace(/ё/g, "е")}`])
+        || (demandByFamily && demandByFamily[`${dept}:${headLow}`])
+        || 0;
       categories.push({
         id: famId,
         kind: "family",
-        label: head,
-        role: role || "primary",
+        label: finalLabel,
+        role,
         ...(conceptId ? { conceptId } : {}),
+        ...(dTier >= 1 && dTier <= 5 ? { demandTier: dTier } : {}),
         lowVolume: famAgg.count < 2,
         passport: { confidence, evidence: [...evidence] },
         aliases,

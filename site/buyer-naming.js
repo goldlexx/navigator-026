@@ -378,6 +378,8 @@
     "Рулонные шторы блэкаут": ["рулонная штора", "рулонная штора блэкаут", "блэкаут"],
     "Рабочая обувь (полуботинки)": ["рабочая обувь", "полуботинки рабочие", "спецобувь"],
     "Аккумуляторы для электроинструмента": ["аккумулятор для инструмента", "акб для шуруповерта", "аккумулятор"],
+    "Аккумуляторы для садовой техники": ["аккумулятор для садовой техники", "батарея для садовой техники", "акб для садовой техники", "аккумулятор"],
+    "Новогодние декоративные фонари": ["новогодний фонарь", "декоративный фонарь", "фонарь новогодний"],
     "Зарядные устройства для инструмента": ["зарядное устройство", "зарядка для инструмента", "зарядка для шуруповерта", "з/у"],
     "Гайковёрты": ["гайковерт", "гайковёрт", "гайковерты", "гайковёрты"],
     "Болты крепёжные": ["болт", "болты", "крепежный болт", "метрический болт"],
@@ -972,11 +974,20 @@
   }
 
   const OFFICIAL_SUBGROUP_SET = new Set(Object.values(OFFICIAL_SUBGROUP_LABELS));
+  const KNOWN_QUALIFIERS_SET = new Set(
+    [...Object.values(SUBGROUP_PURPOSE_QUALIFIERS), ...Object.values(DEPT_PURPOSE_QUALIFIERS)]
+      .map(q => String(q).toLowerCase().replace(/ё/g, "е").trim())
+  );
 
   function isForbiddenStub(label, corpusDotAbbrevs) {
     const s = String(label || "").trim();
     if (!s) return true;
     if (ERP_PREFIX_RE.test(s) && /^(?:OUT_|!CR_|!TG_|НП_)/i.test(s)) return true;
+    // Strip curated parenthetical purpose/department qualifier before validating the head label.
+    const qualMatch = /^(.+?)\s+\(([^()]+)\)$/.exec(s);
+    if (qualMatch && KNOWN_QUALIFIERS_SET.has(qualMatch[2].toLowerCase().replace(/ё/g, "е").trim())) {
+      return isForbiddenStub(qualMatch[1], corpusDotAbbrevs);
+    }
     const low = s.toLowerCase().replace(/ё/g, "е");
     // Known curated buyer concept labels and official taxonomy subgroup labels are never stubs
     if (Object.prototype.hasOwnProperty.call(BUYER_CONCEPT_ALIASES, s) || OFFICIAL_SUBGROUP_SET.has(s)) return false;
@@ -1301,6 +1312,7 @@
         if (/декораци/.test(low) && /(?:ель|елк)/.test(low)) return "Ёлочные украшения";
         if (/елочн|^\s*шар\b/.test(low)) return "Ёлочные украшения";
         if (/гирлянд/.test(low)) return "Новогодние гирлянды";
+        if (/фонар/.test(low)) return "Новогодние декоративные фонари";
         if (/мишур/.test(low)) return "Мишура";
         if (/венок/.test(low)) return "Новогодние венки";
         if (/(?:^|\s)(?:ель|елк[аиу]?)(?:\s|$)|искусств\S*\s+(?:ель|елк)|новогодн\S*\s+(?:ель|елк)/.test(low)) {
@@ -1323,6 +1335,7 @@
       if (/^смес/.test(low) && subgroup === 941) return "Смеси семян";
       if (/^роза\b/.test(low)) return "Розы (саженцы)";
       if (/шин[аы]/.test(low) && subgroup === 930) return "Шины для цепных пил";
+      if (subgroup === 930 && /батар|аккум|(?:^|[^а-яa-z0-9])акб(?=$|[^а-яa-z0-9])/.test(low)) return "Аккумуляторы для садовой техники";
       if (/шланг/.test(low) && subgroup === 920) return "Поливочные шланги";
       if (/лопат/.test(low) && /снегоуб|снег/.test(low)) return "Лопаты снегоуборочные";
       if (/подвес/.test(low) && subgroup === 980) return "Новогодние подвесы и украшения";
@@ -1821,12 +1834,74 @@
     return officialSubgroupLabel(dept, subgroup) || "";
   }
 
+  // Single-word heads that are inherently ambiguous without a confirmed purpose/subgroup/dept qualifier.
+  const AMBIGUOUS_SINGLE_WORD_HEADS = Object.freeze(new Set([
+    "батарея", "автомат", "подвес", "стойка", "блок", "заглушка", "переходник", "адаптер",
+    "соединитель", "накладка", "крышка", "держатель", "кронштейн", "опора", "планка", "профиль",
+    "угол", "уголок", "лента", "шнур", "тройник", "клапан", "кнопка", "патрон", "фильтр",
+    "сетка", "чехол", "ремкомплект", "насадка", "ключ", "подставка", "корпус", "вставка",
+    "втулка", "шайба", "скоба", "хомут", "муфта", "отвод", "патрубок", "фланец", "штуцер",
+    "реле", "модуль", "датчик", "панель", "экран", "щит", "короб", "лоток", "ящик", "бокс",
+    "ручка", "замок", "петля", "ролик", "пружина", "стержень", "пластина", "рейка", "шина",
+    "цепь", "лезвие", "диск", "круг", "щетка", "губка", "салфетка", "паста", "гель", "спрей",
+    "масло", "смазка", "жидкость", "состав", "раствор", "средство", "препарат", "концентрат",
+    "порошок", "смесь", "подложка", "воронка", "шпатель", "нож", "ножницы", "стол", "табурет",
+    "сумка", "доска", "перчатки", "пистолет", "клей", "труба", "гайка", "бур", "полотенце",
+    "органайзер", "решетка",
+  ]));
+
+  function qualifyAmbiguousSingleWord(label, dept, subgroups, extraQualifier = "") {
+    const raw = String(label || "").trim();
+    if (!raw || /[\s(]/.test(raw)) return raw;
+    const low = raw.toLowerCase().replace(/ё/g, "е");
+    const force = Boolean(extraQualifier && String(extraQualifier).trim());
+    if (!force && !AMBIGUOUS_SINGLE_WORD_HEADS.has(low)) return raw;
+    const sub = Array.isArray(subgroups) && subgroups.length === 1 ? subgroups[0] : null;
+    const qual = (extraQualifier && String(extraQualifier).trim()) ||
+      (sub !== null && SUBGROUP_PURPOSE_QUALIFIERS[`${dept}:${sub}`]) ||
+      DEPT_PURPOSE_QUALIFIERS[dept] ||
+      "";
+    if (!qual) return raw;
+    const qualLow = qual.toLowerCase().replace(/ё/g, "е");
+    if (low.includes(qualLow)) return raw;
+    return `${raw} (${qual})`;
+  }
+
+  function inferRoleFromTypeOrLabel(label, dept, subgroup, typeStr = "", subtypeStr = "") {
+    const tAll = `${typeStr || ""} ${subtypeStr || ""}`.toUpperCase().replace(/Ё/g, "Е");
+    if (tAll.trim()) {
+      if (/(?:БЫТОВАЯ ХИМИЯ|ИНВЕНТАРЬ ДЛЯ УБОРКИ|ОЧИСТ|СРЕДСТВ\S*\s+ДЛЯ\s+МЫТЬЯ|ДЛЯ ОКОН СТЕКОЛ ЗЕРК|ГУБКИ|ТРЯПКИ|САЛФ|РАСХОД|ДИСКИ|КРУГИ|СВЕРЛ|БУРЫ|БИТЫ|ФРЕЗ|ПИЛКИ|ЛЕЗВИ|СМАЗК|КЛИНЬЯ|СВП|МЕШКИ ДЛЯ МУС)/.test(tAll)) {
+        return "consumable";
+      }
+      if (/(?:ЗАПЧАСТ|АРМАТУР|ПРОКЛАД|МАНЖЕТ|КАРТРИДЖ|КЛАПАН|РЕМКОМПЛ|КОМПЛЕКТУЮЩ|КРАН-БУКС)/.test(tAll)) {
+        return "spare_part";
+      }
+      if (/(?:АКС\s*Д\/|АКС\.|АКСЕСС|КРЕПЕЖ|КРЕПЛЕНИ\S*\s+ДЛЯ\s+ЗЕРК|ДЕРЖАТ|РАМКИ|СИДЕНЬ|КОЖУХ|СТОЙК|ЧЕХЛ|ПОДСТАВ)/.test(tAll)) {
+        return "accessory";
+      }
+      if ((dept === 4 || dept === 9) && /АККУМУЛЯТ/.test(tAll)) {
+        return "accessory";
+      }
+    }
+    const low = String(label || "").toLowerCase().replace(/ё/g, "е").replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (/^(?:заглушка|накладка|крышка|адаптер|переходник|аккумулятор|аккумуляторы|держатель|кронштейн|чехол|рамка|сиденье|подставка)/.test(low)) {
+      return "accessory";
+    }
+    if (/^(?:лезвие|лезвия|диск|круг|щетка|щётка|губка|салфетка|смазка|насадка|бур|сверло|свёрла|чистящ|моющее|средств)/.test(low)) {
+      return "consumable";
+    }
+    if (/^(?:ремкомплект|прокладка|манжета|картридж|патрубок|клапан|арматура)/.test(low)) {
+      return "spare_part";
+    }
+    return "primary";
+  }
+
   /**
    * Disambiguate cross-department / cross-subgroup items sharing the same base label
    * by appending their confirmed purpose qualifier (works automatically on future XLSX too).
    */
   function disambiguateDirections(items) {
-    if (!Array.isArray(items) || items.length < 2) return items;
+    if (!Array.isArray(items) || !items.length) return items;
     const normBase = s => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/\s*\([^)]*\)\s*$/, "").trim();
     const counts = new Map();
     for (const it of items) {
@@ -1839,9 +1914,9 @@
       if (!it || it.serviceIntent || it.brandEntity) return it;
       const rawLabel = String(it.label || it.name || "").trim();
       const key = normBase(rawLabel);
-      if (!key || (counts.get(key) || 0) < 2) return it;
-      // Already contains a parenthetical qualifier
-      if (/\([^)]+\)$/.test(rawLabel)) return it;
+      if (!key || /\([^)]+\)$/.test(rawLabel)) return it;
+      const isAmbiguousSingle = !rawLabel.includes(" ") && AMBIGUOUS_SINGLE_WORD_HEADS.has(key);
+      if (!isAmbiguousSingle && (counts.get(key) || 0) < 2) return it;
       const sub = Array.isArray(it.subgroups) && it.subgroups.length === 1 ? it.subgroups[0] : null;
       const qual = (sub !== null && SUBGROUP_PURPOSE_QUALIFIERS[`${it.dept}:${sub}`]) ||
         DEPT_PURPOSE_QUALIFIERS[it.dept] ||
@@ -2034,6 +2109,9 @@
     OFFICIAL_SUBGROUP_LABELS,
     DEPT_PURPOSE_QUALIFIERS,
     SUBGROUP_PURPOSE_QUALIFIERS,
+    AMBIGUOUS_SINGLE_WORD_HEADS,
+    qualifyAmbiguousSingleWord,
+    inferRoleFromTypeOrLabel,
     BUYER_CONCEPT_ALIASES,
     SPLITTABLE_CONCEPTS,
     KNOWN_PRODUCT_CONCEPTS,

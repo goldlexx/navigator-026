@@ -564,11 +564,32 @@
     if (exposition?.byGroup) {
       enrichedCats = enrichedCats.map(c => ({ ...c, ...exposition.byGroup[c.id] }));
     }
-    // Enforce navigation.key == locations[0] invariant on every incoming category (fixes LOCAL 11 mismatches too).
+    const demandIndex = lexData?.demandIndex || null;
+    const resolveDemandTier = c => {
+      if (!c) return 0;
+      if (typeof c.demandTier === "number" && c.demandTier >= 1 && c.demandTier <= 5) return c.demandTier;
+      if (!demandIndex) return 0;
+      if (c.conceptId && demandIndex.byConceptId?.[c.conceptId]) return demandIndex.byConceptId[c.conceptId];
+      const lbl = String(c.label || c.name || "").toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+      if (lbl && demandIndex.byFamily?.[`${c.dept}:${lbl}`]) return demandIndex.byFamily[`${c.dept}:${lbl}`];
+      const base = lbl.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      if (base && demandIndex.byFamily?.[`${c.dept}:${base}`]) return demandIndex.byFamily[`${c.dept}:${base}`];
+      return 0;
+    };
+
+    // Enforce navigation.key == locations[0] invariant & attach anonymized demandTier (1..5).
     enrichedCats = enrichedCats.map(c => {
       if (!c || (c.kind !== "family" && c.kind !== "scoped_family" && c.kind !== "subgroup")) return c;
       const alignedNav = alignNavigationWithLocations(c.locations, c.peripheryLocations, c.expoLocations, c.navigation);
-      return alignedNav && alignedNav.key !== c.navigation?.key ? { ...c, navigation: alignedNav } : c;
+      const dTier = resolveDemandTier(c);
+      const needNav = alignedNav && alignedNav.key !== c.navigation?.key;
+      const needTier = dTier >= 1 && dTier <= 5 && c.demandTier !== dTier;
+      if (!needNav && !needTier) return c;
+      return {
+        ...c,
+        ...(needNav ? { navigation: alignedNav } : {}),
+        ...(needTier ? { demandTier: dTier } : {}),
+      };
     });
 
     const byId = new Map(enrichedCats.map(c => [c.id, c]));
@@ -598,27 +619,41 @@
         null,
         {}
       );
-    const makeProduct = (sku, e) => ({
-      sku,
-      name: e[0],
-      dept: e[1],
-      stockTier: skuTier(sku),
-      locations: e[2].map(a => ({ aisle: a[0], floor: a[1], ...zoneMeta(e[1], a[0]) })),
-      ...(periphery ? { peripheryLocations: skuP(sku) } : {}),
-      ...(exposition
-        ? {
-            expoLocations: skuExpo(sku).map(l =>
-              l.kind === "aisle"
-                ? { ...l, ...(mapIndex.locations?.[e[1] + ":" + l.aisle]?.customerType ? { ...zoneMeta(e[1], l.aisle), access: "sample_only" } : {}) }
-                : l
-            ),
-            navigation: navForSku(sku, e),
-          }
-        : {}),
-    });
+    const makeProduct = (sku, e) => {
+      const nav = navForSku(sku, e);
+      const tier = skuTier(sku);
+      const pLocs = skuP(sku);
+      const xLocs = skuExpo(sku);
+      const warehouseOnly = Boolean(
+        nav?.warehouseOnly ||
+        (nav?.kind === "none" && !e[2]?.length && !pLocs.length && !xLocs.length && (tier || 0) > 0)
+      );
+      const effNav = warehouseOnly && nav && !nav.warehouseOnly
+        ? { ...nav, warehouseOnly: true, reason: nav.reason || "warehouse_only" }
+        : nav;
+      return {
+        sku,
+        name: e[0],
+        dept: e[1],
+        stockTier: tier,
+        ...(warehouseOnly ? { warehouseOnly: true } : {}),
+        locations: e[2].map(a => ({ aisle: a[0], floor: a[1], ...zoneMeta(e[1], a[0]) })),
+        ...(periphery ? { peripheryLocations: pLocs } : {}),
+        ...(exposition
+          ? {
+              expoLocations: xLocs.map(l =>
+                l.kind === "aisle"
+                  ? { ...l, ...(mapIndex.locations?.[e[1] + ":" + l.aisle]?.customerType ? { ...zoneMeta(e[1], l.aisle), access: "sample_only" } : {}) }
+                  : l
+              ),
+              navigation: effNav,
+            }
+          : {}),
+      };
+    };
 
     const isGenericLabel = label => /прочие|другие|аксессуары|комплектующие/.test(norm(label));
-    const ACCESSORY_LABEL_RE = /(?:^|\s)(?:укладка|уход\s+за|аксессуары|комплектующие|хозяйственные\s+товары|расходные\s+материалы|технический\s+уход|герметик\s+для|подложка\s+под|клинья|крестики|затирка\s+для|клей\s+для|рамка\s+для|крышка\s+для|заглушка\s+для|крепление\s+для|фурнитура)(?:\s|$)/i;
+    const ACCESSORY_LABEL_RE = /(?:^|\s)(?:укладка|уход\s+за|аксессуары|комплектующие|хозяйственные\s+товары|расходные\s+материалы|технический\s+уход|герметик\s+для|подложка\s+под|клинья|крестики|затирка\s+для|клей\s+для|рамка\s+для|крышка\s+для|заглушка\s+для|крепление\s+для|фурнитура|чистящ\S*\s+и\s+моющие|средств\S*\s+для\s+(?:мытья|очистки|уборки)|губк\S*|салфетк\S*|тряпк\S*)(?:\s|$)/i;
     const isAccessoryCategory = (c, queryNorm = "") => {
       const lbl = String(c?.label || "");
       const m = ACCESSORY_LABEL_RE.exec(lbl);
@@ -728,6 +763,25 @@
           otherLocations.push(loc);
         }
       });
+      // Podium dominance rule: if a confirmed podium (PM/SZ on floor 1) accounts for the overwhelming
+      // majority (>=5 unique SKUs and >=5x stray numeric K of <=2 SKUs), promote it to primary.
+      if (locations.length && typeof locations[0].aisle === "number" && (locations[0].uniqueCount || locations[0].count || 0) <= 2) {
+        const podCands = [...locations, ...otherLocations].filter(l =>
+          (l.aisle === "PM" || l.aisle === "SZ") && l.floor === 1 && (l.uniqueCount || l.count || 0) >= 5
+        );
+        if (podCands.length) {
+          const bestP = podCands.sort((a, b) => (b.uniqueCount || 0) - (a.uniqueCount || 0))[0];
+          if ((bestP.uniqueCount || 0) >= 5 * (locations[0].uniqueCount || 1)) {
+            const stray = locations.filter(l => l !== bestP);
+            locations.length = 0;
+            locations.push(bestP);
+            const rest = otherLocations.filter(l => l !== bestP);
+            otherLocations.length = 0;
+            for (const s of stray) otherLocations.push(s);
+            for (const o of rest) otherLocations.push(o);
+          }
+        }
+      }
       const primary = locations.length === 1 && locations[0].uniqueCount >= 2 &&
         locations[0].share >= 0.6 && (uniqueInput.length ? located / uniqueInput.length >= 0.5 : false);
       return { locations, otherLocations, located, primary };
@@ -1551,7 +1605,11 @@
         }
         if (startsPhrase || startsWord) {
           const lowVolPenalty = (e.item.lowVolume || (e.item.count || 0) <= 1) ? 25 : ((e.item.count || 0) === 2 ? 10 : 0);
-          const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4 - lowVolPenalty;
+          const roleIsAcc = e.item.role === "accessory" || e.item.role === "consumable" || e.item.role === "spare_part";
+          const accPenalty = roleIsAcc ? 18 : 0;
+          const dTier = resolveDemandTier(e.item);
+          const demandBoost = !roleIsAcc && dTier >= 1 ? (dTier - 1) * 1.5 : 0;
+          const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4 + demandBoost - lowVolPenalty - accPenalty;
           push(`${e.item.dept}|${norm(e.item.label)}`, stripItem(e.item), score);
         }
       }
@@ -1580,12 +1638,13 @@
       const sorted = [...seen.values()].sort((a, b) => b.score - a.score || String(a.item.label || a.item.name).localeCompare(String(b.item.label || b.item.name), "ru"));
       const svcAll = sorted.filter(x => x.item.serviceIntent);
       const projEntry = svcAll.find(x => x.item.projectGroup);
-      const svcTop = projEntry
-        ? [projEntry, ...svcAll.filter(x => x !== projEntry).slice(0, 1)]
-        : svcAll.slice(0, 2);
+      const nonProjSvc = svcAll.filter(x => !x.item.projectGroup).slice(0, projEntry ? 1 : 2).map(x => x.item);
+      const projList = projEntry ? [projEntry.item] : [];
       const catTop = finalizeSemanticGroups(sorted.filter(x => !x.item.serviceIntent).map(x => x.item));
+      // Strictly keep "Проектные отделы" at the very end AFTER all product categories (never splitting them).
+      const maxCats = Math.max(0, limit - nonProjSvc.length - projList.length);
       const merged = [];
-      for (const item of [...catTop.slice(0, 4), ...svcTop.map(x => x.item), ...catTop.slice(4)]) {
+      for (const item of [...catTop.slice(0, maxCats), ...nonProjSvc, ...projList]) {
         if (!merged.includes(item)) merged.push(item);
       }
       return merged.slice(0, limit);
@@ -1858,7 +1917,7 @@
     function scoreCategory(c, relevance, isFull, isFamilyPreferred, queryNorm = "") {
       const genericPenalty = isGenericLabel(c.label) ? 0.8 : 0;
       const roleIsAccessory = c.role === "accessory" || c.role === "consumable" || c.role === "spare_part";
-      const accessoryPenalty = isAccessoryCategory(c, queryNorm) ? 1.4 : (roleIsAccessory && !isAccessoryCategory({ label: queryNorm }, "") ? 2.2 : 0);
+      const accessoryPenalty = isAccessoryCategory(c, queryNorm) ? 1.6 : (roleIsAccessory && !isAccessoryCategory({ label: queryNorm }, "") ? 2.6 : 0);
       const addrScore = hasConfirmedK(c)
         ? 1.8
         : hasAnyAddr(c)
@@ -1873,6 +1932,11 @@
         else stockScore = 0.8 * inStockShare + 0.1 * Math.log1p(inStockCount);
       }
       const coreScore = hasAnyAddr(c) && typeof c.coreShare === "number" ? 0.35 * c.coreShare : 0;
+      // CRITICAL RANKING RULE: meaning & role ALWAYS come before demand.
+      // Consumables/chemistry with tier 5 NEVER outrank primary products.
+      const dTier = resolveDemandTier(c);
+      const allowDemandBoost = hasAnyAddr(c) && (accessoryPenalty === 0 || isAccessoryCategory({ label: queryNorm }, ""));
+      const demandScore = allowDemandBoost && dTier >= 1 ? (dTier - 1) * 0.18 : 0;
       const specScore = isFamilyPreferred
         ? (c.kind === "subgroup" ? -0.55 : c.kind === "scoped_family" ? 0.1 : 0.45)
         : (c.kind === "subgroup" ? 0.4 : 0.0);
@@ -1893,7 +1957,7 @@
           affinityBonus = best * 0.45;
         }
       }
-      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + volumeScore + affinityBonus - genericPenalty - accessoryPenalty - lowVolPenalty + (isFull ? 1.5 : 0);
+      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + demandScore + volumeScore + affinityBonus - genericPenalty - accessoryPenalty - lowVolPenalty + (isFull ? 1.5 : 0);
     }
 
     function resolveDepartmentIds(term) {
@@ -2033,6 +2097,30 @@
           const sampleLabel = rows[0] && classifyConcept(rows[0].e, subList[0]);
           if (sampleLabel && !BuyerNaming.isForbiddenStub(sampleLabel)) titleLabel = sampleLabel;
         }
+        // Derive role & specific label via SKU passport when parent label is bare/ambiguous
+        let groupRole = parent.role || "primary";
+        if (BuyerNaming?.classifySkuPassport && rows.length) {
+          const pVotes = new Map();
+          const rVotes = new Map();
+          for (const r of rows.slice(0, 25)) {
+            const pp = BuyerNaming.classifySkuPassport(r.e[0], parent.dept, subList[0] ?? skuSubgroups[r.sku], erpAbbrev, knownBrands, lemmaMap);
+            if (pp?.buyerLabel && !BuyerNaming.isForbiddenStub(pp.buyerLabel)) {
+              pVotes.set(pp.buyerLabel, (pVotes.get(pp.buyerLabel) || 0) + 1);
+            }
+            if (pp?.role) rVotes.set(pp.role, (rVotes.get(pp.role) || 0) + 1);
+          }
+          const topRoleEntry = [...rVotes.entries()].sort((a, b) => b[1] - a[1])[0];
+          if (topRoleEntry && topRoleEntry[1] >= Math.ceil(Math.min(rows.length, 25) * 0.5)) {
+            groupRole = topRoleEntry[0];
+          }
+          const topLblEntry = [...pVotes.entries()].sort((a, b) => b[1] - a[1])[0];
+          const tlLow = String(titleLabel || "").toLowerCase().replace(/ё/g, "е").trim();
+          const isBareAmbig = !tlLow.includes(" ") && BuyerNaming.AMBIGUOUS_SINGLE_WORD_HEADS?.has(tlLow);
+          if (topLblEntry && topLblEntry[1] >= Math.ceil(Math.min(rows.length, 25) * 0.6) &&
+              (isBareAmbig || (parent.kind === "subgroup" && topLblEntry[0] !== parent.label && topLblEntry[0].includes(" ")))) {
+            titleLabel = topLblEntry[0];
+          }
+        }
         const aisleDist = aggregateAisleDistribution(rows.map(r => r.sku), parent.dept, titleLabel);
         const located = aisleDist.located;
         const dynPeriphery = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
@@ -2041,6 +2129,10 @@
         const finalVis = prom.locations;
         const otherLocations = prom.otherLocations;
         const primary = prom.promoted ? prom.locations.length === 1 : aisleDist.primary;
+        const whOnly = !finalVis.length && !dynPeriphery.length && !dynExpo.length && inStock > 0;
+        const groupNav = whOnly
+          ? { kind: "none", key: null, warehouseOnly: true, reason: "warehouse_only" }
+          : alignNavigationWithLocations(finalVis, dynPeriphery, dynExpo, chooseGroupNavigation(navs));
         const id = `title:${parent.id}:${encodeURIComponent(norm(titleLabel))}:${encodeURIComponent(norm(queryLabel))}`;
         const c = {
           kind: "catalog_match",
@@ -2052,7 +2144,8 @@
           department: parent.department,
           parents: parent.parents,
           subgroups: subList,
-          role: parent.role || "primary",
+          role: groupRole,
+          ...(whOnly ? { warehouseOnly: true } : {}),
           count: rows.length,
           located,
           inStockCount: inStock,
@@ -2063,7 +2156,7 @@
           expoLocations: dynExpo,
           signLocations: [],
           primary,
-          navigation: alignNavigationWithLocations(finalVis, dynPeriphery, dynExpo, chooseGroupNavigation(navs)),
+          navigation: groupNav,
           skuIds: rows.map(r => r.sku),
           sampleProducts: rows.slice(0, 3).map(r => makeProduct(r.sku, r.e)),
         };
@@ -2883,13 +2976,25 @@
 
     function stripItem(c) {
       if (c.serviceIntent) return c;
-      const { id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery } = c;
-      return { id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery };
+      const { id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery, role, demandTier, warehouseOnly, lowVolume, conceptId } = c;
+      return {
+        id, categoryId, name, label, dept, department, parents, subgroups, locations, otherLocations, expoLocations, peripheryLocations, navigation, kind, count, located, inStockCount, inStockShare, sampleProducts, skuIds, matchedQuery,
+        ...(role ? { role } : {}),
+        ...(demandTier ? { demandTier } : {}),
+        ...(warehouseOnly ? { warehouseOnly: true } : {}),
+        ...(lowVolume ? { lowVolume: true } : {}),
+        ...(conceptId ? { conceptId } : {}),
+      };
     }
 
     function labelTitleMatch(item, subject) {
       if (byId.get(item.categoryId)?.kind !== "subgroup" || subjectOf(item.label) === subject ||
           !item.sampleProducts?.length) return item;
+      // Never replace a specific multi-word passport label with a bare ambiguous single-word prefix.
+      if (String(item.label || "").trim().includes(" ") && !BuyerNaming?.isForbiddenStub?.(item.label)) {
+        const curLow = String(item.label || "").toLowerCase();
+        if (curLow.includes("аккумулят") || curLow.includes("фонар") || curLow.includes("зеркал")) return item;
+      }
       const starts = item.sampleProducts.map(product => norm(product.name).split(" ").slice(0, 3));
       const prefix = [];
       for (const [index, word] of starts[0].entries()) {
@@ -3968,7 +4073,22 @@
         const dedupedBeforeGroup = dedupItems([...new Map(cleanOrdered.map(item => [item.id, item])).values()]);
         // Merge generic+specific semantic duplicates BEFORE groupDirections so they don't wrap into a dept header
         const mergedBeforeGroup = finalizeSemanticGroups(dedupedBeforeGroup);
-        const combined = single ? groupDirections(mergedBeforeGroup) : mergedBeforeGroup;
+        // Demote non-primary (accessory/consumable/spare_part) items below primary items ONLY when the query
+        // is not asking for accessories AND the item does not directly match the query's head stem `subject`.
+        const qIsAcc = isAccessoryCategory({ label: qNorm }, "");
+        const isDemotedRole = it => {
+          if (!["accessory", "consumable", "spare_part"].includes(it.role || "")) return false;
+          if (subject && subjectOf(it.label) === subject) return false;
+          return true;
+        };
+        const hasPrimary = mergedBeforeGroup.some(it => !isDemotedRole(it));
+        const roleOrdered = (!qIsAcc && hasPrimary)
+          ? [
+              ...mergedBeforeGroup.filter(it => !isDemotedRole(it)),
+              ...mergedBeforeGroup.filter(it => isDemotedRole(it)),
+            ]
+          : mergedBeforeGroup;
+        const combined = single ? groupDirections(roleOrdered) : roleOrdered;
         const shown = finalizeSemanticGroups(combined).slice(0, limit);
         if (trace) trace({ stage: "catalog_direct_order", beforeLimit: combined.map(item => item.id),
           excluded: directCats.filter(({ c }) => !combined.some(item => item.id === c.id || item.categoryId === c.id))
