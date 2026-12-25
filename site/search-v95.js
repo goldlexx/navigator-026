@@ -733,6 +733,65 @@
       return { locations, otherLocations, located, primary };
     }
 
+    // Task 1: promote overwhelming confirmed numeric expo (>=10 SKUs and >=5x stray 1-2 K SKUs)
+    // while moving stray K into otherLocations and keeping navigation.key == locations[0].
+    function promoteDominantExpo(locations, otherLocations, expoLocations, dept) {
+      const locs = Array.isArray(locations) ? [...locations] : [];
+      const others = Array.isArray(otherLocations) ? [...otherLocations] : [];
+      const topK = locs.length ? (locs[0].uniqueCount || locs[0].count || 0) : 0;
+      if (topK <= 0 || topK > 2 || !Array.isArray(expoLocations) || !expoLocations.length) {
+        return { locations: locs, otherLocations: others, promoted: false };
+      }
+      const numExpos = expoLocations
+        .filter(e => e && e.kind === "aisle" && typeof e.aisle === "number" && (e.floor === 1 || e.floor === 2))
+        .sort((a, b) => (b.count || 0) - (a.count || 0) || a.aisle - b.aisle);
+      const expoSum = numExpos.reduce((s, e) => s + (e.count || 0), 0);
+      if (expoSum < 10 || expoSum < 5 * topK || !numExpos.length) {
+        return { locations: locs, otherLocations: others, promoted: false };
+      }
+      const en1 = numExpos[0].count || 1;
+      const promotedLocs = [];
+      const extraExpos = [];
+      numExpos.forEach((ex, idx) => {
+        const meta = dept !== null && dept !== undefined ? (mapIndex.locations?.[`${dept}:${ex.aisle}`] || {}) : {};
+        const entry = {
+          ...meta,
+          aisle: ex.aisle,
+          floor: ex.floor ?? meta.floor ?? null,
+          count: ex.count || 0,
+          uniqueCount: ex.count || 0,
+          share: +( (ex.count || 0) / expoSum ).toFixed(4),
+          isExpoPrimary: true,
+          displayType: "Экспозиция",
+        };
+        if (idx === 0 || (entry.count >= 2 && (entry.count / en1 >= 0.35 || (entry.share >= 0.20 && entry.count / en1 >= 0.25)))) {
+          promotedLocs.push(entry);
+        } else {
+          extraExpos.push(entry);
+        }
+      });
+      return {
+        locations: promotedLocs,
+        otherLocations: [...others, ...extraExpos, ...locs],
+        promoted: true,
+      };
+    }
+
+    // Raw-character ordered affinity helper (helps rank "биотуалет" above "биотлинбау" for typo "биотьу").
+    function rawWordAffinity(queryWord, targetWord) {
+      const q = String(queryWord || "").toLowerCase().replace(/ё/g, "е");
+      const t = String(targetWord || "").toLowerCase().replace(/ё/g, "е");
+      if (!q || !t) return 0;
+      if (q === t) return 1.0;
+      const pfxLen = Math.min(q.length, t.length);
+      let commonPfx = 0;
+      while (commonPfx < pfxLen && q[commonPfx] === t[commonPfx]) commonPfx++;
+      const d = dist(q, t.slice(0, Math.min(t.length, q.length + 2)));
+      const dSim = Math.max(0, 1 - d / Math.max(q.length, 3));
+      const pfxSim = commonPfx / Math.max(q.length, 1);
+      return 0.55 * dSim + 0.45 * pfxSim;
+    }
+
     // Semantic Family Passport pass: refine opaque/stub family labels and safely split broad
     // mixed-purpose families (e.g. "Герметик" -> sanitary, acrylic, heat-resistant, roofing, universal)
     // strictly from actual SKU compositions, before building dictionary/category/prefix indexes.
@@ -749,7 +808,7 @@
         }
       }
       const nextCats = [];
-      const VAGUE_FAMILY_LABELS = new Set(["сушилка", "герметик", "подвес", "розет декор", "сушил", "ушилка"]);
+      const VAGUE_FAMILY_LABELS = new Set(["сушилка", "герметик", "подвес", "розет декор", "сушил", "ушилка", "крестик"]);
       for (const c of enrichedCats) {
         if (c.kind !== "family" || (c.count || 0) <= 0) {
           nextCats.push(c);
@@ -792,6 +851,7 @@
             }
             const subPeriphery = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b2) => b2.count - a.count);
             const subExpo = [...eCounts.values()].sort((a, b2) => b2.count - a.count);
+            const prom = promoteDominantExpo(distRes.locations, distRes.otherLocations, subExpo, c.dept);
             const subCat = {
               ...c,
               id: subId,
@@ -804,12 +864,12 @@
               located: distRes.located,
               inStockCount: inStock,
               inStockShare: b.skus.length ? +(inStock / b.skus.length).toFixed(4) : 0,
-              locations: distRes.locations,
-              otherLocations: distRes.otherLocations,
+              locations: prom.locations,
+              otherLocations: prom.otherLocations,
               peripheryLocations: subPeriphery,
               expoLocations: subExpo,
-              primary: distRes.primary,
-              navigation: alignNavigationWithLocations(distRes.locations, subPeriphery, subExpo, chooseGroupNavigation(navs)),
+              primary: prom.promoted ? prom.locations.length === 1 : distRes.primary,
+              navigation: alignNavigationWithLocations(prom.locations, subPeriphery, subExpo, chooseGroupNavigation(navs)),
               skuIds: b.skus,
               passport: { concept: b.label.split(/\s+/)[0], purpose: b.label, role: b.role || "primary", evidence: b.evidence || [], confidence: "high", parentFamilyId: c.id },
             };
@@ -832,8 +892,20 @@
         }
         nextCats.push(c);
       }
-      if (splitMap.size || nextCats.length !== enrichedCats.length || nextCats.some((c, i) => c !== enrichedCats[i])) {
-        enrichedCats = nextCats;
+      // Apply Task 1 expo promotion pass on all enriched families (covers prebuilt LOCAL catalog.json).
+      const finalCats = nextCats.map(c => {
+        if (!c || c.kind !== "family" || !c.expoLocations?.length || !c.locations?.length) return c;
+        const prom = promoteDominantExpo(c.locations, c.otherLocations, c.expoLocations, c.dept);
+        if (!prom.promoted) return c;
+        return {
+          ...c,
+          locations: prom.locations,
+          otherLocations: prom.otherLocations,
+          navigation: alignNavigationWithLocations(prom.locations, c.peripheryLocations, c.expoLocations, c.navigation),
+        };
+      });
+      if (splitMap.size || finalCats.length !== enrichedCats.length || finalCats.some((c, i) => c !== enrichedCats[i])) {
+        enrichedCats = finalCats;
         byId.clear();
         for (const c of enrichedCats) byId.set(c.id, c);
       }
@@ -1474,7 +1546,8 @@
           startsWord = !startsPhrase && e.words.some(w => w.startsWith(p));
         }
         if (startsPhrase || startsWord) {
-          const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4;
+          const lowVolPenalty = (e.item.lowVolume || (e.item.count || 0) <= 1) ? 25 : ((e.item.count || 0) === 2 ? 10 : 0);
+          const score = (startsPhrase ? 100 : 72) + e.baseScore + e.priority * 4 - lowVolPenalty;
           push(`${e.item.dept}|${norm(e.item.label)}`, stripItem(e.item), score);
         }
       }
@@ -1801,7 +1874,22 @@
         : (c.kind === "subgroup" ? 0.4 : 0.0);
       // Gentle capped assortment volume signal so core 30-100 SKU directions lead tiny 2-3 SKU niche ones
       const volumeScore = hasAnyAddr(c) ? Math.min(1.8, 0.35 * Math.log1p(totalCount)) : 0;
-      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + volumeScore - genericPenalty - accessoryPenalty + (isFull ? 1.5 : 0);
+      // Task 4: demote 1-2 SKU lowVolume families and prefer closer raw-character head affinity on single-word typos.
+      const lowVolPenalty = c.kind === "family" ? (totalCount <= 1 ? 1.8 : totalCount === 2 ? 0.5 : 0) : 0;
+      let affinityBonus = 0;
+      if (queryNorm && !queryNorm.includes(" ") && queryNorm.length >= 4) {
+        const labelWords = norm(c.label).split(" ").filter(Boolean);
+        const qStem = stemKey(queryNorm);
+        if (!labelWords.some(w => stemKey(w) === qStem)) {
+          let best = 0;
+          for (const w of labelWords) {
+            const a = rawWordAffinity(queryNorm, w);
+            if (a > best) best = a;
+          }
+          affinityBonus = best * 0.45;
+        }
+      }
+      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + volumeScore + affinityBonus - genericPenalty - accessoryPenalty - lowVolPenalty + (isFull ? 1.5 : 0);
     }
 
     function resolveDepartmentIds(term) {
@@ -1943,12 +2031,13 @@
         }
         const aisleDist = aggregateAisleDistribution(rows.map(r => r.sku), parent.dept, titleLabel);
         const located = aisleDist.located;
-        const finalVis = aisleDist.locations;
-        const otherLocations = aisleDist.otherLocations;
-        const primary = aisleDist.primary;
-        const id = `title:${parent.id}:${encodeURIComponent(norm(titleLabel))}:${encodeURIComponent(norm(queryLabel))}`;
         const dynPeriphery = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
         const dynExpo = [...eCounts.values()].sort((a, b) => b.count - a.count);
+        const prom = promoteDominantExpo(aisleDist.locations, aisleDist.otherLocations, dynExpo, parent.dept);
+        const finalVis = prom.locations;
+        const otherLocations = prom.otherLocations;
+        const primary = prom.promoted ? prom.locations.length === 1 : aisleDist.primary;
+        const id = `title:${parent.id}:${encodeURIComponent(norm(titleLabel))}:${encodeURIComponent(norm(queryLabel))}`;
         const c = {
           kind: "catalog_match",
           id,
@@ -3916,7 +4005,19 @@
           }
           if (skuHits.length > 0 && !(isSingleWord && skuHits.length <= 3 && !exactWordInTitles && svcMatch.fuzzy.length)) {
             if (skuHits.length <= 3) {
-              const prods = skuHits.map(r => makeProduct(r.id, exact[r.id]));
+              let rankedHits = skuHits;
+              if (effSemTokens.length === 1 && skuHits.length > 1) {
+                const qTok = effSemTokens[0];
+                const headFreq = new Map();
+                const hitHead = r => (norm(cleanTitleForIndex(exact[r.id]?.[0] || "")).split(" ")[0] || "");
+                for (const r of skuHits) { const h = hitHead(r); headFreq.set(h, (headFreq.get(h) || 0) + 1); }
+                rankedHits = [...skuHits].sort((a, b) => {
+                  const sa = rawWordAffinity(qTok, hitHead(a)) + 0.15 * Math.log1p(headFreq.get(hitHead(a)) || 0);
+                  const sb = rawWordAffinity(qTok, hitHead(b)) + 0.15 * Math.log1p(headFreq.get(hitHead(b)) || 0);
+                  return sb - sa;
+                });
+              }
+              const prods = rankedHits.map(r => makeProduct(r.id, exact[r.id]));
               return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: repSem.changed ? "sku_transposed_direct" : "sku_direct" };
             }
             const scoreMap = new Map(skuHits.map(r => [r.id, r.score]));

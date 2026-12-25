@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 3;
+  const PARSER_VERSION = 4;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -1054,6 +1054,9 @@
     const aisleFloor = new Map();
     const pCounts = new Map();
     const eCounts = new Map();
+    const expoAisleSkus = new Map();
+    const expoAisleFloor = new Map();
+    const expoUniqueSkus = new Set();
     const navs = [];
     const seenSku = new Set();
     for (const r of rows) {
@@ -1079,6 +1082,17 @@
       for (const ex of r.x || []) {
         if (!eCounts.has(ex.key)) eCounts.set(ex.key, { ...ex, count: 0 });
         eCounts.get(ex.key).count++;
+        if (ex.kind === "aisle" && typeof ex.aisle === "number") {
+          const reg = mapIndex?.locations?.[`${dept}:${ex.aisle}`];
+          const ef = ex.floor ?? (reg && (reg.floor === 1 || reg.floor === 2) ? reg.floor : null);
+          if (ef === 1 || ef === 2) {
+            const ek = String(ex.aisle);
+            if (!expoAisleSkus.has(ek)) expoAisleSkus.set(ek, new Set());
+            expoAisleSkus.get(ek).add(r.sku);
+            expoUniqueSkus.add(r.sku);
+            if (!expoAisleFloor.has(ek)) expoAisleFloor.set(ek, ef);
+          }
+        }
       }
       if (r.nav) navs.push(r.nav);
     }
@@ -1159,9 +1173,62 @@
     });
     const peripheryLocations = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
     const expoLocations = [...eCounts.values()].sort((a, b) => b.count - a.count);
+    // Task 1: overwhelming confirmed numeric expo (>=10 unique SKUs and >=5x stray 1-2 K SKUs)
+    // becomes primary destination while moving stray K into otherLocations.
+    const topKCount = locations.length ? (locations[0].uniqueCount || locations[0].count || 0) : 0;
+    let promotedFromExpo = false;
+    if (topKCount > 0 && topKCount <= 2 && expoUniqueSkus.size >= 10 && expoUniqueSkus.size >= 5 * topKCount) {
+      const expoRanked = [...expoAisleSkus.entries()]
+        .map(([k, skus]) => ({
+          aisle: Number(k),
+          floor: expoAisleFloor.get(k),
+          skus,
+          count: skus.size,
+          share: expoUniqueSkus.size ? +(skus.size / expoUniqueSkus.size).toFixed(4) : 0,
+        }))
+        .sort((a, b) => b.count - a.count || a.aisle - b.aisle);
+      const eCov = new Set();
+      const eDedup = [];
+      for (const er of expoRanked) {
+        let u = 0;
+        for (const sku of er.skus) if (!eCov.has(sku)) u++;
+        for (const sku of er.skus) eCov.add(sku);
+        if (u === 0) continue;
+        const reg = mapIndex?.locations?.[`${dept}:${er.aisle}`] || {};
+        eDedup.push({
+          ...reg,
+          aisle: er.aisle,
+          floor: er.floor ?? reg.floor ?? null,
+          count: er.count,
+          uniqueCount: u,
+          share: er.share,
+          isExpoPrimary: true,
+          displayType: "Экспозиция",
+        });
+      }
+      if (eDedup.length) {
+        const en1 = eDedup[0].count;
+        const strayK = [...locations];
+        locations.length = 0;
+        eDedup.forEach((eloc, idx) => {
+          const u = eloc.uniqueCount;
+          if (idx === 0 || (u >= 2 && (u / en1 >= 0.35 || (eloc.share >= 0.20 && u / en1 >= 0.25)))) {
+            locations.push(eloc);
+          } else {
+            otherLocations.push(eloc);
+          }
+        });
+        for (const sk of strayK) otherLocations.push(sk);
+        promotedFromExpo = true;
+      }
+    }
     // Align navigation.key strictly with top-ranked confirmed location (fixes 179 route mismatches).
     const nav = locations.length > 0
-      ? { kind: "K", key: `K:${locations[0].aisle}:${locations[0].floor === undefined || locations[0].floor === null ? "null" : locations[0].floor}` }
+      ? {
+          kind: "K",
+          key: `K:${locations[0].aisle}:${locations[0].floor === undefined || locations[0].floor === null ? "null" : locations[0].floor}`,
+          ...(promotedFromExpo ? { promotedFromExpo: true } : {}),
+        }
       : peripheryLocations.length > 0
         ? { kind: "P", key: `P:${peripheryLocations[0].zone}` }
         : expoLocations.length > 0
@@ -1220,6 +1287,10 @@
     const familiesBySku = Object.create(null);
     const mergedFamilies = new Map();
     const conceptAliases = naming?.BUYER_CONCEPT_ALIASES || {};
+    const confirmedDict = new Set([
+      ...Object.values(lemmaMap || {}).map(s => String(s).toLowerCase().replace(/ё/g, "е")),
+      ...Object.keys(lexData?.synonyms || {}).map(s => String(s).toLowerCase().replace(/ё/g, "е")),
+    ]);
 
     for (const { dept, sub, rows } of bySub.values()) {
       const deptName = departments[dept] || `Отдел ${dept}`;
@@ -1299,6 +1370,11 @@
       const head = naming?.choosePreferredWordform
         ? naming.choosePreferredWordform(voteArr)
         : voteArr.sort((a, b) => b.count - a.count)[0].label;
+      // Task 4: do not mint a standalone family card for an unconfirmed 1-SKU head (e.g. glued brand/drug name);
+      // keep it inside its official subgroup where exact title/SKU search still finds it.
+      if (rows.length === 1 && !evidence.has("title_rule") && !(naming?.isConfirmedProductHead?.(head, confirmedDict))) {
+        continue;
+      }
       const altForms = voteArr.map(v => v.label.toLowerCase()).filter(l => l !== head.toLowerCase());
       const staticAliases = conceptAliases[head] || [];
       const aliases = [...new Set([...altForms, ...staticAliases.map(a => a.toLowerCase())])];

@@ -924,13 +924,18 @@ export class StoreMap3DV94 {
       roughness: 0.48,
       metalness: 0.02,
     });
+    this._woodcutMat = new THREE.MeshStandardMaterial({
+      color: 0xefe3d0,
+      roughness: 0.48,
+      metalness: 0.02,
+    });
     this._aoMat = new THREE.MeshBasicMaterial({
       map: this._aoTex,
       transparent: true,
       depthWrite: false,
       opacity: 0.48,
     });
-    [this._deptMatBase, this._deptMatDimmed, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._parapetMat, this._capMat, this._podiumMat, this._proZoneMat, this._aoMat].forEach(m => {
+    [this._deptMatBase, this._deptMatDimmed, this._deptMatHover, this._deptMatActive, this._deptMatApprox, this._featureMat, this._parapetMat, this._capMat, this._podiumMat, this._proZoneMat, this._woodcutMat, this._aoMat].forEach(m => {
       m.userData = { shared: true };
     });
     this._capDummy = new THREE.Object3D();
@@ -1353,7 +1358,7 @@ export class StoreMap3DV94 {
         group.add(walkMesh);
       }
 
-      // 4. Non-department architectural blocks (Подиум, Отдел ПРО)
+      // 4. Non-department architectural blocks (Подиум, Отдел ПРО, Распил)
       for (const blk of feats.blocks || []) {
         const [l, t, r, b] = blk.rect;
         const w = Math.max(0.8, (r - l) * SCALE);
@@ -1361,7 +1366,18 @@ export class StoreMap3DV94 {
         const cx = toWorldX((l + r) / 2);
         const cz = toWorldZ((t + b) / 2);
         const h = DEPT_HEIGHT * 0.90;
-        const blkMat = blk.id === "podium" ? this._podiumMat : blk.id === "pro_zone" ? this._proZoneMat : this._featureMat;
+        if (blk.id === "woodcut") {
+          const plinth = new THREE.Mesh(
+            new RoundedBoxGeometry(w + 0.9, SLAB_DEPTH, d + 0.6, 2, 0.25),
+            new THREE.MeshStandardMaterial({ color: PALETTE.slabTop, roughness: 0.72, metalness: 0.02 })
+          );
+          plinth.position.set(cx + 0.25, -SLAB_DEPTH / 2, cz);
+          plinth.receiveShadow = true;
+          plinth.matrixAutoUpdate = false;
+          plinth.updateMatrix();
+          group.add(plinth);
+        }
+        const blkMat = blk.id === "podium" ? this._podiumMat : blk.id === "pro_zone" ? this._proZoneMat : blk.id === "woodcut" ? this._woodcutMat : this._featureMat;
         const mesh = new THREE.Mesh(
           new RoundedBoxGeometry(w, h, d, 3, Math.min(DEPT_RADIUS, h * 0.2)),
           blkMat
@@ -1632,7 +1648,7 @@ export class StoreMap3DV94 {
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "map3d-label label-dept-v9";
-          btn.textContent = dept.shortName;
+          btn.textContent = z.label || dept.shortName;
           btn.dataset.deptKey = z.id;
           btn.dataset.floor = fl;
           btn.onclick = e => {
@@ -2017,13 +2033,15 @@ export class StoreMap3DV94 {
       const px = toWorldX(pt[0]);
       const pz = toWorldZ(pt[1]);
       const fl = dest.floor;
-      const destLabel = route.alreadyNear
-        ? "Рядом с ориентиром"
-        : route.precision === "department"
-          ? "Подход к отделу"
-          : route.precision === "aisle" && dest.aisle != null
-            ? `Аллея №${dest.aisle}`
-            : "Конец маршрута";
+      const destLabel = dest.service === "pickup:1"
+        ? "→ Выдача заказов (на улице)"
+        : route.alreadyNear
+          ? "Рядом с ориентиром"
+          : route.precision === "department"
+            ? "Подход к отделу"
+            : route.precision === "aisle" && dest.aisle != null
+              ? `Аллея №${dest.aisle}`
+              : "Конец маршрута";
       this._routeLabel(fl, pt, destLabel, "dest");
 
       const ring = new THREE.Mesh(

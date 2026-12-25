@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=981";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=981";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=981";
-import { createPanelManager } from "./panel-manager.js?v=981";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=982";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=982";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=982";
+import { createPanelManager } from "./panel-manager.js?v=982";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=981&test=1" : "./worker.js?v=981");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=982&test=1" : "./worker.js?v=982");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -608,7 +608,9 @@ function handleServicePick(serviceId) {
     showTransition();
     return;
   }
-  const svc = navigation?.services?.find(item => item.id === serviceId);
+  const svc = navigation?.services?.find(item =>
+    item.id === serviceId || (item.feature && `${item.feature}:${item.floor}` === serviceId)
+  );
   if (svc) showService(svc);
 }
 
@@ -1354,8 +1356,39 @@ function inspectDepartment(deptId, fl, zone) {
   const primaryZone = dept.zones.find(z => z.primary) || dept.zones[0];
   const pickedZone = dept.zones.find(z => z.id === zone);
   const targetZone = isTwoFloorOnF1 ? primaryZone.id : zone;
-  const isUnconfirmedSecondary = !isTwoFloorOnF1 && dept.zones.length > 1 && pickedZone && !pickedZone.primary && !pickedZone.hasConfirmedApproach;
+  const isCleaningIsland = zone === "1-11-2";
+  const isUnconfirmedSecondary = !isTwoFloorOnF1 && !isCleaningIsland && dept.zones.length > 1 && pickedZone && !pickedZone.primary && !pickedZone.hasConfirmedApproach;
   const deptAisles = collectDepartmentAisles(dept, fl);
+
+  if (isCleaningIsland) {
+    selected = {
+      service: "cleaning_island:1",
+      dept: dept.dept,
+      deptName: dept.name,
+      floor: fl,
+      aisle: "C",
+      title: pickedZone?.label || "Уборка",
+      kind: "Островок",
+      zone: "1-11-2",
+      approximate: false,
+      unconfirmedSecondaryZone: false,
+      textOnly: false,
+    };
+    setFloorMode(fl);
+    renderMinimalResultCard({
+      title: "Островок «Уборка»",
+      deptName: dept.name,
+      floor: fl,
+      note: "Чистящие, моющие и хозяйственные товары (1 этаж, между «Хранением» и «Скобяными изделиями»).",
+      actionButton: {
+        label: "Показать весь отдел «Краски»",
+        onClick: () => inspectDepartment(deptId, fl, primaryZone.id),
+      },
+    });
+    syncTargetToRenderer(true);
+    fetchDepartmentRoute(selected, false);
+    return;
+  }
 
   if (isUnconfirmedSecondary) {
     ++routeTicket;
@@ -1598,7 +1631,9 @@ function populateServiceMenu() {
 
   appendGroup("project-group", "Проектные отделы и консультации", consultations);
 
-  const direct = all.filter(s => s.id === "customer_service:1" || s.id === "info_desk:1");
+  const direct = all.filter(s =>
+    s.id === "customer_service:1" || s.id === "info_desk:1" || s.id === "service_woodcut:1" || s.id === "pickup:1"
+  );
   for (const service of direct) list.append(serviceButton(service));
 
   appendGroup("group-checkouts", "Кассы", all.filter(s => s.feature === "checkouts_bank" && !s.infoOnly));
@@ -1628,6 +1663,7 @@ function destinationSet(item) {
     [...mainLocs, ...otherLocs].map(l => l.dept ?? item.dept).concat(item.extraDepts || []).filter(Boolean).map(Number)
   ).size > 1;
   for (const loc of [...mainLocs, ...otherLocs]) {
+    const isCleaningIslandLoc = (loc.dept ?? item.dept) === 11 && loc.aisle === "C" && (item.subgroups || []).some(s => s === 1150 || s === 1165);
     const isOtherLocation = otherLocs.includes(loc);
     const locDept = loc.dept ?? item.dept;
     const locDeptName = mapData.departments[locDept] || deptName;
@@ -1643,7 +1679,9 @@ function destinationSet(item) {
     const confirmedFloor = loc.floor || meta.floor || navFloorForAisle || (locLevels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? locLevels[0] : null);
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
     const isCentral = loc.aisle === "C";
-    const podium = navigation?.podiumDestinations?.[`${locDept}:${loc.aisle}:${confirmedFloor}`];
+    const podium = isCleaningIslandLoc
+      ? (navigation?.podiumDestinations?.["11:C:1"] || { service: "cleaning_island:1", zone: "1-11-2", note: "Островок «Уборка» (чистящие и моющие средства) — 1 этаж, между «Хранением» и «Скобяными изделиями»." })
+      : navigation?.podiumDestinations?.[`${locDept}:${loc.aisle}:${confirmedFloor}`];
     const hasCompatDeptRoute = Boolean(confirmedFloor && navigation?.departmentDestinations?.[`${locDept}:${confirmedFloor}`]);
     const textOnly = isPodium ? !podium : (testXlsx ? !hasCompatDeptRoute : false);
     const guide = (meta.guide || "").trim();
@@ -1663,15 +1701,17 @@ function destinationSet(item) {
       dept: locDept,
       deptName: locDeptName,
       metaLabel: numeric ? (meta.label || "") : "",
-      chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : "") + (hasCrossDept && locDeptName ? ` · ${locDeptName}` : ""),
+      chipLabel: isCleaningIslandLoc
+        ? "Островок «Уборка» · 1 эт."
+        : (loc.isExpoPrimary && numeric ? `Экспозиция · №${loc.aisle}` : numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : "") + (hasCrossDept && locDeptName ? ` · ${locDeptName}` : ""),
       ...podium,
       isOtherLocation,
       textOnly,
       ...(testXlsx && textOnly ? { demoIncompatible: true } : {}),
       approximate: Boolean(meta.anchor?.provisional),
       hasSample: false,
-      displayType: staff ? "Выдача сотрудником" : isPodium ? "Подиум" : isCentral ? "Центральная аллея" : "Место продажи",
-      note,
+      displayType: loc.isExpoPrimary ? "Экспозиция" : staff ? "Выдача сотрудником" : isPodium ? "Подиум" : isCentral ? "Центральная аллея" : "Место продажи",
+      note: loc.isExpoPrimary ? ["Образец на экспозиции. За товаром обратитесь к сотруднику.", note].filter(Boolean).join(" ") : note,
     };
     out.push(entry);
     if ((numeric || podium) && confirmedFloor) retailByKey.set(`${confirmedFloor}:${loc.aisle}`, entry);
@@ -1718,6 +1758,7 @@ function destinationSet(item) {
     // Merge duplicate expo chip into existing retail aisle chip (A-14)
     if (!isCross && (numeric || podium) && confirmedFloor && retailByKey.has(`${confirmedFloor}:${loc.aisle}`)) {
       const existing = retailByKey.get(`${confirmedFloor}:${loc.aisle}`);
+      if (existing.isExpoPrimary) continue;
       if (!existing.hasSample) {
         existing.hasSample = true;
         existing.chipLabel += " (+ образец)";
@@ -2359,7 +2400,7 @@ function syncTestCatalogUi(data) {
       badge.hidden = false;
     }
     statusEl.textContent = data.staleParser
-      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v3)."
+      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v4)."
       : "Загружен тестовый каталог (локально в IndexedDB)";
     if (statsEl) {
       const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";

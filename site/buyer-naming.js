@@ -344,6 +344,7 @@
     "Герметики строительные и акустические": ["герметик", "герметики", "строительный герметик", "акустический герметик", "виброакустический герметик"],
     "Герметики резьбовые (анаэробные)": ["герметик", "герметики", "анаэробный герметик", "резьбовой герметик", "сантехнический герметик"],
     "Крестики для плитки": ["крестики для плитки", "крестики для кафельной плитки", "крестики", "дистанционные крестики"],
+    "Крестики для стеклоблоков": ["крестики для стеклоблоков", "крестик для стеклоблоков", "крестики для монтажа стеклоблоков", "крестики"],
     "СВП и клинья для укладки плитки": ["свп", "клинья для плитки", "система выравнивания плитки", "зажимы для плитки"],
     "Семена газона": ["газон", "семена газона", "газонная трава", "трава газонная", "газонная смесь"],
     "Газонокосилки": ["газонокосилка", "газонокосилки", "косилка", "газон"],
@@ -1038,7 +1039,9 @@
       evidence: opts.evidence || ["title_rule"],
     });
 
-    const lbl = classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap);
+    const rawOut = classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap);
+    const isGenericFallback = Boolean(rawOut && typeof rawOut === "object" && rawOut._genericFallback);
+    const lbl = rawOut && typeof rawOut === "object" ? rawOut.label : rawOut;
     if (!lbl) return make("", { confidence: "low", evidence: ["none"] });
     const offSub = officialSubgroupLabel(dept, subgroup);
     const isSubFallback = Boolean(offSub && lbl === offSub);
@@ -1063,8 +1066,8 @@
     return make(lbl, {
       role: effRole,
       conceptId,
-      confidence: isSubFallback ? "low" : "high",
-      evidence: isSubFallback ? ["subgroup_fallback"] : ["title_rule"],
+      confidence: isSubFallback ? "low" : (isGenericFallback ? "medium" : "high"),
+      evidence: isSubFallback ? ["subgroup_fallback"] : (isGenericFallback ? ["generic_fallback"] : ["title_rule"]),
     });
   }
 
@@ -1178,6 +1181,7 @@
       if (/подвес/.test(low) && subgroup === 980) return "Новогодние подвесы и украшения";
       if (/грунт/.test(low) && subgroup === 910) return "Грунты и почвосмеси для растений";
       if (/(?:средств|ср-во)/.test(low) && subgroup === 910) return "Средства защиты растений";
+      if (/(?:препарат\s+от\s+|от\s+тли|от\s+вредител)/.test(low) && subgroup === 910) return "Средства защиты растений";
       if (/масл/.test(low) && subgroup === 930) return "Масла для садовой техники и цепных пил";
       if (/пил/.test(low) && subgroup === 930 && !/шин/.test(low)) return "Цепные бензопилы и электропилы";
       if (/пленк/.test(low) && subgroup === 970) return "Парниковая полиэтиленовая плёнка";
@@ -1586,6 +1590,7 @@
       }
     } else if (dept === 1) {
       if (/гвозд/.test(low) && subgroup === 125) return "Кровельные гвозди";
+      if (/крестик/.test(low) && /стекл/.test(low)) return "Крестики для стеклоблоков";
       if (/гклв|гипсокартон/.test(low)) return "Гипсокартон";
       if (/(?:^|[^а-яa-z0-9])гвл(?=$|[^а-яa-z0-9])/.test(low)) return "ГВЛ (гипсоволокно)";
       if (/(?:^|[^а-яa-z0-9])цпс(?=$|[^а-яa-z0-9])/.test(low)) return "Цементно-песчаная смесь (ЦПС)";
@@ -1629,12 +1634,12 @@
         const nextTok = (parts[i + 1] || "").replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
         if (nextTok && !isSkipToken(nextTok) && !isObliqueCaseNoun(nextTok, tok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
           if (tok === "крепежный" && /[яиаы]$/.test(nextTok)) continue;
-          return capitalize(agreeAdjectiveWithNoun(tok, nextTok));
+          return { label: capitalize(agreeAdjectiveWithNoun(tok, nextTok)), _genericFallback: true };
         }
         continue;
       }
       if (isAcceptableSingleWord(tok) && !isGenitivePluralForm(tok)) {
-        return capitalize(tok);
+        return { label: capitalize(tok), _genericFallback: true };
       }
     }
 
@@ -1839,6 +1844,18 @@
     return parts.join(" · ");
   }
 
+  function isConfirmedProductHead(label, extraDictSet) {
+    const raw = String(label || "").trim();
+    if (!raw) return false;
+    if (Object.prototype.hasOwnProperty.call(BUYER_CONCEPT_ALIASES, raw)) return true;
+    const low = raw.toLowerCase().replace(/ё/g, "е").replace(/\s*\([^)]*\)\s*$/, "").trim();
+    const first = low.split(/[\s,;()]+/)[0] || "";
+    if (VALID_SHORT_NOUNS.has(low) || VALID_SHORT_NOUNS.has(first)) return true;
+    if (PLURAL_WHITELIST_NOUNS.has(low) || PLURAL_WHITELIST_NOUNS.has(first)) return true;
+    if (extraDictSet && (extraDictSet.has(low) || extraDictSet.has(first))) return true;
+    return false;
+  }
+
   return {
     OFFICIAL_SUBGROUP_LABELS,
     DEPT_PURPOSE_QUALIFIERS,
@@ -1851,6 +1868,7 @@
     FINISHED_OBJECT_HEADS,
     FORBIDDEN_STUB_SET,
     VALID_SHORT_NOUNS,
+    PLURAL_WHITELIST_NOUNS,
     STEM_COLLISION_GROUPS,
     cleanErpTitle,
     expandErpTitle,
@@ -1858,6 +1876,7 @@
     isAcceptableSingleWord,
     isForbiddenStub,
     isGenitivePluralForm,
+    isConfirmedProductHead,
     canonicalWordformKey,
     choosePreferredWordform,
     CONTEXT_UNSAFE_ERP_ABBREV,

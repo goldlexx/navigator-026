@@ -89,7 +89,7 @@ def hydrate(r,key,zone,reason=''):
   if reason=='sample':d['aisle']=int(aisle);d['demoOnly']=True;d['zone']=zone
   elif aisle:r['requestedAisle']=int(aisle)
  else:
-  stock_podium_names={'stock_podium:PM':'Сезонный подиум','stock_podium:SZ':'Подиум растений'}
+  stock_podium_names={'stock_podium:PM':'Сезонный подиум','stock_podium:SZ':'Подиум растений','cleaning_island:1':'Островок «Уборка»'}
   name=stock_podium_names[svc] if svc in stock_podium_names else services[svc]['name']
   r['scope']='service';r['precision']='service';d['service']=svc
  steps=[];by={}
@@ -103,7 +103,9 @@ def hydrate(r,key,zone,reason=''):
  elif svc=='podium:1':t+=' Актуальные сезонные товары.'
  elif svc=='stock_podium:PM':t+=' Сезонный подиум. Маршрут ведёт к подходу со стороны касс.'
  elif svc=='stock_podium:SZ':t+=' Подиум растений напротив левого входа (1 этаж). На карте отмечен подход.'
- elif svc=='pickup:1':t+=' Выйдите через левый вход, поверните направо вдоль здания и пройдите мимо «Отдела ПРО» ещё около 5 метров.'
+ elif svc=='cleaning_island:1':t+=' Островок чистящих и моющих средств (1 этаж, между «Хранением» и «Скобяными изделиями»).'
+ elif svc=='service_woodcut:1':t+=' Распил дерева, ДСП, ЛДСП, фанеры, пластика и листовых материалов — 1 этаж, у левой стены напротив отдела «Хранение».'
+ elif svc=='pickup:1':t+=' Выйдите через левый выход 1 этажа → поверните направо → пройдите вдоль «Отдела ПРО» (он по правую руку) и ещё ~5 м → поверните направо к зоне выдачи и самовывоза.'
  elif svc=='pro_zone:1':t+=' Пройдите прямо вдоль линии касс до левого входа — отдел слева от входа.'
  steps.append(t);by.setdefault(str(d['floor']),[]).append(t);r['instructions']=steps;r['stepsByFloor']=by
  return r
@@ -203,11 +205,98 @@ for start in starts:
    extend(rp,left_exit.copy())
   k=['pro_zone:1','','','',start,step];put(k,hydrate(r,k,None))
   kp=['pickup:1','','','',start,step];put(kp,hydrate(rp,kp,None))
+# Step 2 geometry updates on Floor 1 (idempotent):
+# - Open passage y=682..726 between 1-2-1 and 1-14-2 to west-wall woodcut zone ("Распил")
+# - Label 1-11-2 as «Уборка» (cleaning island 11:C)
+f1=floors['1']
+for dep_obj in f1['departments']:
+ if dep_obj['dept']==2:
+  for z_obj in dep_obj['zones']:
+   if z_obj['id']=='1-2-1':
+    z_obj['rect']=[1138.0,556.0,1394.0,682.0];z_obj['labelPoint']=[1266.0,619.0]
+  dep_obj['rects']=[z_obj['rect'] for z_obj in dep_obj['zones']]
+ elif dep_obj['dept']==14:
+  for z_obj in dep_obj['zones']:
+   if z_obj['id']=='1-14-2':
+    z_obj['rect']=[1138.0,726.0,1394.0,814.0];z_obj['labelPoint']=[1266.0,770.0]
+  dep_obj['rects']=[z_obj['rect'] for z_obj in dep_obj['zones']]
+ elif dep_obj['dept']==11:
+  for z_obj in dep_obj['zones']:
+   if z_obj['id']=='1-11-2':
+    z_obj['label']='Уборка';z_obj['hasConfirmedApproach']=True
+woodcut_walk=[1420.0,705.0,1130.0,705.0,38.0]
+if woodcut_walk not in f1['walkways']:f1['walkways'].append(woodcut_walk)
+woodcut_block={'id':'woodcut','kind':'woodcut','label':'Распил','rect':[1045.0,595.0,1125.0,726.0],'labelPoint':[1085.0,660.5]}
+f1['features']['blocks']=[b for b in f1['features']['blocks'] if b.get('id')!='woodcut']+[woodcut_block]
+zones={(int(fl),d['dept']):d['zones'] for fl,f in floors.items() for d in f['departments']}
 # Confirmed Floor 1 podium destinations (reusing existing verified walkway points; zero new geometry).
+nav['zoneByAisle']['1:11:C']='1-11-2'
 nav['podiumDestinations']={
  '9:PM:1':{'feature':'podium','service':'stock_podium:PM','note':'Сезонный подиум. Маршрут ведёт к подходу со стороны касс.'},
  '9:SZ:1':{'feature':None,'service':'stock_podium:SZ','note':'Подиум растений напротив левого входа (1 этаж). На карте отмечен подход.'},
+ '11:C:1':{'feature':None,'service':'cleaning_island:1','zone':'1-11-2','note':'Островок «Уборка» (чистящие и моющие средства) — 1 этаж, между «Хранением» и «Скобяными изделиями».'},
 }
+# Update metadata for pickup:1 and service_woodcut:1
+services['pickup:1'].update(
+ name='Выдача интернет-заказов и самовывоз',
+ menuLabel='Выдача интернет-заказов и самовывоз',
+ category='pickup',
+ aliases=['самовывоз','выдача заказов','выдача заказа','выдача товара','интернет-заказ','интернет заказ','получить заказ','получение заказа','пункт выдачи','забрать заказ','выдача интернет-заказов'],
+ note='Выйдите через левый выход 1 этажа → поверните направо → пройдите вдоль «Отдела ПРО» (он по правую руку) и ещё ~5 м → поверните направо к зоне выдачи и самовывоза.',
+ infoOnly=False,
+)
+services['service_woodcut:1'].pop('deptLink',None)
+services['service_woodcut:1'].update(
+ feature='woodcut',
+ floor=1,
+ category='woodcut',
+ name='Распил',
+ menuLabel='Распил · 1 этаж',
+ aliases=['распил','резка дерева','распил дерева','резка дсп','резка лдсп','резка фанеры','резка пластика','распил листовых материалов','резка листовых материалов','распиловка','резка стекла'],
+ note='Распил дерева, ДСП, ЛДСП, фанеры, пластика и листовых материалов — 1 этаж. Пройдите по проходу напротив отдела «Хранение» к левой стене (внутри зона расширяется в сторону «Столярных изделий»).',
+ infoOnly=False,
+)
+# Re-emit pickup:1 routes with updated instruction text
+for start in starts:
+ for step in ['false','true']:
+  if start=='left_entrance_f1':
+   rp={'alreadyNear':True,'destination':{'aisle':None,'approach':left_exit.copy(),'department':0,'floor':1},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  else:
+   rp=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}']);rp['destination']['department']=0;extend(rp,pro_anchor.copy());extend(rp,left_exit.copy())
+  kp=['pickup:1','','','',start,step];put(kp,hydrate(rp,kp,None))
+# Cleaning island 11:C -> [1826.0, 676.0] along verified F1 north walkway y=676
+clean_pt=[1826.0,676.0]
+for start in starts:
+ for step in ['false','true']:
+  rc=copy.deepcopy(ref[f'14:1:{""}:{start}:{step}'])
+  last_pts=rc['segments'][-1]['points']
+  assert last_pts[-1]==[1700,643.47]
+  last_pts[-1]=[1700.0,676.0]
+  last_pts.append(clean_pt.copy())
+  rc['destination']={'aisle':None,'approach':clean_pt.copy(),'department':11,'floor':1,'zone':'1-11-2'}
+  rc['alreadyNear']=False
+  kc=['cleaning_island:1','','','',start,step];put(kc,hydrate(rc,kc,'1-11-2'))
+# Woodcut service ("Распил") -> [1130.0, 705.0] along verified west passage
+wood_pt=[1130.0,705.0]
+for start in starts:
+ for step in ['false','true']:
+  if start=='info_desk':
+   rw={'alreadyNear':False,'destination':{'aisle':None,'approach':wood_pt.copy(),'department':0,'floor':1},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1907.0,1465.0],[1870.0,1480.0],[1420.0,1480.0],[1420.0,705.0],wood_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif start=='left_entrance_f1':
+   rw={'alreadyNear':False,'destination':{'aisle':None,'approach':wood_pt.copy(),'department':0,'floor':1},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1420.0,1525.0],[1420.0,705.0],wood_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif start=='right_entrance_f1':
+   rw={'alreadyNear':False,'destination':{'aisle':None,'approach':wood_pt.copy(),'department':0,'floor':1},'elevatorIsShortest':False,'floors':[1],'scope':'service','segments':[{'floor':1,'kind':'walk','points':[[1940.0,1525.0],[1940.0,735.0],[1420.0,735.0],[1420.0,705.0],wood_pt.copy()]}],'status':'ROUTE_AVAILABLE','stepFree':step=='true','transitionKind':None}
+  elif step=='false':
+   rw=copy.deepcopy(ref['1:1::right_entrance_f2:false'])
+   rw['alreadyNear']=False
+   rw['destination']={'aisle':None,'approach':wood_pt.copy(),'department':0,'floor':1}
+   rw['segments'][-1]={'floor':1,'kind':'walk','points':[[1470.0,705.0],[1420.0,705.0],wood_pt.copy()]}
+  else:
+   rw=copy.deepcopy(ref['1:1::right_entrance_f2:true'])
+   rw['alreadyNear']=False
+   rw['destination']={'aisle':None,'approach':wood_pt.copy(),'department':0,'floor':1}
+   rw['segments'][-1]={'floor':1,'kind':'walk','points':[[1465.0,580.0],[1420.0,580.0],[1420.0,705.0],wood_pt.copy()]}
+  kw=['service_woodcut:1','','','',start,step];put(kw,hydrate(rw,kw,None))
 for start in starts:
  for step in ['false','true']:
   rpm=copy.deepcopy(ref[f'checkouts_bank:1:{start}:{step}']);extend(rpm,p.copy())

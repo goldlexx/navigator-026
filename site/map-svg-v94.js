@@ -258,9 +258,10 @@ export class StoreMapSvgV94 {
       }));
     }
 
-    // Non-department architectural blocks (Подиум, Отдел ПРО)
+    // Non-department architectural blocks (Подиум, Отдел ПРО, Распил)
     for (const blk of feats.blocks || []) {
-      const sel = this.selectedDept?.feature === blk.id && this.selectedDept?.floor === floor;
+      const sel = (this.selectedDept?.feature === blk.id && this.selectedDept?.floor === floor) ||
+        (blk.id === "woodcut" && this.selectedDept?.service === "service_woodcut:1");
       const bg = svgEl("g", {
         role: "button",
         tabindex: "0",
@@ -272,8 +273,18 @@ export class StoreMapSvgV94 {
       bg.addEventListener("keydown", e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onBlk(); }
       });
-      const blockFill = blk.id === "podium" ? "#f4ead2" : blk.id === "pro_zone" ? "#dce7f2" : "#f8fafd";
-      const blockStroke = blk.id === "podium" ? "#c9b17b" : blk.id === "pro_zone" ? "#8da4bc" : "#b8c5d6";
+      if (blk.id === "woodcut") {
+        const [wl, wt, wr, wb] = blk.rect;
+        g.appendChild(svgEl("polygon", {
+          points: this._poly([wl - 6, wt - 6, wr + 10, wb + 6], floor),
+          fill: "#e3ebf3",
+          stroke: "#7d90a6",
+          "stroke-width": 4,
+          "stroke-linejoin": "round",
+        }));
+      }
+      const blockFill = blk.id === "podium" ? "#f4ead2" : blk.id === "pro_zone" ? "#dce7f2" : blk.id === "woodcut" ? "#efe3d0" : "#f8fafd";
+      const blockStroke = blk.id === "podium" ? "#c9b17b" : blk.id === "pro_zone" ? "#8da4bc" : blk.id === "woodcut" ? "#b08d63" : "#b8c5d6";
       bg.appendChild(svgEl("polygon", {
         points: this._poly(blk.rect, floor),
         fill: sel ? "#ffeb66" : blockFill,
@@ -426,10 +437,10 @@ export class StoreMapSvgV94 {
         : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor);
       const project = this.projectDepartments.has(`${floor}:${dept.dept}`);
       this._drawPill(
-        g, this._project(zone.labelPoint, floor), dept.shortName,
+        g, this._project(zone.labelPoint, floor), zone.label || dept.shortName,
         project ? "#0e6877" : "#0b2239", isSel ? "#ffda25" : "#ffffff", fsDept,
         () => this.onSelectDepartment?.(dept.dept, floor, zone.id),
-        `${dept.shortName}, ${floor} этаж`
+        `${zone.label || dept.shortName}, ${floor} этаж`
       );
     }
     for (const blk of feats.blocks || []) {
@@ -490,7 +501,8 @@ export class StoreMapSvgV94 {
       if (route.alreadyNear) {
         if (route.destination?.floor === floor && route.destination.approach) {
           const [x, y] = route.destination.approach;
-          this._drawPill(g, this._project([x, y - 28], floor), "Рядом с ориентиром", "#1653b3", "#ffffff", fsRoute);
+          const nearLabel = route.destination.service === "pickup:1" ? "→ Выдача заказов (на улице)" : "Рядом с ориентиром";
+          this._drawPill(g, this._project([x, y - 28], floor), nearLabel, "#1653b3", "#ffffff", fsRoute);
         }
       } else {
         const start = this.data.starts.find(item => item.id === route.start && item.floor === floor);
@@ -511,11 +523,13 @@ export class StoreMapSvgV94 {
           // Re-draw blue marker above service pills so labels never cover the destination pin.
           g.appendChild(svgEl("circle", { cx: px, cy: py, r: 24, fill: "#4e8eff", opacity: 0.30, "pointer-events": "none" }));
           g.appendChild(svgEl("circle", { cx: px, cy: py, r: 13, fill: "#155eef", stroke: "#ffffff", "stroke-width": 4, "pointer-events": "none" }));
-          const destLabel = route.precision === "department"
-            ? "Подход к отделу"
-            : route.precision === "aisle" && route.destination.aisle != null
-              ? `Аллея №${route.destination.aisle}`
-              : "Конец маршрута";
+          const destLabel = route.destination.service === "pickup:1"
+            ? "→ Выдача заказов (на улице)"
+            : route.precision === "department"
+              ? "Подход к отделу"
+              : route.precision === "aisle" && route.destination.aisle != null
+                ? `Аллея №${route.destination.aisle}`
+                : "Конец маршрута";
           this._drawPill(g, this._project([x, y - 34], floor), destLabel, "#155eef", "#ffffff", fsRoute);
         }
       }
@@ -583,7 +597,9 @@ export class StoreMapSvgV94 {
       }
     } else {
       const fb = this.data.floors[String(this.floorMode)].bounds;
-      this.baseBox = { x: fb[0] - 80, y: fb[1] - 85, w: fb[2] - fb[0] + 160, h: fb[3] - fb[1] + 185 };
+      const blocks = this.data.floors[String(this.floorMode)].features?.blocks || [];
+      const minX = Math.min(fb[0], ...blocks.map(b => b.rect[0] - 12));
+      this.baseBox = { x: minX - 80, y: fb[1] - 85, w: fb[2] - minX + 160, h: fb[3] - fb[1] + 185 };
       this._drawFloor(this.floorMode, root, fsScale);
     }
 
