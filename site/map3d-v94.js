@@ -703,6 +703,37 @@ function createServiceIcon(name) {
   return svg;
 }
 
+function alignedTransferTo(transfer) {
+  if (!transfer?.to) return transfer?.to || null;
+  if (
+    Number(transfer.floor) === 1 &&
+    Number(transfer.toFloor) === 2 &&
+    Math.abs(transfer.to[0] - 1660) <= 5 &&
+    Math.abs(transfer.to[1] - 680) <= 5
+  ) {
+    return [1536, 680];
+  }
+  return transfer.to;
+}
+
+function alignedWalkPoints(seg, routeData) {
+  const pts = seg?.points;
+  if (!Array.isArray(pts) || pts.length < 2 || Number(seg.floor) !== 2) return pts || [];
+  const transfer = routeData?.segments?.find(s => Number(s.floor) === 1 && Number(s.toFloor) === 2);
+  if (!transfer?.to || Math.abs(transfer.to[0] - 1660) > 5 || Math.abs(transfer.to[1] - 680) > 5) return pts;
+  const p0 = pts[0];
+  const p1 = pts[1];
+  if (Math.abs(p0[0] - 1660) <= 5 && Math.abs(p0[1] - 680) <= 5) {
+    const out = pts.slice();
+    out[0] = [1536, 680];
+    if (Math.abs(p1[0] - 1660) <= 5 && Math.abs(p1[1] - 715) <= 5) {
+      out[1] = [1536, 715];
+    }
+    return out;
+  }
+  return pts;
+}
+
 export class StoreMap3DV94 {
   constructor(host, { onContextLost, onContextRestored, onSelectTransition, onSelectDepartment, onSelectFloor, onSelectService } = {}) {
     this.host = host;
@@ -1948,10 +1979,11 @@ export class StoreMap3DV94 {
     }
     const transition = route.segments.find(segment => segment.toFloor);
     if (transition) {
-      this._routeLabel(transition.toFloor, transition.to,
+      const toPt = alignedTransferTo(transition);
+      this._routeLabel(transition.toFloor, toPt,
         transition.toFloor > transition.floor ? "Вы подниметесь здесь" : "Вы спуститесь здесь", "transfer");
       const trColor = transition.kind === "elevator" ? 0x144dc2 : 0x0b7285;
-      for (const [trFl, trPt] of [[transition.floor, transition.from], [transition.toFloor, transition.to]]) {
+      for (const [trFl, trPt] of [[transition.floor, transition.from], [transition.toFloor, toPt]]) {
         if (!trPt || (this.floorMode !== "both" && this.floorMode !== trFl)) continue;
         const disc = new THREE.Mesh(
           new THREE.RingGeometry(0.65, 1.25, 24),
@@ -2001,7 +2033,7 @@ export class StoreMap3DV94 {
 
       for (const seg of walkSegments) {
         const fl = seg.floor;
-        const smooth = roundPolyline(seg.points.map(([x, y]) => [toWorldX(x), toWorldZ(y)]), 1.1, 4);
+        const smooth = roundPolyline(alignedWalkPoints(seg, route).map(([x, y]) => [toWorldX(x), toWorldZ(y)]), 1.1, 4);
         // Slimmed ribbon prevents visual clipping against white blocks in 6.0-unit corridors (A-13)
         const shGeo = buildContinuousRibbon(smooth, 1.56, 0.12, 4.0);
         if (shGeo) {

@@ -30,6 +30,37 @@ function rectCorners([l, t, r, b]) {
   return [[l, t], [r, t], [r, b], [l, b]];
 }
 
+function alignedTransferTo(transfer) {
+  if (!transfer?.to) return transfer?.to || null;
+  if (
+    Number(transfer.floor) === 1 &&
+    Number(transfer.toFloor) === 2 &&
+    Math.abs(transfer.to[0] - 1660) <= 5 &&
+    Math.abs(transfer.to[1] - 680) <= 5
+  ) {
+    return [1536, 680];
+  }
+  return transfer.to;
+}
+
+function alignedWalkPoints(seg, routeData) {
+  const pts = seg?.points;
+  if (!Array.isArray(pts) || pts.length < 2 || Number(seg.floor) !== 2) return pts || [];
+  const transfer = routeData?.segments?.find(s => Number(s.floor) === 1 && Number(s.toFloor) === 2);
+  if (!transfer?.to || Math.abs(transfer.to[0] - 1660) > 5 || Math.abs(transfer.to[1] - 680) > 5) return pts;
+  const p0 = pts[0];
+  const p1 = pts[1];
+  if (Math.abs(p0[0] - 1660) <= 5 && Math.abs(p0[1] - 680) <= 5) {
+    const out = pts.slice();
+    out[0] = [1536, 680];
+    if (Math.abs(p1[0] - 1660) <= 5 && Math.abs(p1[1] - 715) <= 5) {
+      out[1] = [1536, 715];
+    }
+    return out;
+  }
+  return pts;
+}
+
 export class StoreMapSvgV94 {
   constructor(svg, { onSelectDepartment, onSelectFloor, onSelectService, onSelectTransition } = {}) {
     this.svg = svg;
@@ -387,7 +418,7 @@ export class StoreMapSvgV94 {
       if (!this.routeData.alreadyNear) {
         for (const seg of this.routeData.segments) {
           if (seg.kind !== "walk" || seg.floor !== floor) continue;
-          const d = seg.points.map((p, idx) => {
+          const d = alignedWalkPoints(seg, this.routeData).map((p, idx) => {
             const [x, y] = this._project(p, floor);
             return `${idx ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
           }).join(" ");
@@ -415,7 +446,7 @@ export class StoreMapSvgV94 {
           g.appendChild(svgEl("circle", { cx: tx, cy: ty, r: 11, fill: trColor, stroke: "#ffffff", "stroke-width": 3.5 }));
         }
         if (transfer.toFloor === floor && transfer.to) {
-          const [tx, ty] = this._project(transfer.to, floor);
+          const [tx, ty] = this._project(alignedTransferTo(transfer), floor);
           g.appendChild(svgEl("circle", { cx: tx, cy: ty, r: 18, fill: trColor, opacity: 0.25 }));
           g.appendChild(svgEl("circle", { cx: tx, cy: ty, r: 11, fill: trColor, stroke: "#ffffff", "stroke-width": 3.5 }));
         }
@@ -513,7 +544,8 @@ export class StoreMapSvgV94 {
         }
         const transfer = route.segments.find(segment => segment.toFloor === floor);
         if (transfer) {
-          this._drawPill(g, this._project([transfer.to[0], transfer.to[1] + 35], floor),
+          const toPt = alignedTransferTo(transfer);
+          this._drawPill(g, this._project([toPt[0], toPt[1] + 35], floor),
             floor > transfer.floor ? "Вы подниметесь здесь" : "Вы спуститесь здесь",
             "#162c46", "#ffffff", fsRoute);
         }

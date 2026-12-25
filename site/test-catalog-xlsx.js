@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 6;
+  const PARSER_VERSION = 7;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -1446,32 +1446,50 @@
       const domSub = domSubEntry && (subs.size === 1 || domSubEntry[1] >= rows.length * 0.55) ? domSubEntry[0] : null;
       const headLow = String(head || "").toLowerCase().replace(/ё/g, "е");
       const isSingleWord = Boolean(head && !/[\s(]/.test(head));
-      const collidesMultiDept = isSingleWord && (singleWordDepts.get(headLow)?.size || 0) > 1;
-      const isAmbigSingle = isSingleWord && Boolean(naming?.AMBIGUOUS_SINGLE_WORD_HEADS?.has(headLow));
+      // V9.8.5: promote majority (>=60%) clean post-noun adjective or "для <noun>" clause for bare single-word heads
+      let promotedHead = head;
+      if (isSingleWord && rows.length >= 2) {
+        const modCounts = new Map();
+        const headStem = headLow.slice(0, Math.min(headLow.length, 5));
+        for (const r of rows) {
+          const toks = String(r.e[0] || "").toLowerCase().replace(/ё/g, "е").replace(/[«»"'(),.:;!?]+/g, " ").split(/\s+/).filter(Boolean);
+          const idx = toks.findIndex(t => t.startsWith(headStem));
+          if (idx < 0) continue;
+          const n1 = toks[idx + 1] || "";
+          const n2 = toks[idx + 2] || "";
+          let phrase = "";
+          if (n1 === "для" && n2 && n2.length >= 3 && /^[а-я]+$/.test(n2) && !/^(?:всех|любых|одного)$/.test(n2)) {
+            phrase = `для ${n2}`;
+          } else if (n1 && n1.length >= 5 && /^[а-я]+(?:ый|ая|ое|ые|ий|яя|ее|ие|ой)$/.test(n1) && !naming?.NON_DISTINGUISHING_ADJ?.has(n1)) {
+            phrase = n1;
+          }
+          if (phrase) modCounts.set(phrase, (modCounts.get(phrase) || 0) + 1);
+        }
+        const topMod = [...modCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+        if (topMod && topMod[1] >= Math.ceil(rows.length * 0.6)) {
+          const cand = `${head} ${topMod[0]}`;
+          if (!naming?.isForbiddenStub?.(cand, corpusDotAbbrevs)) {
+            promotedHead = cand;
+          }
+        }
+      }
+      const isStillSingle = Boolean(promotedHead && !/[\s(]/.test(promotedHead));
+      const collidesMultiDept = isStillSingle && (singleWordDepts.get(headLow)?.size || 0) > 1;
+      const isAmbigSingle = isStillSingle && Boolean(naming?.AMBIGUOUS_SINGLE_WORD_HEADS?.has(headLow));
       let qualifiedHead = (isAmbigSingle || collidesMultiDept) && naming?.qualifyAmbiguousSingleWord
         ? naming.qualifyAmbiguousSingleWord(
-            head,
+            promotedHead,
             dept,
             domSub !== null ? [domSub] : [...subs],
             collidesMultiDept ? ((domSub !== null && naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`]) || naming.DEPT_PURPOSE_QUALIFIERS?.[dept] || "") : ""
           )
-        : head;
+        : promotedHead;
       // Avoid wordform duplicate when qualifying produces the exact same canonical key as an existing family in same dept
-      if (qualifiedHead !== head && naming?.canonicalWordformKey) {
-        const qKey = `${dept}|${naming.canonicalWordformKey(qualifiedHead, stemRu)}`;
+      if (qualifiedHead !== promotedHead && naming?.canonicalWordformKey) {
         const dup = chosenFamilies.find(cf => cf.head !== head && cf.dept === dept && naming.canonicalWordformKey(cf.head, stemRu) === naming.canonicalWordformKey(qualifiedHead, stemRu));
         if (dup) {
-          qualifiedHead = naming.qualifyAmbiguousSingleWord(
-            head,
-            dept,
-            domSub !== null ? [domSub] : [...subs],
-            domSub !== null && naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`]
-              ? naming.SUBGROUP_PURPOSE_QUALIFIERS[`${dept}:${domSub}`]
-              : `${naming.DEPT_PURPOSE_QUALIFIERS?.[dept] || ""} · общее`
-          );
-          if (naming.canonicalWordformKey(qualifiedHead, stemRu) === naming.canonicalWordformKey(dup.head, stemRu)) {
-            qualifiedHead = `${head} (${domSub !== null ? naming.SUBGROUP_PURPOSE_QUALIFIERS?.[`${dept}:${domSub}`] || "прочие" : "прочие"})`;
-          }
+          // V9.8.5: reuse existing agreed label so we merge into one clean family instead of emitting "Крючок (мебельные)"
+          qualifiedHead = dup.head;
         }
       }
       const finalLabel = qualifiedHead || head;
@@ -1485,6 +1503,28 @@
       const staticAliases = conceptAliases[head] || [];
       const aliases = [...new Set([...altForms, ...staticAliases.map(a => a.toLowerCase())])];
       const famId = `syn-fam-${dept}-${encodeURIComponent(finalLabel.toLowerCase())}`;
+      const existingCat = categories.find(c => c.kind === "family" && c.id === famId);
+      if (existingCat) {
+        const mergedRows = [...rows];
+        const prevSet = new Set(existingCat._mergedSkus || []);
+        for (const r of rows) prevSet.add(r.sku);
+        existingCat._mergedSkus = [...prevSet];
+        existingCat.aliases = [...new Set([...(existingCat.aliases || []), ...aliases])];
+        existingCat.subgroups = [...new Set([...(existingCat.subgroups || []), ...subs])].sort((a, b) => a - b);
+        for (const p of parents) {
+          if (!existingCat.parents.some(ep => ep.id === p.id)) existingCat.parents.push(p);
+        }
+        for (const r of mergedRows) {
+          if (!familiesBySku[r.sku]) familiesBySku[r.sku] = [];
+          if (!familiesBySku[r.sku].includes(famId)) familiesBySku[r.sku].push(famId);
+        }
+        const allSkus = existingCat._mergedSkus.map(sku => ({ sku, e: exact[sku] })).filter(x => x.e);
+        if (allSkus.length) {
+          const reAgg = aggregateLocations(allSkus, mapIndex, departments, dept, finalLabel, stemRu);
+          Object.assign(existingCat, reAgg);
+        }
+        continue;
+      }
       const famAgg = aggregateLocations(rows, mapIndex, departments, dept, head, stemRu);
       const dTier = (conceptId && demandByConcept && demandByConcept[conceptId])
         || (demandByFamily && demandByFamily[`${dept}:${finalLabel.toLowerCase().replace(/ё/g, "е")}`])
@@ -1504,6 +1544,7 @@
         department: deptName,
         parents,
         subgroups: [...subs].sort((a, b) => a - b),
+        _mergedSkus: rows.map(r => r.sku),
         ...famAgg,
       });
       for (const r of rows) {
@@ -1511,6 +1552,7 @@
         if (!familiesBySku[r.sku].includes(famId)) familiesBySku[r.sku].push(famId);
       }
     }
+    for (const c of categories) delete c._mergedSkus;
     return { categories, familiesBySku };
   }
 

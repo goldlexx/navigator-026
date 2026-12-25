@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=984";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=984";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=984";
-import { createPanelManager } from "./panel-manager.js?v=984";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=985";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=985";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=985";
+import { createPanelManager } from "./panel-manager.js?v=985";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=984&test=1" : "./worker.js?v=984");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=985&test=1" : "./worker.js?v=985");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -1858,7 +1858,7 @@ function show(item, opts = {}) {
   ) || null;
   const brandGroups = (item.brandEntity || item.kind === "direction_group") && item.directionOptions?.length ? item.directionOptions : null;
 
-  const selectDepartmentApproach = (deptId, dName, fl) => {
+  const selectDepartmentApproach = (deptId, dName, fl, customNote = null) => {
     ++routeTicket;
     clearTimeout(routeRetry);
     routeState = "";
@@ -1881,9 +1881,9 @@ function show(item, opts = {}) {
       deptName: dName,
       floor: fl,
       aisle: null,
-      note: [item.attributeNotice, item.brandEntity ? `Товаров бренда «${item.brandEntity}» в отделе: ${item.skuCount || item.count}.` : "", "Маршрут ведёт к подтверждённому подходу к отделу. Выберите конкретное место ниже, если оно известно."].filter(Boolean).join(" "),
+      note: customNote || [item.attributeNotice, item.brandEntity ? `Товаров бренда «${item.brandEntity}» в отделе: ${item.skuCount || item.count}.` : "", "Маршрут ведёт к подтверждённому подходу к отделу. Выберите конкретное место ниже, если оно известно."].filter(Boolean).join(" "),
       places: places.map(p => ({ chipLabel: p.chipLabel, active: false, raw: p })),
-      onPickPlace: selectPlace,
+      onPickPlace: places.length ? (p, f) => selectPlace(p, f) : null,
       consultation,
       brandGroups,
       isExact,
@@ -1902,6 +1902,23 @@ function show(item, opts = {}) {
       (typeof item.stockTier === "number" && item.stockTier > 0) ||
       (typeof item.inStockCount === "number" && item.inStockCount > 0)
     );
+    const noAddrNote = [
+      item.attributeNotice,
+      isWarehouseOnly
+        ? (deptName
+            ? `Точная аллея не указана (товар может быть на складе) — пройдите в отдел «${deptName}» и уточните у сотрудника.`
+            : "Точная аллея не указана (товар может быть на складе) — уточните у сотрудника на инфостойке.")
+        : deptName && knownFloor
+          ? `Точная аллея выкладки в каталоге не указана. Товар относится к отделу «${deptName}» (${knownFloor} этаж) — уточните место у сотрудника.`
+          : deptName
+            ? `Точный этаж и аллея выкладки в каталоге не указаны. Уточните место в отделе «${deptName}» или на инфостойке.`
+            : "Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место у сотрудника отдела или на инфостойке.",
+    ].filter(Boolean).join(" ");
+    if (canRouteDept) {
+      if (knownFloor && floorMode !== "both") setFloorMode(knownFloor);
+      selectDepartmentApproach(item.dept, deptName, knownFloor, noAddrNote);
+      return;
+    }
     clearSelectionAndRoute();
     renderCard({
       title,
@@ -1913,22 +1930,8 @@ function show(item, opts = {}) {
       isExact,
       consultation,
       brandGroups,
-      note: [
-        item.attributeNotice,
-        isWarehouseOnly
-          ? (deptName
-              ? `Точная аллея не указана (товар на складе) — уточните у сотрудника отдела «${deptName}».`
-              : "Точная аллея не указана (товар на складе) — уточните у сотрудника на инфостойке.")
-          : deptName && knownFloor
-            ? `Точная аллея выкладки в каталоге не указана. Товар относится к отделу «${deptName}» (${knownFloor} этаж) — уточните место у сотрудника.`
-            : deptName
-              ? `Точный этаж и аллея выкладки в каталоге не указаны. Уточните место в отделе «${deptName}» или на инфостойке.`
-              : "Подтверждённый адрес выкладки в каталоге отсутствует. Уточните место у сотрудника отдела или на инфостойке.",
-      ].filter(Boolean).join(" "),
-      actionButton: canRouteDept ? {
-        label: `Маршрут к отделу «${deptName}»`,
-        onClick: () => selectDepartmentApproach(item.dept, deptName, knownFloor),
-      } : null,
+      note: noAddrNote,
+      actionButton: null,
     });
     if (knownFloor && floorMode !== "both") setFloorMode(knownFloor);
     return;

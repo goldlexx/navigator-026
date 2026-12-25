@@ -1028,31 +1028,114 @@
       for (const [term, entry] of Object.entries(lexData.terms)) addDictEntry(term, entry);
     }
     // Portable concept-based synonym terms (zero store hash IDs, works identically in LOCAL and ?test=1 XLSX mode).
+    // V9.8.5: fast indexed resolution so 2,000+ ported synonyms resolve in a few milliseconds.
     if (lexData?.conceptTerms && typeof lexData.conceptTerms === "object") {
+      const bowKeyLocal = (s) => {
+        const toks = norm(s).split(/\s+/).filter(w => w.length >= 2 && !["и", "в", "на", "для", "под", "с", "по", "от", "до"].includes(w));
+        return toks.length >= 2 ? [...new Set(toks.map(w => stemRu(w)))].sort().join("|") : "";
+      };
+      const catsByConceptId = new Map();
+      const catsByDeptNorm = new Map();
+      const catsByDeptBow = new Map();
+      const catsByDeptSub = new Map();
+      const addIdx = (m, k, c) => {
+        if (!k) return;
+        let arr = m.get(k);
+        if (!arr) { arr = []; m.set(k, arr); }
+        if (!arr.includes(c)) arr.push(c);
+      };
+      for (const c of enrichedCats) {
+        if ((c.count || 0) <= 0) continue;
+        if (c.conceptId) addIdx(catsByConceptId, String(c.conceptId), c);
+        const lNorm = norm(c.label);
+        addIdx(catsByDeptNorm, `${c.dept}|${lNorm}`, c);
+        addIdx(catsByDeptNorm, `*|${lNorm}`, c);
+        const lBow = bowKeyLocal(c.label);
+        if (lBow) {
+          addIdx(catsByDeptBow, `${c.dept}|${lBow}`, c);
+          addIdx(catsByDeptBow, `*|${lBow}`, c);
+        }
+        for (const a of (c.aliases || [])) {
+          const aNorm = norm(a);
+          addIdx(catsByDeptNorm, `${c.dept}|${aNorm}`, c);
+          addIdx(catsByDeptNorm, `*|${aNorm}`, c);
+        }
+        for (const s of (c.subgroups || [])) {
+          addIdx(catsByDeptSub, `${c.dept}:${s}`, c);
+        }
+      }
+      const rankAndIds = (cands) => {
+        const uniq = [...new Set(cands)];
+        uniq.sort((a, b) => (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) || (b.count || 0) - (a.count || 0));
+        const famOnly = uniq.filter(c => c.kind !== "subgroup");
+        return (famOnly.length ? famOnly : uniq).map(c => c.id);
+      };
       for (const [phrase, spec] of Object.entries(lexData.conceptTerms)) {
         if (!spec || typeof spec !== "object") continue;
         const allowDepts = Array.isArray(spec.depts) && spec.depts.length ? new Set(spec.depts) : null;
-        const labelSet = new Set((spec.labels || []).map(l => norm(l)));
-        const conceptSet = new Set((spec.conceptIds || []).map(x => String(x)));
-        const matchedCats = enrichedCats
-          .filter(c => (c.count || 0) > 0 &&
-            (!allowDepts || allowDepts.has(c.dept)) &&
-            ((conceptSet.size && c.conceptId && conceptSet.has(c.conceptId)) ||
-              (labelSet.size && (labelSet.has(norm(c.label)) || (c.aliases || []).some(a => labelSet.has(norm(a)))))))
-          .sort((a, b) => (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) || (b.count || 0) - (a.count || 0));
-        const famOnly = matchedCats.filter(c => c.kind !== "subgroup");
-        const matchedIds = (famOnly.length ? famOnly : matchedCats).map(c => c.id);
-        if (matchedIds.length) {
-          addDictEntry(phrase, { ids: matchedIds, kind: spec.kind || "synonym" });
+        const cands = [];
+        for (const cid of (spec.conceptIds || [])) {
+          for (const c of (catsByConceptId.get(String(cid)) || [])) {
+            if (!allowDepts || allowDepts.has(c.dept)) cands.push(c);
+          }
+        }
+        for (const rawLbl of (spec.labels || [])) {
+          const lNorm = norm(rawLbl);
+          if (!lNorm) continue;
+          const deptList = allowDepts ? [...allowDepts] : ["*"];
+          let hit = false;
+          for (const d of deptList) {
+            const exactArr = catsByDeptNorm.get(`${d}|${lNorm}`);
+            if (exactArr) { cands.push(...exactArr); hit = true; }
+          }
+          if (!hit) {
+            const lBow = bowKeyLocal(rawLbl);
+            if (lBow) {
+              for (const d of deptList) {
+                const bowArr = catsByDeptBow.get(`${d}|${lBow}`);
+                if (bowArr) cands.push(...bowArr);
+              }
+            }
+          }
+        }
+        if (!cands.length && Array.isArray(spec.subgroups) && spec.subgroups.length) {
+          for (const ds of spec.subgroups) {
+            const subArr = catsByDeptSub.get(String(ds));
+            if (subArr) cands.push(...subArr);
+          }
+        }
+        if (cands.length) {
+          const matchedIds = rankAndIds(cands);
+          if (matchedIds.length) {
+            addDictEntry(phrase, { ids: matchedIds, kind: spec.kind || "synonym" });
+          }
         }
       }
     }
     // Always register core cross-mode synonym fixes for LOCAL & TEST-XLSX (even if generic lexicon omits them).
+    const APPLIANCE_HOOKUP_LABELS = [
+      "шланги заливные и сливные",
+      "патрубки и отводы для стиральных машин",
+      "гибкая подводка для воды",
+      "сифоны сантехнические",
+      "отвод (для канализации)",
+      "гофры и гибкие трубы для слива",
+      "шланг (водоснабжение)",
+      "шланг для водоснабжения",
+    ];
     const PORTABLE_CORE_TERMS = [
       ["сантехнический герметик", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
       ["герметик сантехнический", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
       ["стяжки для кабеля", [3], ["хомут кабельный", "стяжки и хомуты"]],
       ["стяжка для кабеля", [3], ["хомут кабельный", "стяжки и хомуты"]],
+      ["подключение стиральной машины", [8], APPLIANCE_HOOKUP_LABELS],
+      ["подключить стиральную машину", [8], APPLIANCE_HOOKUP_LABELS],
+      ["подключение посудомоечной машины", [8], APPLIANCE_HOOKUP_LABELS],
+      ["подключить посудомоечную машину", [8], APPLIANCE_HOOKUP_LABELS],
+      ["шланг для стиральной машины", [8], APPLIANCE_HOOKUP_LABELS],
+      ["шланг для посудомоечной машины", [8], APPLIANCE_HOOKUP_LABELS],
+      ["заливной шланг", [8], APPLIANCE_HOOKUP_LABELS],
+      ["сливной шланг", [8], APPLIANCE_HOOKUP_LABELS],
     ];
     for (const [phrase, depts, labels] of PORTABLE_CORE_TERMS) {
       const allowDepts = new Set(depts);
@@ -2542,9 +2625,77 @@
             return !(it.subgroups || []).some(sub => primaryDeptSubs.has(`${it.dept}:${sub}`));
           })
         : merged;
+      // V9.8.5 (3b): collapse duplicate cards pointing to the exact same (dept, single subgroup, single primary location/podium)
+      // when their labels/aliases semantically overlap (e.g. "Шар", "Декоративные шары", "Ёлочные украшения" all on 9-PM in d9:980).
+      const singlePrimaryAddr = (it) => {
+        const locs = it.locations || [];
+        const expos = (it.expoLocations || []).filter(e => !locs.some(l => l.aisle === e.aisle && l.floor === e.floor));
+        const peris = it.peripheryLocations || [];
+        if (locs.length === 1 && !expos.length && !peris.length) return `K:${locs[0].floor}:${locs[0].aisle}`;
+        if (expos.length === 1 && !locs.length && !peris.length) return `E:${expos[0].key}`;
+        if (peris.length === 1 && !locs.length && !expos.length) return `P:${peris[0].zone}`;
+        return "";
+      };
+      const itemTermsSet = (it) => {
+        const rawCat = byId.get(it.categoryId || it.id);
+        const s = new Set();
+        const addWords = (txt) => {
+          for (const w of norm(txt).split(/\s+/)) {
+            if (w.length >= 3 && !["для", "под", "при", "или", "декор", "декоративн"].includes(w)) {
+              s.add(stemRu(w));
+            }
+          }
+        };
+        addWords(it.label || it.name || "");
+        for (const a of (rawCat?.aliases || it.aliases || [])) addWords(a);
+        return s;
+      };
+      const collapsed = [];
+      const usedC = new Set();
+      for (let i = 0; i < filtered.length; i++) {
+        if (usedC.has(i)) continue;
+        let cur = filtered[i];
+        if (!cur || cur.serviceIntent || cur.brandEntity || cur.kind === "direction_group" ||
+            !Array.isArray(cur.subgroups) || cur.subgroups.length !== 1) {
+          collapsed.push(cur);
+          continue;
+        }
+        const curAddr = singlePrimaryAddr(cur);
+        if (!curAddr) { collapsed.push(cur); continue; }
+        let curTerms = itemTermsSet(cur);
+        for (let j = i + 1; j < filtered.length; j++) {
+          if (usedC.has(j)) continue;
+          const other = filtered[j];
+          if (!other || other.serviceIntent || other.brandEntity || other.kind === "direction_group" ||
+              other.dept !== cur.dept || !Array.isArray(other.subgroups) || other.subgroups.length !== 1 ||
+              other.subgroups[0] !== cur.subgroups[0]) continue;
+          if (singlePrimaryAddr(other) !== curAddr) continue;
+          const curCat = byId.get(cur.categoryId || cur.id);
+          const otherCat = byId.get(other.categoryId || other.id);
+          const curLbl = norm(cur.label || cur.name || "");
+          const otherLbl = norm(other.label || other.name || "");
+          const curAliasSet = new Set((curCat?.aliases || cur.aliases || []).map(a => norm(a)));
+          const otherAliasSet = new Set((otherCat?.aliases || other.aliases || []).map(a => norm(a)));
+          const directAliasOverlap = curAliasSet.has(otherLbl) || otherAliasSet.has(curLbl);
+          let stemOverlap = false;
+          if (curAddr.startsWith("E:") || /:PM$/i.test(curAddr)) {
+            const otherTerms = itemTermsSet(other);
+            for (const t of otherTerms) { if (curTerms.has(t)) { stemOverlap = true; break; } }
+          }
+          if (!directAliasOverlap && !stemOverlap) continue;
+          const otherTerms = itemTermsSet(other);
+          const curScore = (curCat?.passport?.evidence?.includes("title_rule") ? 100000 : 0) + (cur.count || 0);
+          const otherScore = (otherCat?.passport?.evidence?.includes("title_rule") ? 100000 : 0) + (other.count || 0);
+          const [keeper, donor] = curScore >= otherScore ? [cur, other] : [other, cur];
+          cur = mergePair(keeper, donor);
+          for (const t of otherTerms) curTerms.add(t);
+          usedC.add(j);
+        }
+        collapsed.push(cur);
+      }
       return BuyerNaming?.disambiguateDirections
-        ? BuyerNaming.disambiguateDirections(filtered)
-        : filtered;
+        ? BuyerNaming.disambiguateDirections(collapsed)
+        : collapsed;
     }
 
     function specificDirections(parsed, directCats) {
@@ -2957,8 +3108,14 @@
     }
 
     function dedupItems(items) {
-      const seen = new Set();
+      const seen = new Map();
       const out = [];
+      const bowKey = (rawLabel) => {
+        const toks = norm(rawLabel).split(/\s+/).filter(w => w.length >= 3 && !["для", "под", "при", "или"].includes(w));
+        if (toks.length < 2) return "";
+        const stems = toks.map(w => stemRu(w));
+        return [...new Set(stems)].sort().join("|");
+      };
       for (const item of items) {
         const rawLabel = item.label || item.name || "";
         const wfKey = !item.serviceIntent && BuyerNaming?.canonicalWordformKey
@@ -2967,8 +3124,21 @@
         const key = item.serviceIntent
           ? `svc:${item.id}`
           : `${item.dept}|${wfKey}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const bKey = !item.serviceIntent ? `${item.dept}|bow:${bowKey(rawLabel)}` : "";
+        const matchKey = seen.has(key) ? key : (bKey && !bKey.endsWith("|bow:") && seen.has(bKey) ? bKey : null);
+        if (matchKey !== null) {
+          const prevIdx = seen.get(matchKey);
+          const prev = out[prevIdx];
+          const prevIsFam = prev && prev.kind !== "subgroup" && byId.get(prev.categoryId)?.kind !== "subgroup";
+          const curIsFam = item.kind !== "subgroup" && byId.get(item.categoryId)?.kind !== "subgroup";
+          if ((!prevIsFam && curIsFam) || (prevIsFam === curIsFam && (item.count || 0) > (prev.count || 0))) {
+            out[prevIdx] = item;
+          }
+          continue;
+        }
+        const idx = out.length;
+        seen.set(key, idx);
+        if (bKey && !bKey.endsWith("|bow:")) seen.set(bKey, idx);
         out.push(item);
       }
       return out;
@@ -3287,7 +3457,7 @@
         };
       }
 
-      // TIER 1C: Embedded SKU combined with product name or prefix ("арт 10073940", "Ротбанд 10073940")
+      // TIER 1C: Embedded SKU combined with product name or prefix ("арт 99001234", "Штукатурка 99001234")
       if (parsed.embeddedSkus?.length) {
         const foundSkus = parsed.embeddedSkus.filter(s => Object.prototype.hasOwnProperty.call(exact, s));
         if (foundSkus.length === 1) {

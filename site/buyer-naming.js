@@ -395,7 +395,11 @@
     "Стеновые панели для кухни": ["стеновая панель", "стеновые панели для кухни", "кухонный фартук"],
     "Новогодние ёлки": ["ёлка", "елка", "ёлки", "елки", "новогодняя ёлка", "новогодняя елка", "новогодняя ель", "искусственная ёлка", "искусственная елка", "искусственная ель"],
     "Подставки под ёлку": ["подставка под елку", "подставка под ёлку", "подставка для елки", "подставка для ёлки"],
-    "Ёлочные украшения": ["елочные украшения", "ёлочные украшения", "елочная игрушка", "ёлочная игрушка", "елочный шар", "ёлочный шар", "верхушка на елку", "верхушка на ёлку"],
+    "Ёлочные украшения": ["елочные украшения", "ёлочные украшения", "елочная игрушка", "ёлочная игрушка", "елочный шар", "ёлочный шар", "верхушка на елку", "верхушка на ёлку", "шар", "шары", "декоративные шары", "новогодние шары", "новогодний шар"],
+    "Трубы мебельные": ["труба мебельная", "трубы мебельные", "мебельная труба", "штанга мебельная", "труба для шкафа"],
+    "Трубы и рейлинги для кухни": ["труба для кухни", "рейлинг для кухни", "кухонная труба", "рейлинг кухонный"],
+    "Шланги заливные и сливные": ["заливной шланг", "сливной шланг", "шланг для стиральной машины", "шланг для посудомоечной машины", "подключение стиральной машины", "подключение посудомоечной машины", "шланг заливной", "шланг сливной"],
+    "Патрубки и отводы для стиральных машин": ["патрубок для стиральной машины", "отвод для стиральной машины", "отвод для посудомоечной машины", "подключение стиральной машины", "подключение посудомоечной машины", "адаптер сливной", "патрубок с отводом"],
     "Дед Мороз": ["дед мороз", "фигура дед мороз", "дед мороз под елку", "дед мороз под ёлку"],
     "Снегурочка": ["снегурочка", "фигура снегурочка", "снегурочка под елку"],
     "Новогодние гирлянды": ["гирлянда", "гирлянды", "новогодняя гирлянда"],
@@ -974,19 +978,44 @@
   }
 
   const OFFICIAL_SUBGROUP_SET = new Set(Object.values(OFFICIAL_SUBGROUP_LABELS));
-  const KNOWN_QUALIFIERS_SET = new Set(
-    [...Object.values(SUBGROUP_PURPOSE_QUALIFIERS), ...Object.values(DEPT_PURPOSE_QUALIFIERS)]
-      .map(q => String(q).toLowerCase().replace(/ё/g, "е").trim())
-  );
+  // [masc, fem, neut, plural] agreement forms for plural adjective qualifiers (eliminates broken "Труба (мебельные)").
+  const PLURAL_ADJ_QUALIFIER_FORMS = Object.freeze({
+    "строительные": ["строительный", "строительная", "строительное", "строительные"],
+    "столярные": ["столярный", "столярная", "столярное", "столярные"],
+    "кровельные": ["кровельный", "кровельная", "кровельное", "кровельные"],
+    "фасадные": ["фасадный", "фасадная", "фасадное", "фасадные"],
+    "оконные": ["оконный", "оконная", "оконное", "оконные"],
+    "придверные": ["придверный", "придверная", "придверное", "придверные"],
+    "декоративные": ["декоративный", "декоративная", "декоративное", "декоративные"],
+    "напольные": ["напольный", "напольная", "напольное", "напольные"],
+    "мебельные": ["мебельный", "мебельная", "мебельное", "мебельные"],
+    "хозяйственные": ["хозяйственный", "хозяйственная", "хозяйственное", "хозяйственные"],
+    "малярные": ["малярный", "малярная", "малярное", "малярные"],
+    "уличные": ["уличный", "уличная", "уличное", "уличные"],
+    "технические": ["технический", "техническая", "техническое", "технические"],
+    "функциональные": ["функциональный", "функциональная", "функциональное", "функциональные"],
+    "новогодние и праздничные": ["новогодний и праздничный", "новогодняя и праздничная", "новогоднее и праздничное", "новогодние и праздничные"],
+    "настольные и напольные": ["настольный и напольный", "настольная и напольная", "настольное и напольное", "настольные и напольные"],
+  });
+  const KNOWN_QUALIFIERS_SET = new Set([
+    ...[...Object.values(SUBGROUP_PURPOSE_QUALIFIERS), ...Object.values(DEPT_PURPOSE_QUALIFIERS)]
+      .map(q => String(q).toLowerCase().replace(/ё/g, "е").trim()),
+    ...[...Object.values(PLURAL_ADJ_QUALIFIER_FORMS)].flat()
+      .map(q => String(q).toLowerCase().replace(/ё/g, "е").trim()),
+  ]);
 
   function isForbiddenStub(label, corpusDotAbbrevs) {
     const s = String(label || "").trim();
     if (!s) return true;
     if (ERP_PREFIX_RE.test(s) && /^(?:OUT_|!CR_|!TG_|НП_)/i.test(s)) return true;
-    // Strip curated parenthetical purpose/department qualifier before validating the head label.
+    // Strip curated parenthetical or agreed trailing purpose/department qualifier before validating the head label.
     const qualMatch = /^(.+?)\s+\(([^()]+)\)$/.exec(s);
     if (qualMatch && KNOWN_QUALIFIERS_SET.has(qualMatch[2].toLowerCase().replace(/ё/g, "е").trim())) {
       return isForbiddenStub(qualMatch[1], corpusDotAbbrevs);
+    }
+    const agreedMatch = /^(.+?)\s+([а-яё]+(?:\s+и\s+[а-яё]+)?)$/i.exec(s);
+    if (agreedMatch && KNOWN_QUALIFIERS_SET.has(agreedMatch[2].toLowerCase().replace(/ё/g, "е").trim())) {
+      return isForbiddenStub(agreedMatch[1], corpusDotAbbrevs);
     }
     const low = s.toLowerCase().replace(/ё/g, "е");
     // Known curated buyer concept labels and official taxonomy subgroup labels are never stubs
@@ -1310,7 +1339,7 @@
         if (/подставк/.test(low) && /(?:ель|елк|новог)/.test(low)) return "Подставки под ёлку";
         if (/верхушк/.test(low) && /(?:ель|елк)/.test(low)) return "Ёлочные украшения";
         if (/декораци/.test(low) && /(?:ель|елк)/.test(low)) return "Ёлочные украшения";
-        if (/елочн|^\s*шар\b/.test(low)) return "Ёлочные украшения";
+        if (/елочн|^\s*шар\b|\bшар(?:ы|ов|ик|ики)?\b|декор\S*\s+шар/.test(low) && !/гирлянд|подставк|снегурочк|дед\s+мороз/.test(low)) return "Ёлочные украшения";
         if (/гирлянд/.test(low)) return "Новогодние гирлянды";
         if (/фонар/.test(low)) return "Новогодние декоративные фонари";
         if (/мишур/.test(low)) return "Мишура";
@@ -1380,6 +1409,7 @@
       if (/(?:^|[^а-яa-z0-9])проф/.test(low) && (subgroup === 1020 || subgroup === 1025 || subgroup === 1040)) return "Металлические и алюминиевые профили";
       if (/кронштейн/.test(low) && (subgroup === 1020 || subgroup === 1025)) return "Мебельные и крепёжные кронштейны";
       if (/держател/.test(low) && subgroup === 1025) return "Держатели для мебельных штанг и труб";
+      if (/^труб/.test(low) && (subgroup === 1025 || subgroup === 1040)) return "Трубы мебельные";
       if (/^креп(?:\.|\s|$)/.test(low)) return "Крепления и кронштейны";
     } else if (dept === 4) {
       if (/молоток-гвозд/.test(low)) return "Молотки-гвоздодёры";
@@ -1492,6 +1522,7 @@
       if (/коврик/.test(low)) return "Коврики для кухни";
       if (/сушилк/.test(low)) return "Сушилки для посуды";
       if (/рейлинг/.test(low)) return "Рейлинги для кухни";
+      if (/^труб/.test(low) && subgroup === 1540) return "Трубы и рейлинги для кухни";
       if (/банк[аи]|банок/.test(low) && subgroup === 1540) return "Банки для хранения";
       if (/корзин\S*[-\s]сушк/.test(low)) return "Корзины для сушки посуды (выдвижные)";
       if (/сушил|посудосушит/.test(low) && !/поддон/.test(low)) return "Сушилки для посуды";
@@ -1626,6 +1657,9 @@
       if (subgroup === 825 && /гибк\S*\s*(?:соед|труб)/.test(low)) return "Гофры и гибкие трубы для слива";
       if (/гибк\S*\s+подв/.test(low) && !/набор|кольц|колец|переходник/.test(low)) return "Гибкая подводка для воды";
       if (/газов\S*\s+шланг/.test(low)) return "Газовые шланги";
+      if (/патруб/.test(low) && /(?:стир|посудомо|отвод)/.test(low)) return "Патрубки и отводы для стиральных машин";
+      if (/(?:адаптер\s+сливн|сливн\S*\s+адаптер)/.test(low) && subgroup === 825) return "Патрубки и отводы для стиральных машин";
+      if (/шланг/.test(low) && /(?:стир|посудомо|заливн|сливн)/.test(low)) return "Шланги заливные и сливные";
       if (/корп(?:ус)?/.test(low) && subgroup === 820) return "Корпусы фильтров для воды";
       if (/фильтр/.test(low) && subgroup === 810) return "Фильтры грубой очистки воды (грязевики)";
       if (/фильтр/.test(low) && subgroup === 820) return "Фильтры для питьевой воды";
@@ -1787,6 +1821,9 @@
       if (/лент/.test(low) && (subgroup === 130 || subgroup === 140)) return "Уплотнительные и строительные ленты";
       if (/профил/.test(low) && subgroup === 140) return "Профили для гипсокартона";
       if (/грунт/.test(low) && subgroup === 110) return "Строительные грунтовки";
+      if (/затир/.test(low) && !/пакет/.test(low)) {
+        return (/камн|фасад|облиц/.test(low) || subgroup === 150) ? "Затирка для камня и фасадов" : "Затирка кладочная";
+      }
       if (/кронштейн/.test(low) && subgroup === 120) return "Кронштейны для водосточных желобов";
       if (/пленк/.test(low) && subgroup === 105) return "Армированная и техническая строительная плёнка";
     }
@@ -1826,6 +1863,21 @@
         continue;
       }
       if (isAcceptableSingleWord(tok) && !isGenitivePluralForm(tok)) {
+        // V9.8.5: preserve clean distinguishing post-noun adjective or "для <noun>" purpose clause
+        const nextRaw = parts[i + 1] || "";
+        const nextTok = nextRaw.replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
+        if (nextTok && !/\.$/.test(nextRaw) && !isSkipToken(nextTok, nextRaw, tok)) {
+          if (isBareAdjective(nextTok) && !NON_DISTINGUISHING_ADJ.has(nextTok) && nextTok.length >= 5 && (AMBIGUOUS_SINGLE_WORD_HEADS.has(tok) || /^(?:затирк|подушк|клей|щетк|скреб)/.test(tok))) {
+            return { label: capitalize(`${tok} ${nextTok}`), _genericFallback: true };
+          }
+          if (nextTok === "для" && (AMBIGUOUS_SINGLE_WORD_HEADS.has(tok) || /^(?:затирк|подушк|клей|щетк|скреб)/.test(tok))) {
+            const t2Raw = parts[i + 2] || "";
+            const t2 = t2Raw.replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
+            if (t2 && t2.length >= 3 && !/^\d/.test(t2) && !/\.$/.test(t2Raw) && /^[а-я]+$/.test(t2) && !SYNTH_STOP.has(t2) && !FORBIDDEN_STUB_SET.has(t2)) {
+              return { label: capitalize(`${tok} для ${t2}`), _genericFallback: true };
+            }
+          }
+        }
         return { label: capitalize(tok), _genericFallback: true };
       }
     }
@@ -1850,6 +1902,45 @@
     "органайзер", "решетка",
   ]));
 
+  // Colors, sizes, and generic ERP modifiers that should NOT be promoted into family head titles.
+  const NON_DISTINGUISHING_ADJ = Object.freeze(new Set([
+    "белый", "белая", "белое", "белые", "черный", "черная", "черное", "черные",
+    "серый", "серая", "серое", "серые", "красный", "красная", "красное", "красные",
+    "синий", "синяя", "синее", "синие", "зеленый", "зеленая", "зеленое", "зеленые",
+    "желтый", "желтая", "желтое", "желтые", "коричневый", "коричневая", "коричневое", "коричневые",
+    "бежевый", "бежевая", "бежевое", "бежевые", "оранжевый", "оранжевая", "розовый", "розовая",
+    "фиолетовый", "фиолетовая", "голубой", "голубая", "серебристый", "золотистый", "прозрачный", "прозрачная",
+    "матовый", "матовая", "глянцевый", "глянцевая", "темный", "темная", "светлый", "светлая",
+    "большой", "большая", "малый", "малая", "маленький", "средний", "средняя",
+    "узкий", "широкий", "длинный", "короткий", "высокий", "низкий", "тонкий", "толстый",
+    "новый", "новая", "новое", "старый", "старая", "левый", "левая", "правый", "правая",
+    "прямой", "прямая", "угловой", "угловая", "круглый", "круглая", "квадратный", "квадратная",
+    "прямоугольный", "овальный", "плоский", "гибкий", "жесткий", "мягкий", "твердый",
+    "универсальный", "универсальная", "универсальное", "универсальные",
+    "профессиональный", "профессиональная", "бытовой", "бытовая", "обычный", "обычная",
+    "сменный", "сменная", "запасной", "запасная", "двойной", "двойная", "одинарный",
+    "наборный", "складной", "складная", "регулируемый", "усиленный", "усиленная",
+    "деревянный", "деревянная", "металлический", "металлическая", "пластиковый", "пластиковая",
+    "стальной", "стальная", "алюминиевый", "латунный", "резиновый", "резиновая", "силиконовый",
+  ]));
+
+  function agreeQualifierWithNoun(noun, qual) {
+    const raw = String(noun || "").trim();
+    const qLow = String(qual || "").toLowerCase().replace(/ё/g, "е").trim();
+    const forms = PLURAL_ADJ_QUALIFIER_FORMS[qLow];
+    if (!forms) return `${raw} (${qual})`;
+    const head = raw.toLowerCase().replace(/ё/g, "е").split(/\s+/)[0] || "";
+    const isPlural = PLURAL_WHITELIST_NOUNS.has(head) ||
+      (/(?:ы|и)$/.test(head) && head.length >= 4 && !/(?:жалюзи|такси)$/.test(head));
+    const isFem = !isPlural && (
+      (/[ая]$/.test(head) && !/(?:мужчин|пап|дяд|дедушк|юнош)$/.test(head)) ||
+      /(?:дверь|цепь|сеть|нить|ткань|дрель|смесь|эмаль|шаль|педаль|деталь|панель|ступень|кисть|плоскость|ось)$/.test(head)
+    );
+    const isNeut = !isPlural && !isFem && /[ое]$/.test(head) && head !== "кофе";
+    const agreed = isPlural ? forms[3] : isFem ? forms[1] : isNeut ? forms[2] : forms[0];
+    return `${raw} ${agreed}`;
+  }
+
   function qualifyAmbiguousSingleWord(label, dept, subgroups, extraQualifier = "") {
     const raw = String(label || "").trim();
     if (!raw || /[\s(]/.test(raw)) return raw;
@@ -1864,7 +1955,7 @@
     if (!qual) return raw;
     const qualLow = qual.toLowerCase().replace(/ё/g, "е");
     if (low.includes(qualLow)) return raw;
-    return `${raw} (${qual})`;
+    return agreeQualifierWithNoun(raw, qual);
   }
 
   function inferRoleFromTypeOrLabel(label, dept, subgroup, typeStr = "", subtypeStr = "") {
@@ -1924,7 +2015,7 @@
       if (!qual) return it;
       const qualLow = qual.toLowerCase();
       if (rawLabel.toLowerCase().includes(qualLow)) return it;
-      return { ...it, label: `${rawLabel} (${qual})` };
+      return { ...it, label: agreeQualifierWithNoun(rawLabel, qual) };
     });
   }
 
@@ -2009,6 +2100,17 @@
       if (STEM_GUARD_MAP.has(head)) return STEM_GUARD_MAP.get(head);
       return stemFn ? stemFn(head) : head;
     };
+    const bowStemKey = lbl => {
+      const tokens = String(lbl || "").toLowerCase().replace(/ё/g, "е").replace(/[«»"'(),.:;!?]+/g, " ")
+        .split(/\s+/).filter(w => w.length >= 3 && !SYNTH_STOP.has(w) && !["и", "в", "на", "для", "под", "с", "по", "от", "до"].includes(w));
+      if (tokens.length < 2) return "";
+      const stems = tokens.map(w => {
+        if (Object.prototype.hasOwnProperty.call(IRREGULAR_SINGULAR_KEY, w)) return IRREGULAR_SINGULAR_KEY[w];
+        if (STEM_GUARD_MAP.has(w)) return STEM_GUARD_MAP.get(w);
+        return stemFn ? stemFn(w) : w;
+      });
+      return [...new Set(stems)].sort().join("|");
+    };
     const overlapSub = (a, b) => {
       const sa = a.subgroups || [];
       const sb = b.subgroups || [];
@@ -2027,14 +2129,17 @@
       const curFull = normFull(cur.label || cur.name);
       const curGeneric = isGenericLabel(cur.label || cur.name);
       const curHead = coreHeadStem(cur.label || cur.name);
+      const curBow = bowStemKey(cur.label || cur.name);
       for (let j = i + 1; j < items.length; j++) {
         if (used.has(j)) continue;
         const other = items[j];
         if (!other || other.serviceIntent || other.brandEntity || other.kind === "direction_group") continue;
         const otherFull = normFull(other.label || other.name);
+        const otherBow = bowStemKey(other.label || other.name);
         const exactSamePurpose = !curGeneric && curFull && curFull === otherFull && curFull.split(" ").length >= 3;
+        const sameDeptBow = other.dept === cur.dept && Boolean(curBow) && curBow === otherBow;
         if (other.dept !== cur.dept && !exactSamePurpose) continue;
-        if (!exactSamePurpose) {
+        if (!exactSamePurpose && !sameDeptBow) {
           const otherGeneric = isGenericLabel(other.label || other.name);
           // Never merge two distinct specific concepts!
           if (!curGeneric && !otherGeneric) continue;
@@ -2110,6 +2215,8 @@
     DEPT_PURPOSE_QUALIFIERS,
     SUBGROUP_PURPOSE_QUALIFIERS,
     AMBIGUOUS_SINGLE_WORD_HEADS,
+    NON_DISTINGUISHING_ADJ,
+    agreeQualifierWithNoun,
     qualifyAmbiguousSingleWord,
     inferRoleFromTypeOrLabel,
     BUYER_CONCEPT_ALIASES,
