@@ -327,18 +327,41 @@
 
   // Static buyer concept aliases (no SKUs, no counts, no store-specific data).
   const BUYER_CONCEPT_ALIASES = Object.freeze({
-    "Герметики санитарные (для ванной и кухни)": ["герметик", "герметики", "герметик санитарный", "санитарный герметик", "герметик для ванной", "герметик для душевой", "герметик для кухни", "герметик для сантехники", "герметик от плесени"],
+    "Герметики санитарные (для ванной и кухни)": ["герметик", "герметики", "герметик санитарный", "санитарный герметик", "сантехнический герметик", "герметик сантехнический", "герметик для ванной", "герметик для душевой", "герметик для кухни", "герметик для сантехники", "герметик от плесени"],
     "Герметики акриловые (для швов и окон)": ["герметик", "герметики", "герметик акриловый", "акриловый герметик", "герметик для швов", "герметик для окон"],
     "Герметики силиконовые и универсальные": ["герметик", "герметики", "силиконовый герметик", "герметик силиконовый", "универсальный герметик"],
+    "Герметики силиконовые": ["герметик", "герметики", "силиконовый герметик", "герметик силиконовый"],
+    "Герметики универсальные": ["герметик", "герметики", "универсальный герметик", "герметик универсальный"],
+    "Герметики строительные": ["герметик", "герметики", "строительный герметик", "герметик строительный"],
+    "Герметики резиновые (жидкая резина)": ["герметик", "герметики", "резиновый герметик", "жидкая резина", "герметик спрей"],
+    "Герметики акустические": ["герметик", "герметики", "акустический герметик", "виброакустический герметик"],
     "Герметики термостойкие (для печей и каминов)": ["герметик", "герметики", "термостойкий герметик", "герметик термостойкий", "герметик для печи", "герметик для камина"],
     "Герметики кровельные и фасадные": ["герметик", "герметики", "кровельный герметик", "битумный герметик", "фасадный герметик"],
     "Герметики полиуретановые и гибридные": ["герметик", "герметики", "полиуретановый герметик", "гибридный герметик"],
-    "Герметики для плитки и швов": ["герметик", "герметики", "силиконовый герметик", "герметик для плитки"],
+    "Герметики для плитки и швов": ["герметик", "герметики", "герметик для плитки", "герметик для швов"],
     "Герметики для напольных покрытий и дерева": ["герметик", "герметики", "герметик для ламината", "герметик для пола", "герметик для дерева", "жидкая пробка"],
     "Герметики для дерева и напольных покрытий": ["герметик", "герметики", "герметик для дерева", "герметик для пола", "герметик для ламината"],
     "Герметики строительные и акустические": ["герметик", "герметики", "строительный герметик", "акустический герметик", "виброакустический герметик"],
-    "Герметики резьбовые (анаэробные)": ["герметик", "герметики", "анаэробный герметик", "резьбовой герметик"],
-    "Сушилки для белья": ["сушилка", "сушилки", "сушилка для белья", "напольная сушилка", "настенная сушилка"],
+    "Герметики резьбовые (анаэробные)": ["герметик", "герметики", "анаэробный герметик", "резьбовой герметик", "сантехнический герметик"],
+    "Крестики для плитки": ["крестики для плитки", "крестики для кафельной плитки", "крестики", "дистанционные крестики"],
+    "СВП и клинья для укладки плитки": ["свп", "клинья для плитки", "система выравнивания плитки", "зажимы для плитки"],
+    "Семена газона": ["газон", "семена газона", "газонная трава", "трава газонная", "газонная смесь"],
+    "Газонокосилки": ["газонокосилка", "газонокосилки", "косилка", "газон"],
+    "Электрические розетки": ["розетка", "розетки", "розетка электрическая", "электрическая розетка"],
+    "Щётки и оснастка для УШМ": ["щетка для ушм", "щётка для ушм", "оснастка для ушм", "насадка на болгарку"],
+    "Стойки и кожухи для УШМ": ["стойка для ушм", "кожух для ушм", "стойка для болгарки"],
+    "Оснастка и стойки для дрели": ["стойка для дрели", "оснастка для дрели", "щетка для дрели", "насадка для дрели"],
+    "Оснастка и смазки для перфораторов": ["оснастка для перфоратора", "смазка для перфоратора", "насадка для перфоратора"],
+    "Комплектующие для унитаза": ["комплектующие для унитаза", "прокладка для унитаза", "крепеж для унитаза", "арматура для унитаза"],
+    "Патрубки и манжеты для унитаза": ["патрубок для унитаза", "гофра для унитаза", "манжета для унитаза", "присоединение к унитазу"],
+    "Группы безопасности отопления": ["группа безопасности", "группа безопасности котла", "предохранительная группа"],
+    "Кабель-каналы": ["кабель-канал", "кабель канал", "короб для кабеля", "короб под кабель"],
+    "Переходники для вентиляции": ["переходник для вентиляции", "переходник вентиляционный"],
+    "Краски для плитки": ["краска для плитки", "краска по плитке"],
+    "Лаки и масла для паркета": ["лак для паркета", "масло для паркета", "грунт для паркета"],
+    "Средства для очистки столешниц и раковин": ["спрей для раковин", "средство для раковин", "спрей для столешниц"],
+    "Бордюрные ленты для ванн и раковин": ["бордюрная лента", "бордюр для ванны", "бордюр для раковины"],
+    "Сушилки для белья": ["сушилка", "сушилки", "сушилка для белья", "сушилка для одежды", "напольная сушилка", "настенная сушилка"],
     "Сушилки для посуды": ["сушилка", "сушилки", "сушилка для посуды", "посудосушитель"],
     "Корзины для сушки посуды (выдвижные)": ["сушилка для посуды", "корзина сушка", "корзина-сушка", "корзина для сушки посуды"],
     "Сушилки для рук": ["сушилка для рук", "сушилка"],
@@ -452,6 +475,8 @@
     "стен", "сиден", "сид", "наклад", "компенс", "комп-т", "эл-т", "столеш", "боль",
     "ушилка", "сушил", "розет", "насеч", "блэк", "насад", "маляр", "креп", "полуб",
     "аккум", "монтаж", "универсал", "шайн",
+    "г-да", "г-дафеерверк", "перех-к", "комбин", "вык-тель", "выкл-ль", "герм-к",
+    "суперкл", "предохранит", "гидроиз-я", "гидроизоляц", "унитазу", "раковин", "потолка",
   ]);
 
   // Valid short Russian nouns (<= 6 chars) ending in consonant clusters or short length.
@@ -574,7 +599,7 @@
     "сушилки", "рейлинги", "вытяжки", "духовки", "холодильники", "направляющие",
   ]);
 
-  const ERP_PREFIX_RE = /^(?:\s*(?:OUT(?:_CR\d*)?|AVS_|CR\d+_?|[!_]CR\d*_?|!TG_?|НП_|ПО_|Л_|[!_\s\-./]))+/i;
+  const ERP_PREFIX_RE = /^(?:\s*(?:OUT(?:_CR\d*)?|AVS_|CR\d+_?|[!_]CR\d*_?|!TG_?|НП_|ПО_|Л_|ЛЦ\s+|ПО\s+(?=[А-Яа-яЁё])|[!_\s\-./]))+/i;
 
   const SYNTH_STOP = new Set([
     "для", "под", "над", "без", "при", "или", "это", "все", "его", "она", "они",
@@ -582,6 +607,14 @@
     "красный", "синий", "зеленый", "желтый", "матовый", "глянцевый", "комплект", "набор",
     "универсальный", "универсальная", "с", "со", "в", "на", "из", "к", "от", "по",
     "топ", "хром", "бежевый", "коричневый", "прозрачный", "натуральный",
+    "высота", "ширина", "длина", "глубина", "размер", "цвет", "диаметр", "толщина",
+    "вес", "объем", "тип", "вид", "класс", "серия", "комбинированная", "комбинированный",
+    "предохранительная", "предохранительный",
+  ]);
+
+  // Flat erpAbbrev keys whose expansion depends on department/neighbors and must NEVER run blindly.
+  const CONTEXT_UNSAFE_ERP_ABBREV = new Set([
+    "газон", "св", "хр", "грунт", "подв", "син", "кор", "плит", "мат", "крас",
   ]);
 
   const LEADING_BRAND_TOKENS = new Set([
@@ -651,9 +684,27 @@
     // Universal confirmed Russian DIY/ERP contractions (never fabricate meanings for unknown tokens).
     text = text
       .replace(new RegExp(`${WB}ф\\.?\\s*д\\.?\\s*с\\.?\\s*ш\\.?`, "g"), "фигура декоративная стеклянный шар")
+      .replace(new RegExp(`${WB}г-да(?=\\s|[а-яё]|$)`, "g"), "гирлянда ")
+      .replace(new RegExp(`${WB}перех-к${WE}`, "g"), "переходник")
+      .replace(new RegExp(`${WB}перех\\.?(?=\\s|$)`, "g"), "переходник")
+      .replace(new RegExp(`${WB}(?:вык-тель|выкл-ль)${WE}`, "g"), "выключатель")
+      .replace(new RegExp(`${WB}герм-к${WE}`, "g"), "герметик")
+      .replace(new RegExp(`${WB}суперкл\\.?(?=\\s|$)`, "g"), "суперклей")
+      .replace(new RegExp(`${WB}(?:гидроиз-я|гидроизоляц\\.?)(?=\\s|$)`, "g"), "гидроизоляция")
+      .replace(new RegExp(`${WB}комбин\\.?(?=\\s|$)`, "g"), "комбинированная")
+      .replace(new RegExp(`${WB}предохранит\\.?(?=\\s|$)`, "g"), "предохранительная")
+      .replace(new RegExp(`${WB}присоед\\.?(?=\\s|$)`, "g"), "присоединение")
+      .replace(new RegExp(`${WB}д\\/хр\\.?(?=\\s|$)`, "g"), "для хранения")
+      .replace(new RegExp(`${WB}(?:бок|ниж)\\/подв\\.?`, "g"), dept === 8 ? "подводка" : "$&")
+      .replace(new RegExp(`${WB}п\\/син\\.?(?=\\s|$)`, "g"), "полусинтетическое")
+      .replace(new RegExp(`${WB}св\\.?(?=\\s+(?:дуб|сер|беж|кор|орех|зел|гол|син|бел|ясен|бук))`, "g"), "светлый")
+      .replace(new RegExp(`${WB}св\\.?(?=\\s|$)`, "g"), dept === 13 ? "светильник" : "$&")
+      .replace(new RegExp(`${WB}грунт(?=\\s|$)`, "g"), (dept === 1 || dept === 6 || dept === 11 || dept === 12) ? "грунтовка" : "грунт")
+      .replace(new RegExp(`${WB}крас\\.?(?=\\s|,|$)`, "g"), dept === 11 ? "краска" : (dept === 9 || dept === 12) ? "красный" : "$&")
       .replace(new RegExp(`${WB}сушил\\.?(?=\\s|$)`, "g"), "сушилка")
       .replace(new RegExp(`${WB}д\\/пос(?:уд\\S*)?`, "g"), "для посуды")
       .replace(new RegExp(`${WB}д\\/бел(?:ья|я)?`, "g"), "для белья")
+      .replace(new RegExp(`${WB}д\\/дер(?:ева|ев)?\\.?`, "g"), "для дерева")
       .replace(new RegExp(`${WB}розет(?=\\s|$)`, "g"), "розетка")
       .replace(new RegExp(`${WB}декор\\.?(?=\\s|$)`, "g"), "декоративная")
       .replace(new RegExp(`${WB}рул\\.?\\s*шт\\.?(?=\\s|$)`, "g"), "рулонная штора")
@@ -742,7 +793,7 @@
     if (erpAbbrev && typeof erpAbbrev === "object") {
       text = text.split(/\s+/).map(tok => {
         const clean = tok.replace(/^[^a-zа-я0-9/-]+|[^a-zа-я0-9/-]+$/g, "");
-        if (!clean || FORBIDDEN_STUB_SET.has(clean)) return tok;
+        if (!clean || FORBIDDEN_STUB_SET.has(clean) || CONTEXT_UNSAFE_ERP_ABBREV.has(clean)) return tok;
         return Object.prototype.hasOwnProperty.call(erpAbbrev, clean)
           ? String(erpAbbrev[clean]).split(/\s+/)[0]
           : tok;
@@ -881,14 +932,147 @@
     return scored[0]?.lbl || "";
   }
 
+  const CONSUMABLE_HEAD_RE = /^(?:диск|круги?|сверл[оа]|свёрл[оа]|бур[ы]?|зубил[оа]|пик[аи]|бит[аы]?|полотн[оа]|цеп[ьи]|наждач\S*|шлиф\S*\s+бумаг|щетк[аи]|щётк[аи]|кордщетк[аи]|коронк[аи]|фрез[аы]|смазк[аи]|масл[оа]|пылесбор\S*|меш[оа]к|мешки|электрод[ы]?|леск[аи]|скоб[аы]|свп|клин|клинья)/i;
+  const ACCESSORY_HEAD_RE = /^(?:стойк[аи]|кожух[и]?|тарелк[аи]\s+опорн|насадк[аи]|адаптер[ы]?|переходник[и]?|держател[ьи]?|рукоятк[аи]|кейс[ы]?|кобур[аы]?|патрон[ы]?|рамк[аи]|сиден[ьи]е|сиден[ьи]я|крышк[аи]|поддон[ы]?|подставк[аи]|коврик[и]?|чех[оа]л|заглушк[аи]|крюч[оа]к|кольц[оа]|зажим[ы]?|клипс[аы]|кронштейн[ы]?|креплени[ея]|крепеж|крепёж|присоединени[ея]|отвод[ы]?|гайк[аи]|отражател[ьи]?)/i;
+  const SPARE_PART_HEAD_RE = /^(?:прокладк[аи]|манжет[аы]|арматур[аы]|клапан[ы]?|кнопк[аи]|картридж[и]?|кран-букс[аы]|излив[ы]?|дивертор[ы]?|аэратор[ы]?|бач[оа]к|шин[аы]|ремень|ремни|свеч[аи]|фильтр[ы]?|патруб[оа]к|гофр[аы])/i;
+  const TOOL_COMPAT_RE = /(?:ушм|углошлиф|болгарк|дрел[ьи]|перф(?:оратор)?|шуруп(?:оверт|овёрт)|лобзик|пилу|пилы|пил|фрезер|шлифмашин|пылесос|вытяжк|мойк|компрессор|маск)/i;
+
+  function splitSubjectCompat(expanded) {
+    const commaIdx = expanded.indexOf(",");
+    const beforeComma = commaIdx > 2 ? expanded.slice(0, commaIdx) : expanded;
+    const compMatch = COMPLEMENT_RE.exec(beforeComma);
+    if (compMatch && compMatch.index > 2) {
+      return {
+        subjectPart: beforeComma.slice(0, compMatch.index).trim(),
+        compatPart: beforeComma.slice(compMatch.index).trim(),
+      };
+    }
+    return { subjectPart: beforeComma.trim(), compatPart: "" };
+  }
+
+  /**
+   * Detect the semantic role of a SKU from its subject head (before prepositions) and compatibility phrase.
+   * Returns: "primary" | "accessory" | "consumable" | "spare_part"
+   */
+  function detectSkuRole(rawTitle, dept, subgroup, erpAbbrev) {
+    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
+    const { subjectPart, compatPart } = splitSubjectCompat(expanded);
+    const lowSubj = subjectPart.toLowerCase().replace(/ё/g, "е").trim();
+    const lowAll = expanded.toLowerCase().replace(/ё/g, "е");
+    const tokens = lowSubj.split(/[\s;()]+/).filter(Boolean);
+    const firstWord = tokens.find(t => t.length >= 2 && !/^\d/.test(t) && !SYNTH_STOP.has(t) && !LEADING_BRAND_TOKENS.has(t)) || tokens[0] || "";
+
+    if (dept === 4) {
+      if (CONSUMABLE_HEAD_RE.test(firstWord)) return "consumable";
+      if (/^(?:тарелк)/.test(firstWord) && /опорн|шлиф|ушм|дрел/.test(lowAll)) return "accessory";
+      if (/^ключ/.test(firstWord) && TOOL_COMPAT_RE.test(compatPart || lowAll)) return "accessory";
+      if (ACCESSORY_HEAD_RE.test(firstWord)) return "accessory";
+      if (SPARE_PART_HEAD_RE.test(firstWord) && (TOOL_COMPAT_RE.test(compatPart || lowAll) || subgroup === 430 || subgroup === 440)) return "spare_part";
+      if (/^(?:ушм|болгарк|углошлиф|дрель|дрели|перфоратор|шуруповерт|лобзик|плиткорез|пила|вшм|эшм|лшм)/.test(lowSubj)) {
+        return "primary";
+      }
+      if (TOOL_COMPAT_RE.test(compatPart) && /(?:^|[^а-яa-z0-9])(?:щетк|круг|диск|стойк|кожух|тарелк|насад|ключ|патрон|адапт|переход|рукоят|держат|кейс|смазк|бур|зубил|сверл|бит|гайк|фланц)/.test(lowSubj)) {
+        return CONSUMABLE_HEAD_RE.test(lowSubj) ? "consumable" : "accessory";
+      }
+    }
+    if (dept === 7 && /сиден[ьи]/.test(lowSubj)) return "accessory";
+    if ((dept === 7 || dept === 8) && /присоед|гофр.*унитаз|манжет.*унитаз|прокладк.*унитаз|крепеж.*унитаз|арматур.*бач|клапан.*бач|кнопк.*инстал/.test(lowAll)) {
+      return "spare_part";
+    }
+    if (dept === 6 && /^(?:клин|клинья|свп)/.test(lowSubj)) return "consumable";
+    if (SPARE_PART_HEAD_RE.test(firstWord) && compatPart) return "spare_part";
+    if (ACCESSORY_HEAD_RE.test(firstWord) && compatPart) return "accessory";
+    if (CONSUMABLE_HEAD_RE.test(firstWord) && compatPart) return "consumable";
+    return "primary";
+  }
+
+  function isObliqueCaseNoun(word, prevTok) {
+    const low = String(word || "").toLowerCase().replace(/ё/g, "е");
+    if (!low || low.length < 4) return false;
+    if (/^(?:к|по|от|из|для|без|у|о|об)$/.test(prevTok || "")) return true;
+    return /(?:унитазу|раковин|потолка|ванны|стены|двери|шкафа|пола|трубы|кабеля)$/.test(low);
+  }
+
+  function agreeAdjectiveWithNoun(adj, noun) {
+    const a = String(adj || "").toLowerCase().replace(/ё/g, "е");
+    const n = String(noun || "").toLowerCase().replace(/ё/g, "е");
+    if (!a || !n) return `${adj} ${noun}`.trim();
+    const isFemNoun = /[ая]$/.test(n) && !/(?:мужчин|пап|дяд|дедушк|юнош)$/.test(n);
+    const isNeutNoun = /[ое]$/.test(n) && !/(?:кофе)$/.test(n);
+    if (isFemNoun && /(?:ый|ий|ой)$/.test(a)) {
+      if (/(?:ний|жий|чий|ший|щий)$/.test(a)) return `${a.slice(0, -2)}яя ${n}`;
+      return `${a.slice(0, -2)}ая ${n}`;
+    }
+    if (isNeutNoun && /(?:ый|ий|ой)$/.test(a)) {
+      if (/(?:ний|жий|чий|ший|щий)$/.test(a)) return `${a.slice(0, -2)}ее ${n}`;
+      return `${a.slice(0, -2)}ое ${n}`;
+    }
+    return `${a} ${n}`;
+  }
+
+  /**
+   * Evidence-based SKU-level semantic passport:
+   * { buyerLabel, headNoun, role, purpose, material, compat, conceptId, confidence, evidence }
+   */
+  function classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
+    const cleaned = cleanErpTitle(rawTitle);
+    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
+    const low = expanded.toLowerCase().replace(/ё/g, "е");
+    const lowClean = cleaned.toLowerCase().replace(/ё/g, "е");
+    const { subjectPart, compatPart } = splitSubjectCompat(expanded);
+    const role = detectSkuRole(rawTitle, dept, subgroup, erpAbbrev);
+
+    const make = (buyerLabel, opts = {}) => ({
+      buyerLabel,
+      headNoun: opts.headNoun || (buyerLabel ? buyerLabel.split(/\s+/)[0] : ""),
+      role: opts.role || role || "primary",
+      purpose: opts.purpose || (buyerLabel && buyerLabel.includes("для ") ? buyerLabel.slice(buyerLabel.indexOf("для ")) : ""),
+      material: opts.material || "",
+      compat: opts.compat || compatPart || "",
+      conceptId: opts.conceptId || "",
+      confidence: opts.confidence || "high",
+      evidence: opts.evidence || ["title_rule"],
+    });
+
+    const lbl = classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap);
+    if (!lbl) return make("", { confidence: "low", evidence: ["none"] });
+    const offSub = officialSubgroupLabel(dept, subgroup);
+    const isSubFallback = Boolean(offSub && lbl === offSub);
+    let effRole = role;
+    if (/^(?:Щётки и оснастка|Стойки и кожухи|Оснастка и стойки|Оснастка и смазки|Шлифовальные и отрезные круги|Насадки|Аксессуары|Комплектующие|Патрубки и манжеты|Крепёж для|Держатели|Рамки|Сиденья для|Прокладки|Фильтры для|Картриджи для|Баллоны для|Аккумуляторы для|Светофильтры для|Шины для цепных)/i.test(lbl)) {
+      effRole = /^(?:Шлифовальные|Сверл|Свёрл|Бит|Фрез|Щётки и оснастка|СВП и клинья)/i.test(lbl)
+        ? "consumable"
+        : /^(?:Комплектующие|Патрубки|Прокладки|Картриджи|Кран-букс)/i.test(lbl)
+          ? "spare_part"
+          : "accessory";
+    }
+    let conceptId = "";
+    if (/^Крестики для плитки$/i.test(lbl)) conceptId = "tile_cross";
+    else if (/^Семена газона$/i.test(lbl)) conceptId = "lawn_seeds";
+    else if (/^Газонокосилки$/i.test(lbl)) conceptId = "lawnmower";
+    else if (/^Электрические розетки$/i.test(lbl)) conceptId = "power_socket";
+    else if (/^Болгарки \(УШМ\)$/i.test(lbl)) conceptId = "angle_grinder";
+    else if (/^Дрели$/i.test(lbl)) conceptId = "drill";
+    else if (/^Кабель-каналы$/i.test(lbl)) conceptId = "cable_trunking";
+    else if (/^Сушилки для белья$/i.test(lbl)) conceptId = "laundry_dryer";
+    else if (/^Сушилки для посуды$/i.test(lbl)) conceptId = "dish_dryer";
+    return make(lbl, {
+      role: effRole,
+      conceptId,
+      confidence: isSubFallback ? "low" : "high",
+      evidence: isSubFallback ? ["subgroup_fallback"] : ["title_rule"],
+    });
+  }
+
   /**
    * Derive a clean, buyer-friendly product group name from an actual SKU title + (dept, subgroup).
-   * Never glues the user's query with internal abbreviations. Never invents meanings.
+   * Thin wrapper around classifySkuPassport for full backward compatibility.
    */
   function classifySkuBuyerGroup(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
-    const cleaned = cleanErpTitle(rawTitle);
-    const low = cleaned.toLowerCase().replace(/ё/g, "е");
-    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
+    return classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap).buyerLabel;
+  }
+
+  function classifySkuBuyerGroupCore(rawTitle, cleaned, expanded, low, lowClean, subjectPart, compatPart, role, dept, subgroup, erpAbbrev, brandSet, lemmaMap) {
 
     // Department-aware semantic grouping grounded strictly in actual SKU title content
     if (dept === 3) {
@@ -933,6 +1117,8 @@
       if (/крюк|креплен/.test(low) && subgroup === 310) return "Крепления для кабеля";
       if (/лент/.test(low) && subgroup === 310) return "Ленты электромонтажные";
       if (/рамк/.test(low) && subgroup === 305) return "Рамки для розеток и выключателей";
+      if (/кабель-?\s*канал|(?:^|[^а-яa-z0-9])короб(?=$|[^а-яa-z0-9])/.test(low) && subgroup === 310 && !/коробк|распред/.test(low)) return "Кабель-каналы";
+      if (/переходник/.test(low) && subgroup === 335) return "Переходники для вентиляции";
       if (/решетк/.test(low) && subgroup === 335) return "Вентиляционные решётки";
       if (/фильтр/.test(low) && subgroup === 335) return "Фильтры для вентиляции";
       if (/вентилят/.test(low) && subgroup === 335) return "Вытяжные вентиляторы";
@@ -971,6 +1157,8 @@
         }
       }
       if (/гвоздик/.test(low)) return "Гвоздика (семена и растения)";
+      if (/газонокосилк|косилк/.test(low)) return "Газонокосилки";
+      if (/газон/.test(low)) return "Семена газона";
       if (/гвозд/.test(low)) return "Гвозди для укрывного материала";
       if (/болт/.test(low) && /срезн|шнек/.test(low)) return "Срезные болты для снегоуборщиков";
       if (/каминн\S*\s+ламп/.test(low) && subgroup === 980) return "Каминные лампы (декоративные)";
@@ -993,6 +1181,7 @@
       if (/держател/.test(low) && (subgroup === 910 || subgroup === 975)) return "Держатели и опоры для растений";
       if (/ручк/.test(low) && subgroup === 915) return "Ручки для садовых черенков";
     } else if (dept === 10) {
+      if (/плинтус/.test(low) && subgroup === 1020) return "Крепёж для плинтуса";
       if (/шкаф/.test(low) && /ключ/.test(low)) return "Шкафы для ключей";
       if (/корп(?:ус)?/.test(low) && subgroup === 1005) return "Корпусы замков";
       if (/сантех\S*\s+болт|болт\S*\s+глухар/.test(low) && subgroup === 1020) return "Болты сантехнические (глухари)";
@@ -1053,11 +1242,34 @@
       if (/полукомб/.test(low)) return "Рабочие полукомбинезоны";
       if (/водостойк\S*\s+бумаг|наждачн|шлиф\S*\s+бумаг/.test(low)) return "Шлифовальная и наждачная бумага";
       if (/плиткорез/.test(low)) return "Плиткорезы";
-      if (/шуруповерт|(?:^|[^а-яa-z0-9])шур(?=$|[^а-яa-z0-9])|дрель-шур/.test(low)) return "Шуруповёрты";
-      if (/перфоратор|(?:^|[^а-яa-z0-9])перф(?=$|[^а-яa-z0-9])/.test(low)) return "Перфораторы";
-      if (/(?:^|[^а-яa-z0-9])ушм(?=$|[^а-яa-z0-9])|болгарк/.test(low)) return "Болгарки (УШМ)";
-      if (/лобзик/.test(low)) return "Лобзики";
-      if (/дрель|дрели/.test(low)) return "Дрели";
+      if (/шуруповерт|(?:^|[^а-яa-z0-9])шур(?=$|[^а-яa-z0-9])|дрель-шур/.test(low)) {
+        if (role !== "primary") return "Оснастка для шуруповёртов";
+        return "Шуруповёрты";
+      }
+      if (/перфоратор|(?:^|[^а-яa-z0-9])перф(?=$|[^а-яa-z0-9])/.test(low)) {
+        if (role !== "primary" || /(?:^|[^а-яa-z0-9])(?:насад|смазк|пылесбор|патрон|адапт|переход|кейс|зубил|пик|бур)/.test(subjectPart)) {
+          return "Оснастка и смазки для перфораторов";
+        }
+        return "Перфораторы";
+      }
+      if (/(?:^|[^а-яa-z0-9])ушм(?=$|[^а-яa-z0-9])|болгарк|углошлиф/.test(low)) {
+        if (/(?:^|[^а-яa-z0-9])(?:круг|диск)/.test(subjectPart)) return "Шлифовальные и отрезные круги";
+        if (/(?:^|[^а-яa-z0-9])(?:щетк|насад|тарелк)/.test(subjectPart)) return "Щётки и оснастка для УШМ";
+        if (/(?:^|[^а-яa-z0-9])(?:стойк|кожух|рукоят|ключ|гайк|фланц|адапт|переход)/.test(subjectPart) || role !== "primary") {
+          return "Стойки и кожухи для УШМ";
+        }
+        return "Болгарки (УШМ)";
+      }
+      if (/лобзик/.test(low)) {
+        if (role !== "primary") return "Оснастка для лобзиков";
+        return "Лобзики";
+      }
+      if (/дрель|дрели/.test(low)) {
+        if (role !== "primary" || /(?:^|[^а-яa-z0-9])(?:стойк|щетк|насад|патрон|ключ|адапт|переход|миксер|сверл)/.test(subjectPart)) {
+          return "Оснастка и стойки для дрели";
+        }
+        return "Дрели";
+      }
       if (/насадк\S*-микс/.test(low)) return "Насадки-миксеры";
       if (/^полуб/.test(low) && subgroup === 440) return "Рабочая обувь (полуботинки)";
       if (/^аккум/.test(low) && (subgroup === 420 || subgroup === 425 || subgroup === 435)) return "Аккумуляторы для электроинструмента";
@@ -1191,17 +1403,24 @@
         if (/(?:^|[^а-я])сан(?:\.|\s|$)|санит|ванн|кухн|душев|аквариум|плесен|антигриб/.test(low)) {
           return "Герметики санитарные (для ванной и кухни)";
         }
-        if (/терм|жаро|печ|камин|высокотемп|1200|1500|300/.test(low)) {
+        if (/терм|жаро|печ|камин|высокотемп|1200|1500|\+\s*300|300\s*(?:°|град|с\b|c\b)/.test(low)) {
           return "Герметики термостойкие (для печей и каминов)";
         }
         if (/кров|битум|каучук|фасад/.test(low)) return "Герметики кровельные и фасадные";
-        if (/дерев|паркет|тепл\S*\s+шов|сруб|osb|осб/.test(low)) return "Герметики для дерева и напольных покрытий";
+        if (/дерев|д\/дер|паркет|тепл\S*\s+шов|сруб|osb|осб/.test(low)) return "Герметики для дерева и напольных покрытий";
+        if (/резин|жидк\S*\s+резин/.test(low)) return "Герметики резиновые (жидкая резина)";
         if (/полиур|гибр|(?:^|[^а-я])пу(?:\.|\s|-|$)|ms-?пол|жид\/заплат/.test(low)) {
           return "Герметики полиуретановые и гибридные";
         }
         if (/акрил|(?:^|[^а-я])акр(?:\.|\s|$)/.test(low)) return "Герметики акриловые (для швов и окон)";
-        return "Герметики силиконовые и универсальные";
+        if (/силикон|(?:^|[^а-я])сил(?:\.|\s|$)/.test(low)) return "Герметики силиконовые";
+        if (/унив/.test(low)) return "Герметики универсальные";
+        return "Герметики строительные";
       }
+      if (/^спрей/.test(low) && /раковин|столеш/.test(low)) return "Средства для очистки столешниц и раковин";
+      if (/борд/.test(low) && /ванн|раковин/.test(low)) return "Бордюрные ленты для ванн и раковин";
+      if (/краск/.test(low) && /плитк/.test(low)) return "Краски для плитки";
+      if (/паркет/.test(low) && /(?:лак|масл|грунт|шпатл|шпакл)/.test(low)) return "Лаки и масла для паркета";
       if (/маляр\S*\s+лент|лент\S*\s+маляр/.test(low)) return "Малярная лента";
       if (/лент/.test(low) && (subgroup === 1135 || subgroup === 1140)) return "Клейкие и хозяйственные ленты";
       if (/грунт/.test(low)) return "Грунтовки для стен и покраски";
@@ -1244,6 +1463,10 @@
       if (/(?:средств|ср-во)/.test(low) && /(?:прочист|канализ|септик)/.test(low)) {
         return "Средства для прочистки труб и септиков";
       }
+      if (/предохранительн\S*\s+групп/.test(low)) return "Группы безопасности отопления";
+      if (/(?:присоед\S*\s*(?:к\s*)?унитаз|гофр\S*\s*(?:д\/|для\s*)?унитаз|манжет\S*\s*(?:д\/|для\s*)?унитаз)/.test(low)) {
+        return "Патрубки и манжеты для унитаза";
+      }
       if (/^угол/.test(low) && subgroup === 810) return "Углы и отводы для труб";
     } else if (dept === 7) {
       if (/мочалк/.test(low)) return "Мочалки для ванной";
@@ -1265,15 +1488,16 @@
         if (/биде/.test(low)) return "Смесители для биде";
         return "Смесители для ванной комнаты";
       }
-      if (/сид(?:ен)?\.?\s*д\/ун|сидень\S*\s*(?:для|д\/)\s*унитаз/.test(low)) {
+      if (/сид(?:ен)?\.?\s*д\/ун|сиден[ьи]\S*\s*(?:для|д\/)\s*унитаз/.test(low)) {
         return "Сиденья для унитаза";
       }
       if (/креп(?:еж)?\.?\s*сидень/.test(low)) {
         return "Крепёж для сиденья унитаза";
       }
       if (/унитаз/.test(low)) {
-        if (/сидень|крышк/.test(low)) return "Сиденья для унитаза";
+        if (/сиден[ьи]|крышк/.test(low)) return "Сиденья для унитаза";
         if (/инсталляц/.test(low)) return "Инсталляции для унитаза";
+        if (/прокладк|крепеж|крепёж|арматур|бачок|бачк|клапан|кнопк|гофр|манжет/.test(low)) return "Комплектующие для унитаза";
         return "Унитазы";
       }
       if (/раковин/.test(low)) return "Раковины";
@@ -1291,10 +1515,16 @@
       if (/клей/.test(low)) return "Клей для плитки";
       if (/керамогранит|(?:^|[^а-яa-z0-9])кг(?=$|[^а-яa-z0-9])|(?:^|[^а-яa-z0-9])кер\.?гр/.test(low)) return "Керамогранит";
       if (/мозаик|(?:^|[^а-яa-z0-9])моз\./.test(low)) return "Мозаика";
+      if (/крестик/.test(low)) return "Крестики для плитки";
+      if (/(?:^|[^а-яa-z0-9])свп(?=$|[^а-яa-z0-9])|систем\S*\s+выравн|клинья|клин\s+/.test(low)) return "СВП и клинья для укладки плитки";
       if (/силикон|гермет|герм(?:\.|\s)/.test(low)) {
-        return /(?:санит|(?:^|[^а-я])сан(?:\.|\s|$)|ванн|душев)/.test(low)
-          ? "Герметики санитарные (для ванной и кухни)"
-          : "Герметики для плитки и швов";
+        if (/(?:санит|(?:^|[^а-я])сан(?:\.|\s|$)|ванн|душев)/.test(low)) {
+          return "Герметики санитарные (для ванной и кухни)";
+        }
+        if (/плитк|шов|швов/.test(low)) return "Герметики для плитки и швов";
+        if (/силикон/.test(low)) return "Герметики силиконовые";
+        if (/унив/.test(low)) return "Герметики универсальные";
+        return "Герметики строительные";
       }
       if (/профил/.test(low)) return "Профили и раскладки для плитки";
       if (/(?:средств|ср-во)/.test(low)) return "Средства для очистки плитки и керамогранита";
@@ -1359,7 +1589,11 @@
       if (/сух\S*\s+смес|^смес/.test(low)) return "Сухие смеси";
       if (/пеноплэкс|пеноплекс|утеплит|теплоизол|минват|каменн\S*\s+ват/.test(low)) return "Теплоизоляционные плиты";
       if (/плит/.test(low) && (subgroup === 135 || subgroup === 140)) return "Строительные плиты";
-      if (/(?:гермет|герм(?:\.|\s))/.test(low) && !/лент/.test(low)) return "Герметики строительные и акустические";
+      if (/(?:гермет|герм(?:\.|\s))/.test(low) && !/лент/.test(low)) {
+        if (/акуст|шумо|звуко/.test(low)) return "Герметики акустические";
+        if (/кров|битум|фасад/.test(low)) return "Герметики кровельные и фасадные";
+        return "Герметики строительные";
+      }
       if (/лент/.test(low) && (subgroup === 130 || subgroup === 140)) return "Уплотнительные и строительные ленты";
       if (/профил/.test(low) && subgroup === 140) return "Профили для гипсокартона";
       if (/грунт/.test(low) && subgroup === 110) return "Строительные грунтовки";
@@ -1367,10 +1601,8 @@
       if (/пленк/.test(low) && subgroup === 105) return "Армированная и техническая строительная плёнка";
     }
 
-    // General fallback: extract clean non-brand, non-stub Russian head noun (or <Adj> <Noun>) before complement.
+    // General fallback: extract clean non-brand, non-stub Russian head noun (or agreed <Adj> <Noun>) before comma/complement.
     // Never guess or invent meanings when data is insufficient!
-    const compMatch = COMPLEMENT_RE.exec(expanded);
-    const subjectPart = compMatch && compMatch.index > 2 ? expanded.slice(0, compMatch.index) : expanded;
     const parts = subjectPart.split(/[\s,;()]+/).filter(Boolean);
     const isSkipToken = tok =>
       !tok || tok.length < 3 || /^\d/.test(tok) || SYNTH_STOP.has(tok) ||
@@ -1379,19 +1611,19 @@
 
     for (let i = 0; i < Math.min(parts.length, 4); i++) {
       let tok = parts[i].replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
-      if (isSkipToken(tok)) continue;
+      const prevTok = (parts[i - 1] || "").toLowerCase();
+      if (isSkipToken(tok) || isObliqueCaseNoun(tok, prevTok)) continue;
       if (lemmaMap && Object.prototype.hasOwnProperty.call(lemmaMap, tok)) {
-        const prevTok = (parts[i - 1] || "").toLowerCase();
         if (/^(?:наб|набор|к-т|комплект)/.test(prevTok)) {
           tok = String(lemmaMap[tok]).toLowerCase();
         }
       }
-      // If bare adjective, pair with the next valid noun (e.g. "Дренажный насос"); otherwise skip it.
+      // If bare adjective, pair with the next valid noun with gender agreement (e.g. "Цементная штукатурка").
       if (isBareAdjective(tok)) {
         const nextTok = (parts[i + 1] || "").replace(/^[^a-zа-я0-9-]+|[^a-zа-я0-9-]+$/g, "");
-        if (nextTok && !isSkipToken(nextTok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
+        if (nextTok && !isSkipToken(nextTok) && !isObliqueCaseNoun(nextTok, tok) && isAcceptableSingleWord(nextTok) && !isGenitivePluralForm(nextTok)) {
           if (tok === "крепежный" && /[яиаы]$/.test(nextTok)) continue;
-          return capitalize(`${tok} ${nextTok}`);
+          return capitalize(agreeAdjectiveWithNoun(tok, nextTok));
         }
         continue;
       }
@@ -1437,27 +1669,34 @@
   }
 
   /**
-   * Synthesize a semantic passport for a product family strictly from its actual SKUs:
-   * { buyerLabel, concept, purpose, aliases, confidence, buckets }
+   * Synthesize a semantic passport for a product family strictly from its actual SKU passports:
+   * { buyerLabel, concept, purpose, role, conceptId, aliases, confidence, evidence, buckets }
    */
   function synthesizeFamilyPassport(skuRows, dept, erpAbbrev, brandSet, lemmaMap) {
     if (!Array.isArray(skuRows) || !skuRows.length) {
-      return { buyerLabel: "", concept: "", purpose: "", aliases: [], confidence: "low", buckets: [] };
+      return { buyerLabel: "", concept: "", purpose: "", role: "primary", conceptId: "", aliases: [], confidence: "low", evidence: [], buckets: [] };
     }
     const bucketsMap = new Map();
     let total = 0;
     for (const row of skuRows) {
       total++;
-      const lbl = classifySkuBuyerGroup(row.title, dept, row.subgroup, erpAbbrev, brandSet, lemmaMap);
+      const p = classifySkuPassport(row.title, dept, row.subgroup, erpAbbrev, brandSet, lemmaMap);
+      const lbl = p.buyerLabel;
       if (!lbl || isForbiddenStub(lbl)) continue;
-      if (!bucketsMap.has(lbl)) bucketsMap.set(lbl, { label: lbl, skus: [], subgroups: new Set() });
+      if (!bucketsMap.has(lbl)) {
+        bucketsMap.set(lbl, { label: lbl, role: p.role, conceptId: p.conceptId, evidence: new Set(), skus: [], subgroups: new Set() });
+      }
       const b = bucketsMap.get(lbl);
       if (row.sku !== undefined) b.skus.push(row.sku);
       if (row.subgroup !== undefined && row.subgroup !== null) b.subgroups.add(row.subgroup);
+      for (const ev of p.evidence || []) b.evidence.add(ev);
     }
     const buckets = [...bucketsMap.values()]
       .map(b => ({
         label: b.label,
+        role: b.role || "primary",
+        conceptId: b.conceptId || "",
+        evidence: [...b.evidence],
         skus: b.skus,
         count: b.skus.length,
         share: total ? b.skus.length / total : 0,
@@ -1467,7 +1706,7 @@
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "ru"));
     const top = buckets[0];
     if (!top) {
-      return { buyerLabel: "", concept: "", purpose: "", aliases: [], confidence: "low", buckets: [] };
+      return { buyerLabel: "", concept: "", purpose: "", role: "primary", conceptId: "", aliases: [], confidence: "low", evidence: [], buckets: [] };
     }
     const offSub = top.subgroups.length === 1 ? officialSubgroupLabel(dept, top.subgroups[0]) : "";
     const isFallbackOnly = offSub && top.label === offSub;
@@ -1478,8 +1717,11 @@
       buyerLabel: top.label,
       concept,
       purpose,
+      role: top.role,
+      conceptId: top.conceptId,
       aliases: top.aliases,
       confidence,
+      evidence: top.evidence,
       buckets,
     };
   }
@@ -1557,10 +1799,11 @@
               ...keeper,
               count: (keeper.count || 0) + (donor.count || 0),
               subgroups: [...new Set([...(keeper.subgroups || []), ...(donor.subgroups || [])])].sort((a, b) => a - b),
-              locations: [...new Map([...(keeper.locations || []), ...(donor.locations || [])].map(l => [`${l.floor}:${l.aisle}`, l])).values()],
-              otherLocations: [...new Map([...(keeper.otherLocations || []), ...(donor.otherLocations || [])].map(l => [`${l.floor}:${l.aisle}`, l])).values()],
-              peripheryLocations: [...new Map([...(keeper.peripheryLocations || []), ...(donor.peripheryLocations || [])].map(l => [l.zone, l])).values()],
-              expoLocations: [...new Map([...(keeper.expoLocations || []), ...(donor.expoLocations || [])].map(l => [l.key, l])).values()],
+              locations: [...new Map([...(keeper.locations || []).map(l => ({ ...l, dept: l.dept ?? keeper.dept })), ...(donor.locations || []).map(l => ({ ...l, dept: l.dept ?? donor.dept }))].map(l => [`${l.dept}:${l.floor}:${l.aisle}`, l])).values()],
+              otherLocations: [...new Map([...(keeper.otherLocations || []).map(l => ({ ...l, dept: l.dept ?? keeper.dept })), ...(donor.otherLocations || []).map(l => ({ ...l, dept: l.dept ?? donor.dept }))].map(l => [`${l.dept}:${l.floor}:${l.aisle}`, l])).values()],
+              peripheryLocations: [...new Map([...(keeper.peripheryLocations || []).map(l => ({ ...l, dept: l.dept ?? keeper.dept })), ...(donor.peripheryLocations || []).map(l => ({ ...l, dept: l.dept ?? donor.dept }))].map(l => [`${l.dept}:${l.zone}`, l])).values()],
+              expoLocations: [...new Map([...(keeper.expoLocations || []).map(l => ({ ...l, dept: l.dept ?? keeper.dept })), ...(donor.expoLocations || []).map(l => ({ ...l, dept: l.dept ?? donor.dept }))].map(l => [`${l.dept}:${l.key}`, l])).values()],
+              ...(keeper.dept !== donor.dept ? { extraDepts: [...new Set([...(keeper.extraDepts || []), donor.dept])] } : {}),
             };
         used.add(j);
       }
@@ -1611,7 +1854,10 @@
     isGenitivePluralForm,
     canonicalWordformKey,
     choosePreferredWordform,
+    CONTEXT_UNSAFE_ERP_ABBREV,
     officialSubgroupLabel,
+    detectSkuRole,
+    classifySkuPassport,
     classifySkuBuyerGroup,
     synthesizeFamilyPassport,
     disambiguateDirections,

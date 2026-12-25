@@ -425,7 +425,7 @@
 
   function create(categories, exact = {}, skuSubgroups = {}, mapIndex = {}, periphery = null, exposition = null, legacyLexicon = null, lexiconV95 = null, initialServices = [], searchFamilyBySku = null, familiesBySku = null) {
     const departments = mapIndex.departments || {};
-    const lexData = lexiconV95 && (lexiconV95.terms || lexiconV95.abbreviations || lexiconV95.erpAbbrev || lexiconV95.lemmaMap) ? lexiconV95 : null;
+    const lexData = lexiconV95 && (lexiconV95.terms || lexiconV95.conceptTerms || lexiconV95.abbreviations || lexiconV95.erpAbbrev || lexiconV95.lemmaMap) ? lexiconV95 : null;
     const lemmaMap = lexData?.lemmaMap || {};
     const abbreviations = lexData?.abbreviations || {};
     const erpAbbrev = lexData?.erpAbbrev || {};
@@ -540,6 +540,22 @@
       "цвет", "цвета", "форма", "формы", "материал", "товар", "товары", "аксессуар", "аксессуары",
     ]);
 
+    // Keep navigation.key strictly aligned with locations[0] (top ranked confirmed aisle).
+    function alignNavigationWithLocations(locations, peripheryLocations, expoLocations, fallbackNav) {
+      if (Array.isArray(locations) && locations.length > 0 && locations[0].aisle !== undefined && locations[0].aisle !== null) {
+        const top = locations[0];
+        const key = `K:${top.aisle}:${top.floor === undefined || top.floor === null ? "null" : top.floor}`;
+        return { ...(fallbackNav && fallbackNav.kind === "K" && fallbackNav.key === key ? fallbackNav : {}), kind: "K", key };
+      }
+      if (Array.isArray(peripheryLocations) && peripheryLocations.length > 0 && peripheryLocations[0].zone) {
+        return { kind: "P", key: `P:${peripheryLocations[0].zone}` };
+      }
+      if (Array.isArray(expoLocations) && expoLocations.length > 0 && expoLocations[0].key) {
+        return { kind: "expo", key: expoLocations[0].key };
+      }
+      return fallbackNav || { kind: "none", key: null };
+    }
+
     // Enrich categories with periphery/expo metadata if provided separately
     let enrichedCats = categories;
     if (periphery?.byGroup) {
@@ -548,6 +564,12 @@
     if (exposition?.byGroup) {
       enrichedCats = enrichedCats.map(c => ({ ...c, ...exposition.byGroup[c.id] }));
     }
+    // Enforce navigation.key == locations[0] invariant on every incoming category (fixes LOCAL 11 mismatches too).
+    enrichedCats = enrichedCats.map(c => {
+      if (!c || (c.kind !== "family" && c.kind !== "scoped_family" && c.kind !== "subgroup")) return c;
+      const alignedNav = alignNavigationWithLocations(c.locations, c.peripheryLocations, c.expoLocations, c.navigation);
+      return alignedNav && alignedNav.key !== c.navigation?.key ? { ...c, navigation: alignedNav } : c;
+    });
 
     const byId = new Map(enrichedCats.map(c => [c.id, c]));
     const subgroupByDeptCode = new Map();
@@ -747,9 +769,9 @@
         }
         const rows = skus.map(sku => ({ sku, title: exact[sku][0], subgroup: skuSubgroups[sku] }));
         const passport = BuyerNaming.synthesizeFamilyPassport(rows, c.dept, erpAbbrev, knownBrands, lemmaMap);
-        const viableBuckets = (passport.buckets || []).filter(b => b.count >= 3 && b.label && !BuyerNaming.isForbiddenStub(b.label));
+        const viableBuckets = (passport.buckets || []).filter(b => b.count >= 1 && b.label && !BuyerNaming.isForbiddenStub(b.label));
         const coveredCount = viableBuckets.reduce((acc, b) => acc + b.count, 0);
-        // Case A: split broad mixed-purpose family into distinct purpose sub-families
+        // Case A: split broad mixed-purpose family into distinct purpose sub-families (preserve rare >=1 SKU buckets)
         if (isSplittable && viableBuckets.length >= 2 && coveredCount >= skus.length * 0.55) {
           const subIds = [];
           for (let bi = 0; bi < viableBuckets.length; bi++) {
@@ -768,10 +790,14 @@
               }
               navs.push(navForSku(sku, exact[sku]));
             }
+            const subPeriphery = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b2) => b2.count - a.count);
+            const subExpo = [...eCounts.values()].sort((a, b2) => b2.count - a.count);
             const subCat = {
               ...c,
               id: subId,
               label: b.label,
+              role: b.role || "primary",
+              lowVolume: b.skus.length < 3,
               aliases: [...new Set([c.label.toLowerCase(), ...(c.aliases || []), ...(b.aliases || [])])],
               subgroups: b.subgroups.length ? b.subgroups.sort((a, b2) => a - b2) : c.subgroups,
               count: b.skus.length,
@@ -780,12 +806,12 @@
               inStockShare: b.skus.length ? +(inStock / b.skus.length).toFixed(4) : 0,
               locations: distRes.locations,
               otherLocations: distRes.otherLocations,
-              peripheryLocations: [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b2) => b2.count - a.count),
-              expoLocations: [...eCounts.values()].sort((a, b2) => b2.count - a.count),
+              peripheryLocations: subPeriphery,
+              expoLocations: subExpo,
               primary: distRes.primary,
-              navigation: chooseGroupNavigation(navs),
+              navigation: alignNavigationWithLocations(distRes.locations, subPeriphery, subExpo, chooseGroupNavigation(navs)),
               skuIds: b.skus,
-              passport: { concept: b.label.split(/\s+/)[0], purpose: b.label, confidence: "high", parentFamilyId: c.id },
+              passport: { concept: b.label.split(/\s+/)[0], purpose: b.label, role: b.role || "primary", evidence: b.evidence || [], confidence: "high", parentFamilyId: c.id },
             };
             splitFamSkusOverride.set(subId, b.skus);
             nextCats.push(subCat);
@@ -870,6 +896,50 @@
     }
     if (lexData?.terms) {
       for (const [term, entry] of Object.entries(lexData.terms)) addDictEntry(term, entry);
+    }
+    // Portable concept-based synonym terms (zero store hash IDs, works identically in LOCAL and ?test=1 XLSX mode).
+    if (lexData?.conceptTerms && typeof lexData.conceptTerms === "object") {
+      for (const [phrase, spec] of Object.entries(lexData.conceptTerms)) {
+        if (!spec || typeof spec !== "object") continue;
+        const allowDepts = Array.isArray(spec.depts) && spec.depts.length ? new Set(spec.depts) : null;
+        const labelSet = new Set((spec.labels || []).map(l => norm(l)));
+        const conceptSet = new Set((spec.conceptIds || []).map(x => String(x)));
+        const matchedCats = enrichedCats
+          .filter(c => (c.count || 0) > 0 &&
+            (!allowDepts || allowDepts.has(c.dept)) &&
+            ((conceptSet.size && c.conceptId && conceptSet.has(c.conceptId)) ||
+              (labelSet.size && (labelSet.has(norm(c.label)) || (c.aliases || []).some(a => labelSet.has(norm(a)))))))
+          .sort((a, b) => (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) || (b.count || 0) - (a.count || 0));
+        const famOnly = matchedCats.filter(c => c.kind !== "subgroup");
+        const matchedIds = (famOnly.length ? famOnly : matchedCats).map(c => c.id);
+        if (matchedIds.length) {
+          addDictEntry(phrase, { ids: matchedIds, kind: spec.kind || "synonym" });
+        }
+      }
+    }
+    // Always register core cross-mode synonym fixes for LOCAL & TEST-XLSX (even if generic lexicon omits them).
+    const PORTABLE_CORE_TERMS = [
+      ["сантехнический герметик", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
+      ["герметик сантехнический", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
+      ["стяжки для кабеля", [3], ["хомут кабельный", "стяжки и хомуты"]],
+      ["стяжка для кабеля", [3], ["хомут кабельный", "стяжки и хомуты"]],
+    ];
+    for (const [phrase, depts, labels] of PORTABLE_CORE_TERMS) {
+      const allowDepts = new Set(depts);
+      const labelSet = new Set(labels);
+      const portCats = enrichedCats
+        .filter(c => (c.count || 0) > 0 && allowDepts.has(c.dept) &&
+          (labelSet.has(norm(c.label)) || (c.aliases || []).some(a => labelSet.has(norm(a)))))
+        .sort((a, b) => (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) || (b.count || 0) - (a.count || 0));
+      const portFam = portCats.filter(c => c.kind !== "subgroup");
+      const ids = (portFam.length ? portFam : portCats).map(c => c.id);
+      if (ids.length) {
+        dictExact.set(norm(phrase), { ids, kind: "synonym", serviceOverlap: false });
+        const sk = stemKey(norm(phrase));
+        if (sk.length >= 2) {
+          dictStem.set(sk, [...ids]);
+        }
+      }
     }
     const floorTypes = new Set(["Наливной пол", "Тёплый пол", "Ламинат", "Линолеум", "Плитка напольная"]);
     addDictEntry("пол", { kind: "broad", ids: enrichedCats.filter(c => c.kind === "family" && floorTypes.has(c.label)).map(c => c.id) });
@@ -1693,7 +1763,8 @@
     // Multi-signal ranking score for a category/subgroup item.
     function scoreCategory(c, relevance, isFull, isFamilyPreferred, queryNorm = "") {
       const genericPenalty = isGenericLabel(c.label) ? 0.8 : 0;
-      const accessoryPenalty = isAccessoryCategory(c, queryNorm) ? 1.4 : 0;
+      const roleIsAccessory = c.role === "accessory" || c.role === "consumable" || c.role === "spare_part";
+      const accessoryPenalty = isAccessoryCategory(c, queryNorm) ? 1.4 : (roleIsAccessory && !isAccessoryCategory({ label: queryNorm }, "") ? 2.2 : 0);
       const addrScore = hasConfirmedK(c)
         ? 1.8
         : hasAnyAddr(c)
@@ -1707,12 +1778,13 @@
         if (inStockCount === 0) stockScore = -0.8;
         else stockScore = 0.8 * inStockShare + 0.1 * Math.log1p(inStockCount);
       }
+      const coreScore = hasAnyAddr(c) && typeof c.coreShare === "number" ? 0.35 * c.coreShare : 0;
       const specScore = isFamilyPreferred
         ? (c.kind === "subgroup" ? -0.55 : c.kind === "scoped_family" ? 0.1 : 0.45)
         : (c.kind === "subgroup" ? 0.4 : 0.0);
       // Gentle capped assortment volume signal so core 30-100 SKU directions lead tiny 2-3 SKU niche ones
       const volumeScore = hasAnyAddr(c) ? Math.min(1.8, 0.35 * Math.log1p(totalCount)) : 0;
-      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + volumeScore - genericPenalty - accessoryPenalty + (isFull ? 1.5 : 0);
+      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + volumeScore - genericPenalty - accessoryPenalty + (isFull ? 1.5 : 0);
     }
 
     function resolveDepartmentIds(term) {
@@ -1858,6 +1930,8 @@
         const otherLocations = aisleDist.otherLocations;
         const primary = aisleDist.primary;
         const id = `title:${parent.id}:${encodeURIComponent(norm(titleLabel))}:${encodeURIComponent(norm(queryLabel))}`;
+        const dynPeriphery = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
+        const dynExpo = [...eCounts.values()].sort((a, b) => b.count - a.count);
         const c = {
           kind: "catalog_match",
           id,
@@ -1868,17 +1942,18 @@
           department: parent.department,
           parents: parent.parents,
           subgroups: subList,
+          role: parent.role || "primary",
           count: rows.length,
           located,
           inStockCount: inStock,
           inStockShare: rows.length ? +(inStock / rows.length).toFixed(4) : 0,
           locations: finalVis,
           otherLocations,
-          peripheryLocations: [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count),
-          expoLocations: [...eCounts.values()].sort((a, b) => b.count - a.count),
+          peripheryLocations: dynPeriphery,
+          expoLocations: dynExpo,
           signLocations: [],
           primary,
-          navigation: chooseGroupNavigation(navs),
+          navigation: alignNavigationWithLocations(finalVis, dynPeriphery, dynExpo, chooseGroupNavigation(navs)),
           skuIds: rows.map(r => r.sku),
           sampleProducts: rows.slice(0, 3).map(r => makeProduct(r.sku, r.e)),
         };
@@ -2207,20 +2282,26 @@
         const mergedSkuIds = [...new Set([...(keeper.skuIds || []), ...(donor.skuIds || [])])];
         const useSkuDist = mergedSkuIds.length > 0 && keeper.dept === donor.dept;
         const distRes = useSkuDist ? aggregateAisleDistribution(mergedSkuIds, keeper.dept, keeper.label) : null;
-        const uniq = (field, idFn) => [...new Map([...(keeper[field] || []), ...(donor[field] || [])].map(l => [idFn(l), l])).values()];
+        const tag = (arr, d) => (arr || []).map(l => ({ ...l, dept: l.dept ?? d }));
+        const uniq = (field, idFn) => [...new Map([...tag(keeper[field], keeper.dept), ...tag(donor[field], donor.dept)].map(l => [idFn(l), l])).values()];
+        const mergedLocations = distRes?.locations?.length ? tag(distRes.locations, keeper.dept) : uniq("locations", l => `${l.dept}:${l.floor}:${l.aisle}`);
+        const mergedOther = distRes?.otherLocations ? tag(distRes.otherLocations, keeper.dept) : uniq("otherLocations", l => `${l.dept}:${l.floor}:${l.aisle}`);
+        const mergedPeriphery = uniq("peripheryLocations", l => `${l.dept}:${l.zone}`);
+        const mergedExpo = uniq("expoLocations", l => `${l.dept}:${l.key}`);
         const mergedNavs = mergedSkuIds.length ? mergedSkuIds.map(s => navForSku(s, exact[s])).filter(Boolean) : [];
         return {
           ...keeper,
           count: useSkuDist ? mergedSkuIds.length : ((keeper.count || 0) + (donor.count || 0)),
           located: distRes ? distRes.located : ((keeper.located || 0) + (donor.located || 0)),
           subgroups: [...new Set([...(keeper.subgroups || []), ...(donor.subgroups || [])])].sort((a, b) => a - b),
-          locations: distRes?.locations?.length ? distRes.locations : uniq("locations", l => `${l.floor}:${l.aisle}`),
-          otherLocations: distRes?.otherLocations ?? uniq("otherLocations", l => `${l.floor}:${l.aisle}`),
-          peripheryLocations: uniq("peripheryLocations", l => l.zone),
-          expoLocations: uniq("expoLocations", l => l.key),
+          locations: mergedLocations,
+          otherLocations: mergedOther,
+          peripheryLocations: mergedPeriphery,
+          expoLocations: mergedExpo,
           skuIds: mergedSkuIds.length ? mergedSkuIds : (keeper.skuIds || undefined),
-          navigation: mergedNavs.length ? chooseGroupNavigation(mergedNavs) : keeper.navigation,
+          navigation: alignNavigationWithLocations(mergedLocations, mergedPeriphery, mergedExpo, mergedNavs.length ? chooseGroupNavigation(mergedNavs) : keeper.navigation),
           sampleProducts: [...(keeper.sampleProducts || []), ...(donor.sampleProducts || [])].slice(0, 3),
+          ...(keeper.dept !== donor.dept ? { extraDepts: [...new Set([...(keeper.extraDepts || []), donor.dept])] } : {}),
         };
       };
       const merged = BuyerNaming?.mergeSemanticDuplicates
@@ -2477,7 +2558,21 @@
             upsert(e.item.id, 11.2 + volBoost, false, "cat_prefix");
             if ((e.item.count || 0) >= 15) hasStrongPrefix = true;
           } else if (startsWord) {
-            upsert(e.item.id, 8.6, false, "cat_word_prefix");
+            // If the prefix matches the primary subject noun after a leading adjective
+            // (e.g. "Электрические розетки" for "розетка" or "розет"), score it alongside
+            // phrase-start matches so core assortment beats tiny decorative groups.
+            const firstTok = e.words[0] || "";
+            const secondTok = e.words[1] || "";
+            const isAdjHeadMatch = firstTok && secondTok && secondTok.startsWith(qNorm) &&
+              Boolean(BuyerNaming?.isBareAdjective?.(firstTok)) &&
+              (e.item.role !== "accessory" && e.item.role !== "consumable" && e.item.role !== "spare_part");
+            if (isAdjHeadMatch) {
+              const volBoost = Math.min(2.2, 0.35 * Math.log1p(e.item.located || e.item.count || 0));
+              upsert(e.item.id, 11.2 + volBoost, false, "cat_prefix");
+              if ((e.item.count || 0) >= 15) hasStrongPrefix = true;
+            } else {
+              upsert(e.item.id, 8.6, false, "cat_word_prefix");
+            }
           }
         }
       }
@@ -2687,7 +2782,7 @@
         const allSpecific = children.length <= 6 && children.every(item =>
           String(item.label || "").trim().split(/\s+/).length >= 3
         );
-        const allConcreteSameHead = children.length <= 4 && children.every(item => item.kind !== "subgroup") && (() => {
+        const allConcreteSameHead = children.every(item => item.kind !== "subgroup") && (() => {
           const heads = children.map(item => {
             const parts = norm(item.label || "").split(/[\s-]+/).filter(Boolean);
             return parts.map(processTerm).filter(Boolean);
@@ -3752,7 +3847,14 @@
           const exactWordInTitles = !isSingleWord || skuHits.slice(0, 10).some(r =>
             tokens(cleanTitleForIndex(exact[r.id]?.[0] || "")).includes(qNorm)
           );
-          if (!(isSingleWord && skuHits.length <= 3 && !exactWordInTitles && svcMatch.fuzzy.length)) {
+          // When query has a purpose preposition (e.g. "плитка для ванной"), never surface
+          // a sku_direct hit whose primary subject is a different product (e.g. paint FOR tile).
+          if (relation.test(parsed.searchText) && subject) {
+            const subjOnly = skuHits.filter(r => titleHeads.get(r.id) === subject || classifySkuRelation(r.id, subject, subjectFamilies) <= 2);
+            if (!subjOnly.length) skuHits = [];
+            else skuHits = subjOnly;
+          }
+          if (skuHits.length > 0 && !(isSingleWord && skuHits.length <= 3 && !exactWordInTitles && svcMatch.fuzzy.length)) {
             if (skuHits.length <= 3) {
               const prods = skuHits.map(r => makeProduct(r.id, exact[r.id]));
               return { type: "products", total: prods.length, items: prods.slice(0, limit), matchTier: repSem.changed ? "sku_transposed_direct" : "sku_direct" };
@@ -3799,8 +3901,21 @@
         const named = relation.test(parsed.searchText) ? candidates.filter(({ c }) =>
           c.kind !== "subgroup" && stemKey(c.label) === subject) : [];
         const headCats = named.length ? named : candidates;
-        if (headCats.length) {
-          const items = dedupItems(headCats.map(x => stripItem(x.c)));
+        // Guard against dropping critical semantic modifiers / idioms in head-OR fallback
+        const criticalGuard =
+          /(?:^|\s)жидк\S*\s+гвозд/i.test(parsed.searchText) ||
+          /(?:^|\s)варочн\S*\s+(?:поверхност|панел)/i.test(parsed.searchText) ||
+          /(?:^|\s)плитк\S*\s+для\s+ванн/i.test(parsed.searchText);
+        const guardedHeadCats = criticalGuard ? [] : (
+          /телевиз|\btv\b|\bтв\b/i.test(parsed.searchText) && /розетк/i.test(parsed.searchText)
+            ? (() => {
+                const tvExact = headCats.filter(({ c }) => /(?:^|[^а-яa-z0-9])(?:тв|tv)(?=$|[^а-яa-z0-9])|телевиз/i.test(c.label || ""));
+                return tvExact.length ? tvExact : headCats.filter(({ c }) => /интернет/i.test(c.label || ""));
+              })()
+            : headCats
+        );
+        if (guardedHeadCats.length) {
+          const items = dedupItems(guardedHeadCats.map(x => stripItem(x.c)));
           return {
             type: "suggestions",
             total: items.length,
@@ -4089,6 +4204,17 @@
       // Partial recovery requires a confirmed noun in the catalog or in the primary title.
       // Keep parameter/purpose relaxation visible and leave truly unsupported queries empty.
       if (parsed.semanticTokens.length >= 2 && !parsed.constraints.some(spec => spec.kind === "brand")) {
+        // Never fall back from an idiom ("жидкие гвозди") to unrelated literal head ("гвозди строительные").
+        if (/(?:^|\s)жидк\S*\s+гвозд/i.test(parsed.searchText)) {
+          const glueCats = enrichedCats.filter(c => (c.count || 0) > 0 && c.dept === 11 &&
+            /клей\s+монтажный|клей\s+универсальный|^клеи$/i.test(c.label || ""));
+          if (glueCats.length) {
+            const items = dedupItems(glueCats.map(stripItem)).slice(0, limit);
+            return { type: "suggestions", total: items.length, items, matchTier: "catalog_direct" };
+          }
+          return { type: "suggestions", total: 0, items: [], matchTier: "none",
+            notice: "Уточните запрос: монтажный клей («жидкие гвозди») находится в отделе «Краски»." };
+        }
         const head = subjectOf(parsed.searchText, parsed.semanticTokens);
         const word = parsed.semanticTokens.find(token => processTerm(token) === head);
         const subjectFamilies = word ? familiesForSubject(word, head) : new Set();

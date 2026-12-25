@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=979",
-  "./buyer-naming.js?v=979",
-  "./search-v95.js?v=979",
-  "./test-catalog-xlsx.js?v=979"
+  "./query-parser.js?v=980",
+  "./buyer-naming.js?v=980",
+  "./search-v95.js?v=980",
+  "./test-catalog-xlsx.js?v=980"
 );
 
 let engine;
@@ -41,7 +41,7 @@ async function getDefaultStoreRegistry() {
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
   try {
-    const resp = await fetch("./lexicon-generic.json?v=974-test3", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./lexicon-generic.json?v=980", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) genericLexicon = await resp.json();
   } catch {
     genericLexicon = null;

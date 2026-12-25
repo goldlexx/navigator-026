@@ -627,6 +627,7 @@
     const positive = new Map();
     const unknown = new Map();
     const reservePositive = new Set();
+    const coreSkus = new Set();
     const warehouse = new Set();
     const theoretical = new Set();
     const locations = Object.create(null);
@@ -682,7 +683,7 @@
       rowCount++;
 
       const row = columns.map(i => (i !== null ? values[i] : null));
-      const [storeNo, dept, subgroup, rawSku, rawName, , , address, cap, shelf, stock, cpq, addrType, alleyType, expoFlag, skuOnAddr] = row;
+      const [storeNo, dept, subgroup, rawSku, rawName, rawGamma, rawTop, address, cap, shelf, stock, cpq, addrType, alleyType, expoFlag, skuOnAddr] = row;
 
       if (typeof storeNo !== "number" || !Number.isInteger(storeNo) || storeNo !== 26) {
         throw new Error(`Строка ${line}. Выгрузка содержит запись другого магазина`);
@@ -720,6 +721,12 @@
       if (!prev) {
         exact[sku] = [name, dept];
         subgroups[sku] = subgroup;
+      }
+      // Privacy-safe numeric flag only (1 = core assortment): never stores raw Gamma or TOP text labels.
+      const gCode = typeof rawGamma === "string" ? rawGamma.trim().toUpperCase() : "";
+      const tCode = rawTop !== null && rawTop !== undefined ? String(rawTop).trim() : "";
+      if (gCode === "A0" || gCode === "A" || gCode === "B" || tCode === "1") {
+        coreSkus.add(sku);
       }
 
       if (stock !== null && stock > 0) theoretical.add(sku);
@@ -767,6 +774,7 @@
     const xBySku = Object.create(null);
     const navBySku = Object.create(null);
     const stockTierBySku = Object.create(null);
+    const coreTierBySku = Object.create(null);
     let locatedCount = 0;
     let crossOnlyCount = 0;
 
@@ -798,6 +806,7 @@
 
       // Privacy-safe availability tier only (never stores raw stock, Gamma, TOP, or CPQ).
       stockTierBySku[sku] = posSet.size > 0 || reservePositive.has(sku) ? 2 : theoretical.has(sku) ? 1 : 0;
+      if (coreSkus.has(sku)) coreTierBySku[sku] = 1;
     }
 
     const plainExact = Object.assign({}, exact);
@@ -807,6 +816,7 @@
     const plainX = Object.assign({}, xBySku);
     const plainNav = Object.assign({}, navBySku);
     const plainStockTier = Object.assign({}, stockTierBySku);
+    const plainCoreTier = Object.assign({}, coreTierBySku);
 
     return {
       schema: SCHEMA,
@@ -823,7 +833,7 @@
         categories: [],
         mapIndex: { departments, locations: plainLocations },
         periphery: { bySku: plainP },
-        expo: { bySku: plainX, navigation: plainNav, stockTierBySku: plainStockTier },
+        expo: { bySku: plainX, navigation: plainNav, stockTierBySku: plainStockTier, coreTierBySku: plainCoreTier },
       },
     };
   }
@@ -1038,6 +1048,7 @@
   function aggregateLocations(rows, mapIndex, departments, dept, labelHint = "", stemFn = null) {
     let located = 0;
     let inStock = 0;
+    let coreCount = 0;
     const aisleSkus = new Map();
     const aisleInStock = new Map();
     const aisleFloor = new Map();
@@ -1051,6 +1062,7 @@
       if (r.e[2].length) located++;
       const isInStock = (r.tier || 0) > 0;
       if (isInStock) inStock++;
+      if (r.core === 1) coreCount++;
       for (const [aisle, floor] of r.e[2]) {
         const reg = mapIndex?.locations?.[`${dept}:${aisle}`];
         const effFloor = floor ?? (reg && (reg.floor === 1 || reg.floor === 2) ? reg.floor : null);
@@ -1147,12 +1159,20 @@
     });
     const peripheryLocations = [...pCounts].map(([zone, count]) => ({ zone, count })).sort((a, b) => b.count - a.count);
     const expoLocations = [...eCounts.values()].sort((a, b) => b.count - a.count);
-    const nav = navs.find(n => n.kind === "K") || navs.find(n => n.kind === "P") || navs.find(n => n.kind === "expo") || { kind: "none", key: null };
+    // Align navigation.key strictly with top-ranked confirmed location (fixes 179 route mismatches).
+    const nav = locations.length > 0
+      ? { kind: "K", key: `K:${locations[0].aisle}:${locations[0].floor === undefined || locations[0].floor === null ? "null" : locations[0].floor}` }
+      : peripheryLocations.length > 0
+        ? { kind: "P", key: `P:${peripheryLocations[0].zone}` }
+        : expoLocations.length > 0
+          ? { kind: "expo", key: expoLocations[0].key }
+          : { kind: "none", key: null };
     return {
       count: seenSku.size,
       located,
       inStockCount: inStock,
       inStockShare: seenSku.size ? +(inStock / seenSku.size).toFixed(4) : 0,
+      coreShare: seenSku.size ? +(coreCount / seenSku.size).toFixed(4) : 0,
       locations,
       otherLocations,
       peripheryLocations,
@@ -1178,6 +1198,7 @@
     const xBySku = expo?.bySku || {};
     const navBySku = expo?.navigation || {};
     const tierBySku = expo?.stockTierBySku || {};
+    const coreBySku = expo?.coreTierBySku || {};
 
     for (const [sku, e] of Object.entries(exact || {})) {
       const dept = e[1];
@@ -1191,6 +1212,7 @@
         x: xBySku[sku],
         nav: navBySku[sku],
         tier: tierBySku[sku],
+        core: coreBySku[sku] || 0,
       });
     }
 
@@ -1204,22 +1226,33 @@
       const subId = `syn-sub-${dept}-${sub}`;
       const headBuckets = new Map();
       for (const r of rows) {
-        let head = naming
-          ? naming.classifySkuBuyerGroup(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap)
-          : capitalizeRu(extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || "");
+        const passport = naming?.classifySkuPassport
+          ? naming.classifySkuPassport(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap)
+          : null;
+        let head = passport
+          ? passport.buyerLabel
+          : (naming
+            ? naming.classifySkuBuyerGroup(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap)
+            : capitalizeRu(extractHeadLabel(r.e[0], erpAbbrev, dept, brandSet, sub) || ""));
         if (!head || (naming && naming.isForbiddenStub(head))) continue;
-        if (!headBuckets.has(head)) headBuckets.set(head, []);
-        headBuckets.get(head).push(r);
+        const role = passport?.role || "primary";
+        const bKey = `${head}|${role}`;
+        if (!headBuckets.has(bKey)) {
+          headBuckets.set(bKey, { head, role, conceptId: passport?.conceptId || "", confidence: passport?.confidence || "medium", evidence: new Set(passport?.evidence || []), rows: [] });
+        }
+        const bucket = headBuckets.get(bKey);
+        if (passport?.evidence) for (const ev of passport.evidence) bucket.evidence.add(ev);
+        bucket.rows.push(r);
       }
-      const rankedHeads = [...headBuckets.entries()].sort((a, b) => b[1].length - a[1].length);
+      const rankedHeads = [...headBuckets.values()].sort((a, b) => b.rows.length - a.rows.length);
       const officialSub = naming ? naming.officialSubgroupLabel(dept, sub) : "";
-      const subLabel = officialSub || (rankedHeads[0] ? rankedHeads[0][0] : deptName);
+      const subLabel = officialSub || (rankedHeads[0] ? rankedHeads[0].head : deptName);
       const subAgg = aggregateLocations(rows, mapIndex, departments, dept, subLabel, stemRu);
       categories.push({
         id: subId,
         kind: "subgroup",
         label: subLabel,
-        aliases: rankedHeads.slice(0, 5).map(([h]) => h.toLowerCase()),
+        aliases: rankedHeads.slice(0, 5).map(b => b.head.toLowerCase()),
         dept,
         department: deptName,
         parents: [],
@@ -1227,18 +1260,23 @@
         ...subAgg,
       });
       const parentRef = { id: subId, label: subLabel };
-      for (const [head, hRows] of rankedHeads) {
-        // Keep 1-SKU groups when they represent a distinct recognized buyer concept (or sole head in subgroup).
-        const isKnownConcept = Boolean(conceptAliases[head] || head.includes(" "));
-        if (hRows.length < 2 && rankedHeads.length > 1 && !isKnownConcept) continue;
+      for (const bucket of rankedHeads) {
+        const { head, role, conceptId, confidence, evidence, rows: hRows } = bucket;
+        // Preserve rare 1-SKU non-stub families instead of dropping 1,466 heads (marked lowVolume).
         const wfKey = naming?.canonicalWordformKey
           ? naming.canonicalWordformKey(head, stemRu)
           : head.toLowerCase().replace(/ё/g, "е");
+        // Keep family uniqueness by (dept, canonicalWordformKey) so v976 duplicate-wordform invariant stays 0.
+        // Role purity is already guaranteed by buyerLabel itself (e.g. "Щётки и оснастка для УШМ" vs "Болгарки (УШМ)").
         const mergeKey = `${dept}|${wfKey}`;
         if (!mergedFamilies.has(mergeKey)) {
           mergedFamilies.set(mergeKey, {
             dept,
             deptName,
+            role,
+            conceptId,
+            confidence,
+            evidence: new Set(),
             labelVotes: new Map(),
             subs: new Set(),
             parents: [],
@@ -1246,6 +1284,9 @@
           });
         }
         const mf = mergedFamilies.get(mergeKey);
+        if (role === "primary" && mf.role !== "primary") mf.role = "primary";
+        if (conceptId && !mf.conceptId) mf.conceptId = conceptId;
+        for (const ev of evidence) mf.evidence.add(ev);
         mf.labelVotes.set(head, (mf.labelVotes.get(head) || 0) + hRows.length);
         mf.subs.add(sub);
         if (!mf.parents.some(p => p.id === parentRef.id)) mf.parents.push(parentRef);
@@ -1253,7 +1294,7 @@
       }
     }
 
-    for (const { dept, deptName, labelVotes, subs, parents, rows } of mergedFamilies.values()) {
+    for (const { dept, deptName, role, conceptId, confidence, evidence, labelVotes, subs, parents, rows } of mergedFamilies.values()) {
       const voteArr = [...labelVotes.entries()].map(([label, count]) => ({ label, count }));
       const head = naming?.choosePreferredWordform
         ? naming.choosePreferredWordform(voteArr)
@@ -1267,6 +1308,10 @@
         id: famId,
         kind: "family",
         label: head,
+        role: role || "primary",
+        ...(conceptId ? { conceptId } : {}),
+        lowVolume: famAgg.count < 2,
+        passport: { confidence, evidence: [...evidence] },
         aliases,
         dept,
         department: deptName,

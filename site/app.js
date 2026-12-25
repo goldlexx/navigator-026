@@ -1549,26 +1549,29 @@ function destinationSet(item) {
   const otherLocs = item.otherLocations || [];
   for (const loc of [...mainLocs, ...otherLocs]) {
     const isOtherLocation = otherLocs.includes(loc);
-    const meta = mapData.locations[item.dept + ":" + loc.aisle] || {};
+    const locDept = loc.dept ?? item.dept;
+    const locDeptName = mapData.departments[locDept] || deptName;
+    const locLevels = departmentFloors(locDept);
+    const meta = mapData.locations[locDept + ":" + loc.aisle] || {};
     if (/^(?:\d*Z\d*)$/i.test(String(loc.aisle ?? "")) || meta.access === "staff_only") continue;
     const key = "K:" + loc.aisle + ":" + loc.floor;
     const staff = meta.access === "staff_assisted" || (item.navigation?.key === key && item.navigation.staff);
     const numeric = typeof loc.aisle === "number";
-    const navFloorForAisle = levels.length > 1
-      ? ([1, 2].find(f => navigation?.zoneByAisle?.[`${f}:${item.dept}:${loc.aisle}`]) || null)
+    const navFloorForAisle = locLevels.length > 1
+      ? ([1, 2].find(f => navigation?.zoneByAisle?.[`${f}:${locDept}:${loc.aisle}`]) || null)
       : null;
-    const confirmedFloor = loc.floor || meta.floor || navFloorForAisle || (levels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? levels[0] : null);
+    const confirmedFloor = loc.floor || meta.floor || navFloorForAisle || (locLevels.length === 1 && !["PM", "SZ"].includes(loc.aisle) ? locLevels[0] : null);
     const isPodium = ["PM", "SZ"].includes(loc.aisle);
     const isCentral = loc.aisle === "C";
-    const podium = navigation?.podiumDestinations?.[`${item.dept}:${loc.aisle}:${confirmedFloor}`];
-    const hasCompatDeptRoute = Boolean(confirmedFloor && navigation?.departmentDestinations?.[`${item.dept}:${confirmedFloor}`]);
+    const podium = navigation?.podiumDestinations?.[`${locDept}:${loc.aisle}:${confirmedFloor}`];
+    const hasCompatDeptRoute = Boolean(confirmedFloor && navigation?.departmentDestinations?.[`${locDept}:${confirmedFloor}`]);
     const textOnly = isPodium ? !podium : (testXlsx ? !hasCompatDeptRoute : false);
     const guide = (meta.guide || "").trim();
     const podiumNote = isPodium ? podium?.note || "Отдельный подиум. Уточните у сотрудника." : "";
     const note = [
       podiumNote,
       guide && !podiumNote.includes(guide) ? guide : "",
-      !confirmedFloor && levels.length > 1 ? "Товар в двухэтажном отделе — уточните этаж у сотрудника." : "",
+      !confirmedFloor && locLevels.length > 1 ? "Товар в двухэтажном отделе — уточните этаж у сотрудника." : "",
       staff && !guide.includes("сотрудник") ? "Получение у сотрудника отдела." : "",
     ].filter(Boolean).join(" ");
 
@@ -1577,8 +1580,8 @@ function destinationSet(item) {
       ...loc,
       floor: confirmedFloor,
       key,
-      dept: item.dept,
-      deptName,
+      dept: locDept,
+      deptName: locDeptName,
       metaLabel: numeric ? (meta.label || "") : "",
       chipLabel: (numeric ? `Аллея №${loc.aisle}` : meta.label || "Выкладка") + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
