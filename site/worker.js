@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=985",
-  "./buyer-naming.js?v=985",
-  "./search-v95.js?v=985",
-  "./test-catalog-xlsx.js?v=985"
+  "./query-parser.js?v=986",
+  "./buyer-naming.js?v=986",
+  "./search-v95.js?v=986",
+  "./test-catalog-xlsx.js?v=986"
 );
 
 let engine;
@@ -30,7 +30,7 @@ let defaultStoreRegistry = null;
 async function getDefaultStoreRegistry() {
   if (defaultStoreRegistry) return defaultStoreRegistry;
   try {
-    const resp = await fetch("./aisle-labels.json?v=985", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./aisle-labels.json?v=986", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) defaultStoreRegistry = await resp.json();
   } catch {
     defaultStoreRegistry = null;
@@ -41,7 +41,7 @@ async function getDefaultStoreRegistry() {
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
   try {
-    const resp = await fetch("./lexicon-generic.json?v=985", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./lexicon-generic.json?v=986", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) genericLexicon = await resp.json();
   } catch {
     genericLexicon = null;
@@ -62,11 +62,11 @@ function sameJSON(a, b) {
 
 async function getAuthorizedRoutes() {
   if (authorizedRoutes) return authorizedRoutes;
-  const response = await fetch("./version.json?v=985", {signal: AbortSignal.timeout(3800)});
+  const response = await fetch("./version.json?v=986", {signal: AbortSignal.timeout(3800)});
   if (!response.ok) throw Error("Не удалось проверить версию маршрутов");
   const v = await response.json();
   if (v.planVersion !== PUBLIC_PLAN || !/^[a-f0-9]{64}$/.test(v.routeSha256)) throw Error("Несовместимая версия плана");
-  const routeResponse = await fetch("./routes.json?v=985", {signal: AbortSignal.timeout(15000)});
+  const routeResponse = await fetch("./routes.json?v=986", {signal: AbortSignal.timeout(15000)});
   if (!routeResponse.ok) throw Error("Не удалось проверить маршруты плана");
   const buf = await routeResponse.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", buf);
@@ -79,7 +79,7 @@ async function getAuthorizedRoutes() {
 async function update() {
   const ticket = operation;
   if (imported) return;
-  const response = await fetch("./version.json?v=985", { signal: AbortSignal.timeout(3800) });
+  const response = await fetch("./version.json?v=986", { signal: AbortSignal.timeout(3800) });
   if (!response.ok) throw new Error("Версия каталога недоступна");
   const version = await response.json();
   if (version.id === generation) {
@@ -87,7 +87,7 @@ async function update() {
     disconnected = false;
     return;
   }
-  const snapshot = await fetch("./catalog.json?v=985", { signal: AbortSignal.timeout(15000) });
+  const snapshot = await fetch("./catalog.json?v=986", { signal: AbortSignal.timeout(15000) });
   if (!snapshot.ok) throw new Error("Каталог обновляется");
   const content = await snapshot.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", content);

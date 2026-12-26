@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=985";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=985";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=985";
-import { createPanelManager } from "./panel-manager.js?v=985";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=986";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=986";
+import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=986";
+import { createPanelManager } from "./panel-manager.js?v=986";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=985&test=1" : "./worker.js?v=985");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=986&test=1" : "./worker.js?v=986");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
