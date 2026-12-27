@@ -735,7 +735,7 @@ function alignedWalkPoints(seg, routeData) {
 }
 
 export class StoreMap3DV94 {
-  constructor(host, { onContextLost, onContextRestored, onSelectTransition, onSelectDepartment, onSelectFloor, onSelectService } = {}) {
+  constructor(host, { onContextLost, onContextRestored, onSelectTransition, onSelectDepartment, onSelectFloor, onSelectService, onSelectStart } = {}) {
     this.host = host;
     this.onContextLost = onContextLost;
     this.onContextRestored = onContextRestored;
@@ -743,6 +743,7 @@ export class StoreMap3DV94 {
     this.onSelectDepartment = onSelectDepartment;
     this.onSelectFloor = onSelectFloor;
     this.onSelectService = onSelectService;
+    this.onSelectStart = onSelectStart;
 
     this.floorMode = 1;
     this.activeFloor = 1;
@@ -1819,32 +1820,23 @@ export class StoreMap3DV94 {
         });
       }
 
-      const exitServiceByStart = {
-        right_entrance_f1: "exit_right_f1:1",
-        left_entrance_f1: "exit_left_f1:1",
-        right_entrance_f2: "exit_right_f2:2",
-      };
       for (const start of this.data.starts) {
         if (start.floor !== fl || start.id === "info_desk") continue;
-        const exitSvcId = exitServiceByStart[start.id];
         const labelText = start.id.startsWith("left") ? "Левый вход" : "Правый вход";
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "map3d-label label-entrance-v9";
         btn.textContent = labelText;
-        btn.setAttribute("aria-label", `${labelText} и выход, ${fl} этаж`);
-        if (exitSvcId) {
-          btn.onclick = e => {
-            e.stopPropagation();
-            this.onSelectService?.(exitSvcId);
-          };
-        }
+        btn.setAttribute("aria-label", `Начать маршрут: ${labelText}, ${fl} этаж`);
+        btn.onclick = e => {
+          e.stopPropagation();
+          this.onSelectStart?.(start.id);
+        };
         this.labelsLayer.appendChild(btn);
         this.labelItems.push({
           el: btn,
           floor: fl,
           kind: "entrance",
-          service: exitSvcId || null,
           wx: toWorldX(start.x),
           wy: 0.72,
           wz: toWorldZ(start.y + 42),
@@ -1860,7 +1852,7 @@ export class StoreMap3DV94 {
     for (const [key, entry] of this.deptMeshes.entries()) {
       const isSelected = this.selectedDept?.zone
         ? this.selectedDept.zone === key
-        : (this.selectedDept?.dept === entry.dept && this.selectedDept?.floor === entry.floor && key !== "1-11-2");
+        : (this.selectedDept?.dept === entry.dept && this.selectedDept?.floor === entry.floor && key !== "1-11-2" && key !== "2-15-2");
       const isHovered = this.hoveredKey === key;
       const project = this.projectDepartments.has(`${entry.floor}:${entry.dept}`);
       entry.targetLift = isSelected ? DEPT_ACTIVE_LIFT : isHovered ? 0.16 : 0;
@@ -1902,7 +1894,7 @@ export class StoreMap3DV94 {
       const department = item.zone && this.deptMeshes.get(item.zone);
       const zoneSelected = this.selectedDept?.zone
         ? this.selectedDept.zone === item.zone
-        : Boolean(department && this.selectedDept?.dept === department.dept && this.selectedDept?.floor === department.floor && item.zone !== "1-11-2");
+        : Boolean(department && this.selectedDept?.dept === department.dept && this.selectedDept?.floor === department.floor && item.zone !== "1-11-2" && item.zone !== "2-15-2");
       const isSelected = Boolean(
         (item.zone && zoneSelected) ||
         (item.service && this.selectedDept?.service === item.service) ||
@@ -2700,6 +2692,7 @@ export class StoreMap3DV94 {
   }
 
   dispose() {
+    this._inputAbort?.abort();
     this.setActive(false);
     this._floorFade?.cancel();
     if (this.splitBridgeEl) this.splitBridgeEl.onclick = null;

@@ -197,6 +197,17 @@ function buildXlsx(rows, opts = {}) {
   assert(eng.search("knauf", 10).items.length > 0);
   assert(eng.search("кнауф", 10).items.length > 0);
 
+  const kitchens = await TestCatalogXlsx.parseXlsxCatalog(new Uint8Array(buildXlsx([
+    HEADERS,
+    [26, 15, 1510, 99150001, "Модуль кухни", "", "", "15-C-03-K01(E/F/G)", 1, 1, 1, 1, "K", "Центральная", false, 1],
+    [26, 15, 1510, 99150002, "Образец модуля кухни", "", "", "15-C-03-K01", 1, 1, 1, 1, "K", "Центральная", true, 1],
+    [26, 15, 1510, 99150003, "Другой модуль кухни", "", "", "15-88-03-K01", 1, 1, 1, 1, "K", "Обычная", false, 1],
+  ])));
+  assert.strictEqual(kitchens.parserVersion, 8);
+  assert.deepStrictEqual(kitchens.catalog.exact["99150001"][2], [["C", 2]]);
+  assert.strictEqual(kitchens.catalog.expo.bySku["99150002"][0].key, "E:C:2");
+  assert.deepStrictEqual(kitchens.catalog.exact["99150003"][2], [[88, null]]);
+
   // 2. Rejections
   const expectReject = async (input, pattern, label) => {
     await assert.rejects(

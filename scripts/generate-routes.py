@@ -382,6 +382,25 @@ for sid,label,dep,fl,zone,approach,landmark in projects+consult_only:
    r['destination'].update(zone=zone,departmentName=names[fl,dep],approximate=True,service=sid)
    t=f'{label}, {fl} этаж. {note}';r['instructions'][-1]=t;r['stepsByFloor'][str(fl)][-1]=t
    put(k,r)
+# Small Kitchens block: use the existing F2 south corridor, stopping at its west junction.
+kitchen_zone=next(z for z in zones[2,15] if z['id']=='2-15-2')
+kitchen_zone.update(label='Кухни · малая зона',hasConfirmedApproach=True)
+nav['zoneByAisle']['2:15:C']=kitchen_zone['id']
+nav['directionZones']['2:15:C']=kitchen_zone['id']
+kitchen_approach=[1420.0,1340.0]
+for start in starts:
+ for step in ('false','true'):
+  main=routes[json.dumps(['','15','2','',start,step],separators=(',',':'))]
+  main['destination']['zone']='2-15-1'
+  r=copy.deepcopy(main)
+  points=r['segments'][-1]['points']
+  if points[-2]==kitchen_approach: points.pop()
+  else: points[-1]=kitchen_approach.copy()
+  r['destination'].update(approach=kitchen_approach.copy(),zone=kitchen_zone['id'],aisle='C')
+  note='Малая зона отдела «Кухни» (2 этаж).'
+  r['instructions'][-1]=note
+  r['stepsByFloor']['2'][-1]=note
+  put(['','15','2','C',start,step],r)
 cat['mapIndex']['zoneByAisle']=sample_zone
 for lk,v in cat['mapIndex']['locations'].items():
  v['sampleOnly']=lk!='6:74'

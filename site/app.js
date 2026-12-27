@@ -1,7 +1,6 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=987";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=987";
-import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=987";
-import { createPanelManager } from "./panel-manager.js?v=987";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=988";
+import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=988";
+import { createPanelManager } from "./panel-manager.js?v=988";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,15 +31,18 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=987&test=1" : "./worker.js?v=987");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=988&test=1" : "./worker.js?v=988");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
+  onSelectStart: pickMapStart,
   onSelectFloor: fl => setFloorMode(fl, true),
   onSelectTransition: showTransition,
 });
 
 let map3d = null;
+let StoreMap3DV94;
+let map3dModule;
 let currentView = "3d-v9"; // "3d-v9" | "svg-v9"
 let floorMode = 1; // 1 | 2 | "both"
 let startPoint = "info_desk";
@@ -373,12 +375,27 @@ function navigateBack() {
   }
 }
 
+const modalStack = [];
+function topModal() {
+  return modalStack.findLast(dialog => dialog.open);
+}
+
+function showOverlayDialog(dialog) {
+  dialog.showModal();
+  modalStack.push(dialog);
+  dialog.addEventListener("close", () => {
+    const index = modalStack.indexOf(dialog);
+    if (index >= 0) modalStack.splice(index, 1);
+    syncOverlayHistory();
+  }, { once: true });
+  syncOverlayHistory();
+}
+
 function hasOpenOverlay() {
-  return Boolean(photoDialog.open || get("services-menu")?.open || !list.hidden || !panel.hidden);
+  return Boolean(topModal() || get("services-menu")?.open || !list.hidden || !panel.hidden);
 }
 
 function syncOverlayHistory() {
-  if (clientMode !== "mobile") return;
   const anyOpen = hasOpenOverlay();
   if (anyOpen) {
     if (overlayHistoryBackTimer) {
@@ -411,15 +428,15 @@ window.addEventListener("popstate", () => {
     suppressHistoryPop = false;
     return;
   }
-  if (clientMode !== "mobile") return;
   if (overlayHistoryBackTimer) {
     clearTimeout(overlayHistoryBackTimer);
     overlayHistoryBackTimer = null;
   }
   overlayHistoryActive = false;
   const menu = get("services-menu");
-  if (photoDialog.open) {
-    photoDialog.close();
+  const dialog = topModal();
+  if (dialog) {
+    dialog.close();
   } else if (menu?.open) {
     menu.open = false;
     menu.querySelector("summary")?.focus({ preventScroll: true });
@@ -550,6 +567,9 @@ function bumpIdleTimer() {
 for (const evt of ["pointerdown", "pointerup", "keydown", "input", "change", "scroll", "wheel", "touchstart", "touchend"]) {
   document.addEventListener(evt, bumpIdleTimer, { passive: true, capture: true });
 }
+matchMedia("(orientation: portrait)").addEventListener("change", () => {
+  if (currentSheetState === "collapsed") setSheetState("medium");
+});
 window.addEventListener("resize", () => {
   if (EXPLICIT_MODE && EXPLICIT_IDLE_SECONDS !== null) return;
   const nextMode = detectClientMode();
@@ -558,7 +578,7 @@ window.addEventListener("resize", () => {
     clientMode = nextMode;
     idleSeconds = nextIdle;
     if (clientMode === "mobile") touchKeyboard.hide();
-    else delete panel.dataset.sheet;
+    else if (currentSheetState === "collapsed") setSheetState("medium");
     syncSessionMeta();
     syncVisualViewport();
     bumpIdleTimer();
@@ -617,6 +637,17 @@ function handleServicePick(serviceId) {
   if (svc) showService(svc);
 }
 
+function pickMapStart(id) {
+  startPoint = id;
+  if (selected) fetchDepartmentRoute(selected);
+  else {
+    const start = navigation.starts.find(point => point.id === id);
+    status.textContent = `Точка старта: ${start.label}`;
+    status.dataset.state = "notice";
+    status.hidden = false;
+  }
+}
+
 function showTransition() {
   if (!route?.segments.some(segment => segment.toFloor)) return;
   transitionHint = true;
@@ -645,6 +676,18 @@ function init3d() {
     fallbackToSvg(webglUnavailable ? "Схема 2D · 3D недоступна" : "Схема 2D");
     return false;
   }
+  if (!StoreMap3DV94) {
+    const scene = navigation;
+    fallbackToSvg("Схема 2D · загружаем 3D");
+    map3dModule ??= import("./map3d-v94.js?v=988").catch(() => null);
+    map3dModule.then(module => {
+      if (navigation !== scene || map3d) return;
+      StoreMap3DV94 = module?.StoreMap3DV94;
+      webglUnavailable = !StoreMap3DV94;
+      init3d();
+    });
+    return false;
+  }
   try {
     map3dHost.hidden = false;
     map3d = new StoreMap3DV94(map3dHost, {
@@ -661,6 +704,7 @@ function init3d() {
       onSelectTransition: showTransition,
       onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
       onSelectService: service => handleServicePick(service),
+      onSelectStart: pickMapStart,
       onSelectFloor: fl => setFloorMode(fl, true),
     });
     map3d.mount(navigation, mapData.departments);
@@ -759,6 +803,7 @@ get("toggle-view").onclick = () => {
   else if (activate3d()) webglRestoreAttempts = 0;
 };
 narrow.addEventListener("change", () => {
+  if (currentSheetState === "collapsed") setSheetState("medium");
   if (narrow.matches && floorMode === "both") setFloorMode(route?.floors[0] || 1, false);
   syncFloorButtons();
 });
@@ -774,8 +819,7 @@ function openPhotoDialog(url, title) {
   img.src = url;
   img.alt = title;
   photoDialogBody.replaceChildren(img);
-  photoDialog.showModal();
-  syncOverlayHistory();
+  showOverlayDialog(photoDialog);
 }
 
 function hideResultCard() {
@@ -825,7 +869,8 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
   } else {
     params.set("department", deptTarget.dept);
     params.set("floor", deptTarget.floor);
-    if (!target.deptLink && Number.isInteger(target.aisle)) params.set("aisle", target.aisle);
+    if (target.zone === "2-15-2") params.set("aisle", "C");
+    else if (!target.deptLink && Number.isInteger(target.aisle)) params.set("aisle", target.aisle);
   }
 
   let result;
@@ -857,7 +902,7 @@ async function fetchDepartmentRoute(target, followStart = true, attempt = 0) {
 
 function validateRouteForTarget(r, item, liftOnly) {
   if (!r || r.status !== "ROUTE_AVAILABLE" || !item || item.infoOnly || !r.destination) return false;
-  if (!Array.isArray(r.segments) || !r.segments.length || !Array.isArray(r.floors) || !r.floors.length) return false;
+  if (!Array.isArray(r.segments) || (!r.segments.length && !r.alreadyNear) || !Array.isArray(r.floors) || !r.floors.length) return false;
   const d = r.destination;
   const t = item.deptLink || item;
   const isService = r.scope === "service";
@@ -865,6 +910,7 @@ function validateRouteForTarget(r, item, liftOnly) {
     if (!item.service || (item.deptLink && !item.project) || d.service !== item.service) return false;
   } else if (r.scope === "department") {
     if (d.department !== Number(t.dept) || d.floor !== Number(t.floor)) return false;
+    if (item.zone === "2-15-2" && d.zone !== item.zone) return false;
   } else {
     return false;
   }
@@ -927,12 +973,16 @@ function updateRouteControlsInCard() {
   let precisionText = "";
   if (route.precision === "department" && Number.isInteger(route.requestedAisle)) {
     precisionText = `Маршрут до отдела. Товар: аллея ${route.requestedAisle}.`;
+  } else if (route.destination?.zone === "2-15-2") {
+    precisionText = "Маршрут до малой зоны отдела «Кухни».";
   } else if (route.precision === "department" && (selected?.project || selected?.consultation)) {
     precisionText = "Маршрут до подхода к отделу. Точное место специалиста не подтверждено.";
   } else if (route.precision === "department") {
     precisionText = "Маршрут до подтверждённого подхода к отделу.";
   } else if (route.precision === "aisle" && route.destination?.aisle != null) {
     precisionText = `Маршрут до подхода к аллее №${route.destination.aisle}.`;
+  } else if (route.precision === "approximate-consultation") {
+    precisionText = "Маршрут до зоны консультации отдела.";
   } else if (route.scope === "service") {
     precisionText = "Маршрут до подтверждённого ориентира.";
   }
@@ -976,7 +1026,7 @@ function updateRouteControlsInCard() {
   };
   startRow.append(startLabel, select);
   if (route.alreadyNear) {
-    box.append(el("p", "Вы уже рядом с ориентиром", "v9-transition-badge"));
+    box.append(el("p", "Вы уже рядом с нужной точкой", "v9-transition-badge"));
     box.append(startRow);
     slot.append(box);
     if (focusedRouteControl && document.activeElement === document.body) select.focus({ preventScroll: true });
@@ -1432,7 +1482,7 @@ function inspectDepartment(deptId, fl, zone) {
     deptName: dept.name,
     floor: fl,
     aisle: null,
-    title: dept.name,
+    title: pickedZone?.label || dept.name,
     kind: "Отдел",
     zone: targetZone,
     approximate: false,
@@ -1443,7 +1493,7 @@ function inspectDepartment(deptId, fl, zone) {
   const f2Dept = isTwoFloorOnF1 ? navigation.floors["2"]?.departments?.find(d => d.dept === Number(deptId)) : null;
   const f2Zone = f2Dept?.zones?.find(z => z.primary) || f2Dept?.zones?.[0];
   renderMinimalResultCard({
-    title: dept.shortName || dept.name,
+    title: pickedZone?.label || dept.shortName || dept.name,
     deptName: dept.name,
     floor: fl,
     floorTextOverride: deptFloors.length > 1 ? `${fl} этаж (отдел на 1 и 2 этажах)` : undefined,
@@ -1790,7 +1840,7 @@ function destinationSet(item) {
       floor: confirmedFloor,
       dept: isCross && !loc.foreign ? crossDept : item.dept,
       deptName,
-      aisle: numeric ? loc.aisle : null,
+      aisle: numeric || (!isCross && Number(item.dept) === 15 && loc.aisle === "C") ? loc.aisle : null,
       metaLabel: numeric ? (meta?.label || "") : (loc.label || ""),
       chipLabel: baseChip + (confirmedFloor ? ` · ${confirmedFloor} эт.` : ""),
       ...podium,
@@ -1812,7 +1862,12 @@ function destinationSet(item) {
     const key = `${place.floor}:${place.dept}:${place.aisle}`;
     const confirmedZone = navigation?.zoneByAisle?.[key] || mapData.zoneByAisle?.[key];
     if (place.textOnly || place.service || !dept) continue;
-    if (confirmedZone && dept.zones.some(zone => zone.id === confirmedZone)) {
+    if (Number(place.dept) === 15 && Number(place.floor) === 2) {
+      const smallKitchen = place.aisle === "C";
+      place.zone = smallKitchen ? "2-15-2" : "2-15-1";
+      if (smallKitchen) place.chipLabel = "Малая зона Кухонь · 2 эт.";
+      place.approximate = false;
+    } else if (confirmedZone && dept.zones.some(zone => zone.id === confirmedZone)) {
       place.zone = confirmedZone;
       place.approximate = false;
     } else if (dept.zones.length === 1) {
@@ -1994,6 +2049,11 @@ function show(item, opts = {}) {
     else if (hasDeptZone && floorMode !== "both") setFloorMode(place.floor);
   };
 
+  const exactKitchenZone = isExact && places.find(place => place.zone === "2-15-2");
+  if (exactKitchenZone) {
+    selectPlace(exactKitchenZone);
+    return;
+  }
   if (places.length > 1) {
     // Preserve selected department/category context: auto-select primary place (e.g. main aisle 76 for Смеситель)
     // when it has a confirmed floor and route, keeping secondary/rare aisles (e.g. 83) under "Другие места".
@@ -2331,7 +2391,7 @@ worker.onmessage = async ({ data }) => {
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
       const openBtn = get("catalog-open");
-      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.8.7");
+      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.8.8");
       if (IS_TEST_MODE) syncTestCatalogUi(data);
     } else if (previous?.generation !== data.generation) {
       refreshSigns();
@@ -2355,6 +2415,10 @@ worker.onmessage = async ({ data }) => {
   } else if (data.type === "catalog-error") {
     const mode = get("catalog-mode");
     if (mode) mode.textContent = data.message;
+  } else if (IS_TEST_MODE && data.type === "test-catalog-unavailable") {
+    get("test-catalog-bar").hidden = true;
+    const dialog = get("test-catalog-dialog");
+    if (dialog.open) dialog.close();
   } else if (IS_TEST_MODE && data.type === "test-catalog-progress") {
     const st = get("test-catalog-status");
     const err = get("test-catalog-error");
@@ -2393,7 +2457,7 @@ worker.onmessage = async ({ data }) => {
 const catalogFile = get("catalog-file");
 if (catalogFile) {
   const catalogDialog = get("catalog-dialog");
-  get("catalog-open").onclick = () => catalogDialog.showModal();
+  get("catalog-open").onclick = () => showOverlayDialog(catalogDialog);
   get("catalog-close").onclick = () => catalogDialog.close();
   catalogFile.addEventListener("change", () => {
     const [file] = catalogFile.files;
@@ -2444,7 +2508,7 @@ function syncTestCatalogUi(data) {
       badge.hidden = false;
     }
     statusEl.textContent = data.staleParser
-      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера (v5)."
+      ? "Загружен тестовый каталог (локально в IndexedDB). Загрузите XLSX повторно для обновления парсера."
       : "Загружен тестовый каталог (локально в IndexedDB)";
     if (statsEl) {
       const filePart = data.fileName ? ` · Файл: ${data.fileName}` : "";
@@ -2470,7 +2534,7 @@ if (IS_TEST_MODE) {
   const testDelete = get("test-catalog-delete");
   if (testBar && testDialog && testFile) {
     testBar.hidden = false;
-    get("test-catalog-open").onclick = () => testDialog.showModal();
+    get("test-catalog-open").onclick = () => showOverlayDialog(testDialog);
     get("test-catalog-close").onclick = () => testDialog.close();
     testDialog.addEventListener("click", e => {
       if (e.target === testDialog) testDialog.close();
@@ -2542,7 +2606,13 @@ query.addEventListener("keydown", e => {
   }
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || photoDialog.open) return;
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  const dialog = topModal();
+  if (dialog) {
+    event.preventDefault();
+    dialog.close();
+    return;
+  }
   const menu = get("services-menu");
   if (touchKeyboard.isOpen()) touchKeyboard.hide();
   else if (menu?.open) {
@@ -2569,7 +2639,6 @@ document.addEventListener("pointerdown", event => {
     menu.open = false;
   }
 });
-photoDialog.addEventListener("close", syncOverlayHistory);
 
 const toggleKeyboard = get("toggle-keyboard");
 touchKeyboard.init(

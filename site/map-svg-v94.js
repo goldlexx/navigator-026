@@ -62,11 +62,12 @@ function alignedWalkPoints(seg, routeData) {
 }
 
 export class StoreMapSvgV94 {
-  constructor(svg, { onSelectDepartment, onSelectFloor, onSelectService, onSelectTransition } = {}) {
+  constructor(svg, { onSelectDepartment, onSelectFloor, onSelectService, onSelectStart, onSelectTransition } = {}) {
     this.svg = svg;
     this.onSelectDepartment = onSelectDepartment;
     this.onSelectFloor = onSelectFloor;
     this.onSelectService = onSelectService;
+    this.onSelectStart = onSelectStart;
     this.onSelectTransition = onSelectTransition;
     this.floorMode = 1; // 1 | 2 | "both"
     this.selectedDept = null;
@@ -80,11 +81,21 @@ export class StoreMapSvgV94 {
     this.pinchDist = 0;
     this.baseBox = { x: 0, y: 0, w: 1200, h: 900 };
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    this._inputAbort = new AbortController();
     this._bindGestures();
     this._resizeObserver = new ResizeObserver(() => {
       if (this.data && !this.svg.hidden) this.draw();
     });
     this._resizeObserver.observe(this.svg);
+  }
+
+  dispose() {
+    this._inputAbort.abort();
+    this._resizeObserver.disconnect();
+    this._floorFade?.cancel();
+    this._clearPointers();
+    this.svg.replaceChildren();
+    this.data = null;
   }
 
   mount(data) {
@@ -356,7 +367,7 @@ export class StoreMapSvgV94 {
     for (const dept of fdata.departments) for (const zone of dept.zones) {
       const isSel = this.selectedDept?.zone
         ? this.selectedDept.zone === zone.id
-        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2");
+        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2" && zone.id !== "2-15-2");
       const project = this.projectDepartments.has(`${floor}:${dept.dept}`);
       const fam = DEPT_SVG_PALETTE.get(dept.dept) || { fill: "#ffffff", stroke: "#b8c5d6" };
       const dg = svgEl("g", {
@@ -465,7 +476,7 @@ export class StoreMapSvgV94 {
     for (const dept of fdata.departments) for (const zone of dept.zones) {
       const isSel = this.selectedDept?.zone
         ? this.selectedDept.zone === zone.id
-        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2");
+        : (this.selectedDept?.dept === dept.dept && this.selectedDept?.floor === floor && zone.id !== "1-11-2" && zone.id !== "2-15-2");
       const project = this.projectDepartments.has(`${floor}:${dept.dept}`);
       this._drawPill(
         g, this._project(zone.labelPoint, floor), zone.label || dept.shortName,
@@ -509,21 +520,14 @@ export class StoreMapSvgV94 {
         isServiceSelected("customer_service") ? "#ffda25" : "var(--teal)", serviceText("customer_service"), fsSvc, () => selectSvc("customer_service"),
         "Центр обслуживания клиентов, 1 этаж");
     }
-    const exitServiceByStart = {
-      right_entrance_f1: "exit_right_f1:1",
-      left_entrance_f1: "exit_left_f1:1",
-      right_entrance_f2: "exit_right_f2:2",
-    };
     for (const st of this.data.starts) {
       if (st.floor !== floor || st.id === "info_desk") continue;
-      const exitSvcId = exitServiceByStart[st.id];
-      const isExitSel = Boolean(exitSvcId && this.selectedDept?.service === exitSvcId);
       const label = st.id.startsWith("left") ? "Левый вход" : "Правый вход";
       this._drawPill(
         g, this._project([st.x, st.y + 44], floor), label,
-        isExitSel ? "#ffdc40" : "#162c46", isExitSel ? "#0b2239" : "#ffffff", Math.round(16 * fsScale),
-        exitSvcId ? () => this.onSelectService?.(exitSvcId) : null,
-        `${label} и выход, ${floor} этаж`
+        "#162c46", "#ffffff", Math.round(16 * fsScale),
+        () => this.onSelectStart?.(st.id),
+        `Начать маршрут: ${label}, ${floor} этаж`
       );
     }
     const route = this.routeData;
@@ -642,6 +646,7 @@ export class StoreMapSvgV94 {
   }
 
   _bindGestures() {
+    const signal = this._inputAbort.signal;
     let moved = false;
     let pinch = null;
     const distance = () => {
@@ -675,7 +680,7 @@ export class StoreMapSvgV94 {
         this.pinchDist = distance();
         pinch = { distance: this.pinchDist, zoom: this.zoom, anchor: svgPoint(midpoint()) };
       }
-    });
+    }, { signal });
     this.svg.addEventListener("pointermove", e => {
       if (!this.pointers.has(e.pointerId)) return;
       this.pointers.set(e.pointerId, position(e));
@@ -703,7 +708,7 @@ export class StoreMapSvgV94 {
         this.pan.y = this.dragging.panY + dy * scale;
         this._applyViewBox();
       }
-    });
+    }, { signal });
     const end = e => {
       this.pointers.delete(e.pointerId);
       this.pinchDist = 0;
@@ -714,15 +719,15 @@ export class StoreMapSvgV94 {
         this.svg.classList.remove("dragging");
       }
     };
-    this.svg.addEventListener("pointerup", end);
-    this.svg.addEventListener("pointercancel", end);
+    this.svg.addEventListener("pointerup", end, { signal });
+    this.svg.addEventListener("pointercancel", end, { signal });
     this.svg.addEventListener("pointerleave", e => {
       if (!this.svg.hasPointerCapture(e.pointerId)) end(e);
-    });
-    window.addEventListener("blur", () => this._clearPointers());
+    }, { signal });
+    window.addEventListener("blur", () => this._clearPointers(), { signal });
     this.svg.addEventListener("click", e => {
       if (moved && e.detail > 0) e.stopImmediatePropagation();
-    }, true);
+    }, { capture: true, signal });
     this.svg.addEventListener("keydown", e => {
       const step = 65 / this.zoom;
       const directions = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
@@ -736,10 +741,10 @@ export class StoreMapSvgV94 {
         this._applyViewBox();
       } else return;
       e.preventDefault();
-    });
+    }, { signal });
     this.svg.addEventListener("wheel", e => {
       e.preventDefault();
       this.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-    }, { passive: false });
+    }, { passive: false, signal });
   }
 }

@@ -650,10 +650,6 @@ body[data-client-mode="mobile"] #keyboard {
   z-index: 44;
 }
 
-.v9-services {
-  position: relative;
-}
-
 .v9-services > summary {
   list-style: none;
   cursor: pointer;
@@ -708,7 +704,7 @@ body[data-client-mode="mobile"] #keyboard {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  width: min(330px, calc(100vw - 24px));
+  width: min(330px, calc(100vw - 32px));
   padding: 10px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -2517,8 +2513,7 @@ th, td {
 }
 
 body.has-result .test-catalog-bar {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
 .option-brand-secondary {

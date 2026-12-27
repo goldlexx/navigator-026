@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 7;
+  const PARSER_VERSION = 8;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -521,6 +521,11 @@
       return expo
         ? ["accepted_expo", { kind: "aisle", aisle: code, floor: null, key: `E:${code}:null` }]
         : ["accepted_K", [code, null]];
+    }
+    if (dept === 15 && code === "C") {
+      return expo
+        ? ["accepted_expo", { kind: "aisle", aisle: code, floor: 2, key: "E:C:2" }]
+        : ["accepted_K", [code, 2]];
     }
     if (code === "C" || (code === "CC" && dept === 11)) {
       return expo

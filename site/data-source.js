@@ -3,7 +3,7 @@ async function getJSON(path) {
   if (!response.ok) { const error = new Error("Данные навигации недоступны"); error.status = response.status; throw error; }
   return response.json();
 }
-export const getNavigation = () => getJSON("./navigation.json?v=987");
+export const getNavigation = () => getJSON("./navigation.json?v=988");
 export const getSigns = async () => ({ signs: {} });
 let publishedRoutes;
 export function routesChanged(routes) {
@@ -19,6 +19,9 @@ export async function getRoute(params) {
   if (!routes) throw new Error("Маршруты загружаются");
   const keys = ["service","department","floor","aisle","start","stepFree"];
   const values = keys.map(k => params.get(k) || "");
+  if (!values[0] && values[1] === "15" && values[2] === "2" && values[3] === "C") {
+    return routes[JSON.stringify(values)] || {status:"ROUTE_UNAVAILABLE"};
+  }
   if (testXlsxMode && !values[0] && values[3]) {
     const requestedAisle = Number(values[3]);
     values[3] = "";

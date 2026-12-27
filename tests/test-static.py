@@ -13,10 +13,15 @@ assert all(re.fullmatch('(?:99|92)[0-9]{6}',k) for k in d['exact'])
 assert set(n['floors'])=={'1','2'}
 def fingerprint(x):
  return hashlib.sha256(json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+kitchen_zone=next(z for d in n['floors']['2']['departments'] if d['dept']==15 for z in d['zones'] if z['id']=='2-15-2')
+assert kitchen_zone.pop('label')=='Кухни · малая зона'
+assert kitchen_zone['hasConfirmedApproach'] is True
+kitchen_zone['hasConfirmedApproach']=False
 assert fingerprint(n['floors'])=='ca6733f5ac22e943f2959ca44c5c1b89ceafe9963bf61b8123215bd24bd62556', 'Public geometry changed'
+kitchen_zone.update(label='Кухни · малая зона',hasConfirmedApproach=True)
 assert fingerprint(public['publicRoutes'])=='5ec43bbf9977590c93cc95b26b9c1fa4c9f554b1184b11e58445ac2e0cab4c40', 'Public reference route fixture changed'
 assert fingerprint(d['exact'])=='915ad864e900ddb15c1a2b749996e63ccf401f9de1f3601bd03d39f583b1dd4a', 'SKU names, departments, or conditional addresses changed'
-assert len(r)==928 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
+assert len(r)==936 and hashlib.sha256((s/'plan/1.svg').read_bytes()).hexdigest()=='afec621f9e673a97c287750db36f32461a9597e88a0f559b697bbc88ac7e342b'
 assert hashlib.sha256((s/'plan/2.svg').read_bytes()).hexdigest()=='f5613e6324cdafce836b89bfe919e403552b2c7d5bc72c697ac1325eb3dba69c'
 assert len(d['mapIndex']['locations'])==63
 assert '6:420' not in d['mapIndex']['locations'] and '6:421' not in d['mapIndex']['locations']
@@ -159,6 +164,13 @@ for raw,route in r.items():
   z=n['zoneByAisle'][f'{floor}:{dep}:{aisle}'];zd,b=zones[fl][z];assert zd==int(dep) and z==dest['zone'] and 0<rect_dist(cur,b)<=30
   anchors=distinct[(zd,fl)];assert anchors.setdefault(aisle,tuple(cur))==tuple(cur)
  checked+=1
+assert n['zoneByAisle']['2:15:C']=='2-15-2'
+for st in starts:
+ for step in ('true','false'):
+  main=r[key(['','15','2','',st,step])]['destination']
+  small=r[key(['','15','2','C',st,step])]['destination']
+  assert main['zone']=='2-15-1' and small['zone']=='2-15-2'
+  assert 0<rect_dist(small['approach'],zones[2]['2-15-2'][1])<=30
 projects={s['id']:s for s in services.values() if s.get('project')}
 assert 'service_joinery_design:1' not in services
 # Items #10 & #12: pickup:1 and pro_zone:1 are routable along verified F1 west/south corridor.
