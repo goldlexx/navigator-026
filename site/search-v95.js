@@ -1504,15 +1504,18 @@
     ];
     const SERVICE_LEAD_WORDS = new Set("мне можн найт иск расположен наход находся идт дойт где сто нуж оформ подойт как каков перв втор этаж подня спуст в на по до к с 1 2".split(" "));
 
+    function matchesServiceFloor(question, service) {
+      const floor = question.match(/(?:^| )(?:на )?(первом|втором|[12]) этаж(?:е)?(?: |$)/);
+      return !floor || service.floor === (/^(?:первом|1)$/.test(floor[1]) ? 1 : 2);
+    }
+
     function contextualServices(parsed) {
       if (!parsed.serviceQuestion || /(?:автовокзал|аэропорт|госуслуг|соседнем\s+(?:магазин|супермаркет)|у\s+себя\s+дома|самому|почт[аы]\s+россии)/.test(parsed.normalized)) return [];
       const question = parsed.normalized;
-      const floor = question.match(/(?:^| )на (первом|втором|[12]) этаже(?: |$)/);
-      const askedFloor = floor ? (/^(?:первом|1)$/.test(floor[1]) ? 1 : 2) : null;
       const terms = serviceWords(parsed.intentNorm);
       const choice = new Map();
       const add = (svc, score) => {
-        if (askedFloor !== null && svc.floor !== askedFloor) return;
+        if (!matchesServiceFloor(question, svc)) return;
         if (!choice.has(svc.id) || choice.get(svc.id).score < score) choice.set(svc.id, { svc, score });
       };
       for (const [pattern, prefix] of STORE_SERVICE_ACTIONS) {
@@ -1624,7 +1627,9 @@
           for (const [pattern, prefix] of STORE_SERVICE_ACTIONS) {
             if (!pattern.test(qForAct)) continue;
             for (const svc of services) {
-              if (svc.id.split(":")[0] === prefix) add(strongMap, svc, 88, "action_phrase");
+              if (svc.id.split(":")[0] === prefix && matchesServiceFloor(qForAct, svc)) {
+                add(strongMap, svc, 88, "action_phrase");
+              }
             }
           }
         }

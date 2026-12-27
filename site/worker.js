@@ -1,10 +1,10 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=986",
-  "./buyer-naming.js?v=986",
-  "./search-v95.js?v=986",
-  "./test-catalog-xlsx.js?v=986"
+  "./query-parser.js?v=987",
+  "./buyer-naming.js?v=987",
+  "./search-v95.js?v=987",
+  "./test-catalog-xlsx.js?v=987"
 );
 
 let engine;
@@ -18,6 +18,7 @@ let imported = false;
 let operation = 0;
 const PUBLIC_PLAN = "public-demo-v94-v2";
 let authorizedRoutes;
+let publishedRouteHash;
 // TEMP TEST MODE (?test=1): isolated in-browser XLSX test catalog state.
 const TEST_MODE = new URLSearchParams(self.location.search).get("test") === "1";
 let testCatalogActive = false;
@@ -30,7 +31,7 @@ let defaultStoreRegistry = null;
 async function getDefaultStoreRegistry() {
   if (defaultStoreRegistry) return defaultStoreRegistry;
   try {
-    const resp = await fetch("./aisle-labels.json?v=986", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./aisle-labels.json?v=987", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) defaultStoreRegistry = await resp.json();
   } catch {
     defaultStoreRegistry = null;
@@ -41,7 +42,7 @@ async function getDefaultStoreRegistry() {
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
   try {
-    const resp = await fetch("./lexicon-generic.json?v=986", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./lexicon-generic.json?v=987", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) genericLexicon = await resp.json();
   } catch {
     genericLexicon = null;
@@ -60,34 +61,44 @@ function sameJSON(a, b) {
     keys.every(key => Object.hasOwn(b, key) && sameJSON(a[key], b[key]));
 }
 
-async function getAuthorizedRoutes() {
-  if (authorizedRoutes) return authorizedRoutes;
-  const response = await fetch("./version.json?v=986", {signal: AbortSignal.timeout(3800)});
-  if (!response.ok) throw Error("Не удалось проверить версию маршрутов");
-  const v = await response.json();
+async function getVersion() {
+  const response = await fetch("./version.json?v=987", {cache: "no-store", signal: AbortSignal.timeout(3800)});
+  if (!response.ok) throw Error("Версия каталога недоступна");
+  return response.json();
+}
+
+async function getAuthorizedRoutes(v) {
+  if (!v) v = await getVersion();
   if (v.planVersion !== PUBLIC_PLAN || !/^[a-f0-9]{64}$/.test(v.routeSha256)) throw Error("Несовместимая версия плана");
-  const routeResponse = await fetch("./routes.json?v=986", {signal: AbortSignal.timeout(15000)});
+  if (authorizedRoutes?.hash === v.routeSha256) return authorizedRoutes.routes;
+  const routeResponse = await fetch("./routes.json?v=987&sha256=" + v.routeSha256, {
+    cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
   if (!routeResponse.ok) throw Error("Не удалось проверить маршруты плана");
   const buf = await routeResponse.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", buf);
   const hex = Array.from(new Uint8Array(sum), byte => byte.toString(16).padStart(2, "0")).join("");
   if (hex !== v.routeSha256) throw Error("Таблица маршрутов обновляется. Повторите импорт");
-  authorizedRoutes = JSON.parse(new TextDecoder().decode(buf));
-  return authorizedRoutes;
+  const routes = JSON.parse(new TextDecoder().decode(buf));
+  authorizedRoutes = {hash: v.routeSha256, routes};
+  return routes;
 }
 
 async function update() {
   const ticket = operation;
-  if (imported) return;
-  const response = await fetch("./version.json?v=986", { signal: AbortSignal.timeout(3800) });
-  if (!response.ok) throw new Error("Версия каталога недоступна");
-  const version = await response.json();
+  const version = await getVersion();
+  if (publishedRouteHash !== version.routeSha256) {
+    const routes = await getAuthorizedRoutes(version);
+    publishedRouteHash = version.routeSha256;
+    postMessage({type: "routes", routes});
+  }
+  if (ticket !== operation || imported) return;
   if (version.id === generation) {
     postMessage({ type: "online", date: version.date, generation: version.id });
     disconnected = false;
     return;
   }
-  const snapshot = await fetch("./catalog.json?v=986", { signal: AbortSignal.timeout(15000) });
+  const snapshot = await fetch("./catalog.json?v=987", { cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!snapshot.ok) throw new Error("Каталог обновляется");
   const content = await snapshot.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", content);
@@ -156,7 +167,7 @@ async function importDemo(file) {
     const d = pack.catalog;
     if (pack.format !== "Navigator026Catalog-1" || pack.planVersion !== PUBLIC_PLAN ||
         !Array.isArray(d?.categories) || !d.exact || !d.mapIndex?.departments || !d.mapIndex.locations ||
-        !pack.routes || !Object.keys(d.exact).length) throw Error("Нужен совместимый демонстрационный экспорт V9.7.4 (public-demo-v94-v2)");
+        !pack.routes || !Object.keys(d.exact).length) throw Error("Нужен совместимый демонстрационный экспорт с планом public-demo-v94-v2");
     const checkedRoutes = await getAuthorizedRoutes();
     if (ticket !== operation) return;
     if (!sameJSON(checkedRoutes, pack.routes)) throw Error("Маршруты файла не соответствуют геометрии публичного плана");

@@ -169,7 +169,7 @@
     w: ["power", 1], kw: ["power", 1000],
   };
 
-  const DIM_AXB_RE = /(\d+(?:[.,]\d+)?)\s*[xх*×]\s*(\d+(?:[.,]\d+)?)(?:\s*[xх*×]\s*(\d+(?:[.,]\d+)?))?(?:\s*(мм|mm|см|cm|м|m)(?![а-яa-z0-9]))?/gi;
+  const DIM_AXB_RE = /(\d+(?:[.,]\d+)?)\s*[xх*×]\s*(\d+(?:[.,]\d+)?)(?:\s*[xх*×]\s*(\d+(?:[.,]\d+)?))?(?:\s*(мм|mm|см|cm|м|m|сантиметр(?:а|ов)?)(?![а-яa-z0-9]))?/gi;
   const THREAD_LENGTH_RE = /(?<![а-яa-z0-9])[mм](\d{1,2})\s*[xх*×]\s*(\d+(?:[.,]\d+)?)(?![\d.,])/gi;
   const FRAC_RE = /(?<!\d)(\d{1,2})\s*[/⁄]\s*(\d{1,2})(?!\d)/g;
   const SQUARE_MM_RE = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:мм|mm)\s*2(?![а-яa-z0-9])/g;
@@ -392,7 +392,7 @@
     while ((m = DIM_AXB_RE.exec(low)) !== null) {
       if (isConsumed(m.index, m.index + m[0].length)) continue;
       const parts = [m[1], m[2], m[3]].filter(Boolean).map(normalizeNumberStr);
-      const unit = m[4] && UNIT_CANON[m[4].toLowerCase()];
+      const unit = m[4] && (m[4].startsWith("сантиметр") ? "cm" : UNIT_CANON[m[4]]);
       const key = unit ? millimetrePair(parts, unit) : parts.join("x");
       push(unit ? "dim_mm" : "dim", key, m[0], { parts, unit });
       mark(m.index, m.index + m[0].length);
@@ -677,7 +677,7 @@
 
     for (const tok of allTokens) {
       if (/^\d+$/.test(tok)) continue;
-      if (specRawTokens.has(tok) && /\d/.test(tok)) continue;
+      if (specRawTokens.has(tok) && (/\d/.test(tok) || /^сантиметр(?:а|ов)?$/.test(tok))) continue;
       if (rawSpecs.some(s => s.kind === "breaker" && s.key === tok)) continue;
       if (rawSpecs.some(s => s.kind === "code" && s.key === tok &&
           /^(?:e\d{2}|gu\d|gx\d|g[49]|ip\d+|led|smd|rgb|usb|din|ral|cd|ud|cw|uw|sds)$/.test(s.key))) continue;

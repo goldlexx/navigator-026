@@ -1,7 +1,7 @@
-import { StoreMap3DV94 } from "./map3d-v94.js?v=986";
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=986";
-import { getNavigation, getRoute, getSigns, catalogChanged } from "./data-source.js?v=986";
-import { createPanelManager } from "./panel-manager.js?v=986";
+import { StoreMap3DV94 } from "./map3d-v94.js?v=987";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=987";
+import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=987";
+import { createPanelManager } from "./panel-manager.js?v=987";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -32,7 +32,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=986&test=1" : "./worker.js?v=986");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=987&test=1" : "./worker.js?v=987");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -1297,6 +1297,7 @@ function renderMinimalResultCard(args) {
     body.append(details);
   }
 
+  body.append(el("p", "Навигатор работает в тестовом режиме — выкладка в зале может меняться. Если товара нет на указанной аллее, обратитесь к сотруднику отдела.", "v9-test-note"));
   panel.append(body);
   panelManager.openResult();
   setSheetState("medium");
@@ -2223,7 +2224,7 @@ function catalogDate(value) {
   dateEl.classList.remove("v9-catalog-alert");
 }
 
-async function recoverScene(attempt = 0) {
+async function recoverScene(attempt = 0, refreshRoute = false) {
   if (!catalog || scenePending) return;
   clearTimeout(sceneRetry);
   const candidate = catalog;
@@ -2257,13 +2258,13 @@ async function recoverScene(attempt = 0) {
       webglNotice.textContent = "Схема 2D";
     }
     if (query.value.trim() && (changed || !selected)) request(true);
-    if (!changed && selected && routeState === "transient") fetchDepartmentRoute(selected, false);
+    if (!changed && selected && (refreshRoute || routeState === "transient")) fetchDepartmentRoute(selected, false);
   } catch {
     if (ticket !== sceneTicket || candidate !== catalog) return;
     webglNotice.textContent = "План временно недоступен";
     retry.hidden = false;
     const delay = attempt < 4 ? [500, 1400, 3200, 8000][attempt] : 15000;
-    sceneRetry = setTimeout(() => recoverScene(attempt + 1), delay);
+    sceneRetry = setTimeout(() => recoverScene(attempt + 1, refreshRoute), delay);
   } finally {
     if (ticket === sceneTicket) scenePending = false;
   }
@@ -2311,7 +2312,14 @@ worker.onerror = () => {
 };
 
 worker.onmessage = async ({ data }) => {
-  if (data.type === "ready") {
+  if (data.type === "routes") {
+    routesChanged(data.routes);
+    if (navigation) {
+      ++sceneTicket;
+      scenePending = false;
+      recoverScene(0, true);
+    }
+  } else if (data.type === "ready") {
     serverOffline = false;
     mapData = data.map;
     catalogDate(data.date);
@@ -2323,7 +2331,7 @@ worker.onmessage = async ({ data }) => {
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
       const openBtn = get("catalog-open");
-      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.7.4");
+      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.8.7");
       if (IS_TEST_MODE) syncTestCatalogUi(data);
     } else if (previous?.generation !== data.generation) {
       refreshSigns();
@@ -2339,7 +2347,9 @@ worker.onmessage = async ({ data }) => {
       recoverScene();
     } else if (previous?.generation !== data.generation) {
       clearSelectionAndRoute();
-      if (query.value.trim()) request(true);
+      ++sceneTicket;
+      scenePending = false;
+      recoverScene();
     }
     armHeartbeat();
   } else if (data.type === "catalog-error") {

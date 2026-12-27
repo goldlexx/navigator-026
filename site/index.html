@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b2239">
-  <title>Navigator 026 · Демонстрация</title>
+  <title>Navigator 026 V9.8.7 · Демонстрация</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=986">
+  <link rel="stylesheet" href="./style.css?v=987">
   <script defer src="./keyboard.js"></script>
   <script defer src="./search.js"></script>
   <script defer src="./buyer-search.js"></script>
-  <script defer src="./buyer-naming.js?v=986"></script>
-  <script type="module" src="./app.js?v=986"></script>
+  <script defer src="./buyer-naming.js?v=987"></script>
+  <script type="module" src="./app.js?v=987"></script>
 </head>
 <body class="nav-v9">
   <h1 class="sr-only">Демонстрация навигатора магазина Navigator 026</h1>
   <div class="v9-top-left">
     <div class="v9-search-capsule" role="search">
-      <span class="v9-brand"><span class="v9-brand-full">Navigator </span><span class="v9-brand-code">026</span></span>
+      <span class="v9-brand"><span><span class="v9-brand-full">Navigator </span><span class="v9-brand-code">026</span></span><span class="v9-test-badge">Тестовый режим</span></span>
       <span class="v9-brand-slash" aria-hidden="true"></span>
       <div class="v9-search-field">
         <svg class="v9-search-ico" aria-hidden="true"><use href="./icons.svg#search"/></svg>
@@ -34,7 +34,7 @@
   </div>
 
   <div class="v9-top-right">
-    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog" aria-label="Демонстрационная версия V9.7.4"><span class="wide-caption">Демо V9.7.4</span><span class="compact-caption" aria-hidden="true">Демо</span></button>
+    <button id="catalog-open" class="demo-label" type="button" aria-haspopup="dialog" aria-label="Демонстрационная версия V9.8.7"><span class="wide-caption">Демо V9.8.7</span><span class="compact-caption" aria-hidden="true">Демо</span></button>
     <details id="services-menu" class="v9-services" hidden>
       <summary>
         <svg class="v9-btn-ico" aria-hidden="true"><use href="./icons.svg#menu-services"/></svg>
@@ -88,7 +88,7 @@
   </dialog>
   <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-dialog-title">
     <h2 id="catalog-dialog-title">Демонстрационный каталог</h2>
-    <p>Историческая публичная схема, демонстрационный каталог и условные номера аллей. Маршрут ведёт к учебной точке на схеме, а не к фактическому месту выкладки. Не используйте для реальной навигации. Допустим только совместимый экспорт V9.7.4 (public-demo-v94-v2); файл остаётся в памяти вкладки.</p>
+    <p>Историческая публичная схема, демонстрационный каталог и условные номера аллей. Маршрут ведёт к учебной точке на схеме, а не к фактическому месту выкладки. Не используйте для реальной навигации. Допустим только совместимый экспорт с планом public-demo-v94-v2; файл остаётся в памяти вкладки.</p>
     <label for="catalog-file">Файл тестового каталога</label>
     <input id="catalog-file" type="file" accept=".json,application/json">
     <p id="catalog-mode" role="status">Демонстрационный каталог</p>
