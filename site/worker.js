@@ -1,9 +1,9 @@
 importScripts(
   "./vendor/minisearch/minisearch.umd.js",
   "./snowball-ru.js",
-  "./query-parser.js?v=992",
-  "./buyer-naming.js?v=992",
-  "./search-v95.js?v=992"
+  "./query-parser.js?v=993",
+  "./buyer-naming.js?v=993",
+  "./search-v95.js?v=993"
 );
 
 let engine;
@@ -21,7 +21,7 @@ let publishedRouteHash;
 // TEMP TEST MODE (?test=1): isolated in-browser XLSX test catalog state.
 const TEST_MODE = new URLSearchParams(self.location.search).get("test") === "1" && (() => {
   try {
-    importScripts("./test-catalog-xlsx.js?v=992");
+    importScripts("./test-catalog-xlsx.js?v=993");
     if (typeof TestCatalogXlsx !== "undefined") return true;
   } catch { /* The demo catalog is still available. */ }
   postMessage({ type: "test-catalog-unavailable" });
@@ -37,7 +37,7 @@ let defaultStoreRegistry = null;
 async function getDefaultStoreRegistry() {
   if (defaultStoreRegistry) return defaultStoreRegistry;
   try {
-    const resp = await fetch("./aisle-labels.json?v=992", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./aisle-labels.json?v=993", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) defaultStoreRegistry = await resp.json();
   } catch {
     defaultStoreRegistry = null;
@@ -48,7 +48,7 @@ async function getDefaultStoreRegistry() {
 async function getGenericLexicon() {
   if (genericLexicon) return genericLexicon;
   try {
-    const resp = await fetch("./lexicon-generic.json?v=992", { signal: AbortSignal.timeout(5000) });
+    const resp = await fetch("./lexicon-generic.json?v=993", { signal: AbortSignal.timeout(5000) });
     if (resp.ok) genericLexicon = await resp.json();
   } catch {
     genericLexicon = null;
@@ -68,7 +68,7 @@ function sameJSON(a, b) {
 }
 
 async function getVersion() {
-  const response = await fetch("./version.json?v=992", {cache: "no-store", signal: AbortSignal.timeout(3800)});
+  const response = await fetch("./version.json?v=993", {cache: "no-store", signal: AbortSignal.timeout(3800)});
   if (!response.ok) throw Error("Версия каталога недоступна");
   return response.json();
 }
@@ -77,7 +77,7 @@ async function getAuthorizedRoutes(v) {
   if (!v) v = await getVersion();
   if (v.planVersion !== PUBLIC_PLAN || !/^[a-f0-9]{64}$/.test(v.routeSha256)) throw Error("Несовместимая версия плана");
   if (authorizedRoutes?.hash === v.routeSha256) return authorizedRoutes.routes;
-  const routeResponse = await fetch("./routes.json?v=992&sha256=" + v.routeSha256, {
+  const routeResponse = await fetch("./routes.json?v=993&sha256=" + v.routeSha256, {
     cache: "no-store", signal: AbortSignal.timeout(15000)
   });
   if (!routeResponse.ok) throw Error("Не удалось проверить маршруты плана");
@@ -104,7 +104,7 @@ async function update() {
     disconnected = false;
     return;
   }
-  const snapshot = await fetch("./catalog.json?v=992", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+  const snapshot = await fetch("./catalog.json?v=993", { cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!snapshot.ok) throw new Error("Каталог обновляется");
   const content = await snapshot.arrayBuffer();
   const sum = await crypto.subtle.digest("SHA-256", content);

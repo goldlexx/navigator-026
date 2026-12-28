@@ -1,9 +1,12 @@
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=992";
-import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=992";
-import { createPanelManager } from "./panel-manager.js?v=992";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=993";
+import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=993";
+import { createPanelManager } from "./panel-manager.js?v=993";
 
 const get = id => document.getElementById(id);
 const query = get("query");
+document.addEventListener("contextmenu", (event) => {
+  if (event.target !== query) event.preventDefault();
+}, { capture: true });
 const list = get("suggestions");
 const moreResults = get("more-results");
 const status = get("search-status");
@@ -31,7 +34,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=992&test=1" : "./worker.js?v=992");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=993&test=1" : "./worker.js?v=993");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -679,7 +682,7 @@ function init3d() {
   if (!StoreMap3DV94) {
     const scene = navigation;
     fallbackToSvg("Схема 2D · загружаем 3D");
-    map3dModule ??= import("./map3d-v94.js?v=992").catch(() => null);
+    map3dModule ??= import("./map3d-v94.js?v=993").catch(() => null);
     map3dModule.then(module => {
       if (navigation !== scene || map3d) return;
       StoreMap3DV94 = module?.StoreMap3DV94;
@@ -2391,7 +2394,7 @@ worker.onmessage = async ({ data }) => {
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
       const openBtn = get("catalog-open");
-      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.9.2");
+      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.9.3");
       if (IS_TEST_MODE) syncTestCatalogUi(data);
     } else if (previous?.generation !== data.generation) {
       refreshSigns();
@@ -2641,8 +2644,15 @@ document.addEventListener("pointerdown", event => {
 });
 
 const toggleKeyboard = get("toggle-keyboard");
+const keyboard = get("keyboard");
+function syncKeyboardBounds() {
+  const top = keyboard.hidden ? "100dvh" : `${keyboard.getBoundingClientRect().top}px`;
+  document.documentElement.style.setProperty("--keyboard-top", top);
+}
+new ResizeObserver(syncKeyboardBounds).observe(keyboard);
+window.addEventListener("resize", syncKeyboardBounds);
 touchKeyboard.init(
-  get("keyboard"),
+  keyboard,
   query,
   () => {
     if (!list.hidden) choose(Math.max(0, focused));

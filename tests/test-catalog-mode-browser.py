@@ -74,6 +74,7 @@ with tempfile.TemporaryDirectory() as host:
             ctx = browser.new_context(viewport=viewport)
             page = ctx.new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
             page.on("request", lambda r: (
                 recorded_urls.append(r.url),
                 outside.append(r.url) if not r.url.startswith(base) else None,
@@ -82,11 +83,11 @@ with tempfile.TemporaryDirectory() as host:
 
             # 1. Without ?test=1: button hidden, demo catalog works
             page.goto(base + "?fallback=1")
-            page.wait_for_function("!document.getElementById('zoom-in').disabled")
+            page.wait_for_function("() => !document.getElementById('zoom-in').disabled")
             assert not page.locator("#test-catalog-bar").is_visible()
             assert not page.locator("#test-catalog-open").is_visible()
             page.locator("#query").fill("92000205")
-            page.wait_for_function("!document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
+            page.wait_for_function("() => !document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
             if page.locator("#suggestions").is_visible():
                 page.locator("#query").press("Enter")
             page.locator("#result").wait_for(state="visible")
@@ -94,7 +95,7 @@ with tempfile.TemporaryDirectory() as host:
 
             # 2. With ?test=1: button visible & fits viewport without horizontal overflow
             page.goto(base + "?fallback=1&test=1")
-            page.wait_for_function("!document.getElementById('zoom-in').disabled")
+            page.wait_for_function("() => !document.getElementById('zoom-in').disabled")
             btn = page.locator("#test-catalog-open")
             assert btn.is_visible()
             assert "Загрузить адресное хранение" in btn.inner_text()
@@ -114,7 +115,7 @@ with tempfile.TemporaryDirectory() as host:
                 "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "buffer": XLSX_1,
             })
-            page.wait_for_function("document.getElementById('test-catalog-stats').textContent.includes('Артикулов: 3')")
+            page.wait_for_function("() => document.getElementById('test-catalog-stats').textContent.includes('Артикулов: 3')")
             assert not page.locator("#test-catalog-badge").is_hidden()
             assert "3 арт." in page.locator("#test-catalog-badge").inner_text()
             assert "Загружен:" in page.locator("#test-catalog-stats").inner_text()
@@ -123,30 +124,35 @@ with tempfile.TemporaryDirectory() as host:
             # Exact SKU search -> card shows name, aisle badge, inferred floor for single-floor dept 5,
             # and confirmed department-approach route (never fabricating exact aisle coordinates).
             page.locator("#query").fill("88001001")
-            page.wait_for_function("!document.getElementById('result').hidden && document.getElementById('result').innerText.includes('ТестАльфа')")
+            page.wait_for_function("() => !document.getElementById('result').hidden && document.getElementById('result').innerText.includes('ТестАльфа')")
             card_text = page.locator("#result").inner_text()
             assert "97" in card_text
             assert "2 этаж" in card_text
             assert "Этаж уточняется" not in card_text
-            page.wait_for_function("document.getElementById('result').innerText.includes('Маршрут до отдела') || document.getElementById('result').innerText.includes('аллея 97')")
+            page.wait_for_function("() => document.getElementById('result').innerText.includes('Маршрут до отдела') || document.getElementById('result').innerText.includes('аллея 97')")
             assert "Маршрут до отдела" in page.locator("#result").inner_text()
 
             # Text search works on imported catalog
             page.locator("#query").fill("плиточный")
-            page.wait_for_function("!document.getElementById('suggestions').hidden || document.getElementById('result').innerText.includes('Клей плиточный')")
+            page.wait_for_function("() => !document.getElementById('suggestions').hidden || document.getElementById('result').innerText.includes('Клей плиточный')")
             assert "ТестАльфа" in (page.locator("#suggestions").inner_text() + page.locator("#result").inner_text())
-            # Only the static read-only routes.json asset may be fetched; zero catalog/SKU/query requests leave the browser.
-            extra_reqs = [u for u in recorded_urls[req_before_import:] if "/routes.json" not in u]
+            # Scene recovery can reread static map assets after the catalog generation changes.
+            map_assets = {base + "navigation.json?v=993", base + "routes.json"}
+            extra_reqs = [
+                u for u in recorded_urls[req_before_import:]
+                if u not in map_assets and not u.startswith(base + "routes.json?v=993&sha256=")
+            ]
             assert extra_reqs == [], extra_reqs
 
             # 4. Persistence across reload on ?test=1
             page.reload()
-            page.wait_for_function("!document.getElementById('zoom-in').disabled")
-            page.wait_for_function("document.getElementById('test-catalog-badge').textContent.includes('3 арт.')")
+            page.wait_for_function("() => !document.getElementById('zoom-in').disabled")
+            page.wait_for_function("() => document.getElementById('test-catalog-badge').textContent.includes('3 арт.')")
             page.locator("#query").fill("88001002")
-            page.wait_for_function("!document.getElementById('result').hidden && document.getElementById('result').innerText.includes('Клей плиточный')")
+            page.wait_for_function("() => !document.getElementById('result').hidden && document.getElementById('result').innerText.includes('Клей плиточный')")
 
             # 5. Bad XLSX rejected without losing active catalog; valid XLSX #2 replaces atomically
+            page.locator("#restart-session").click()
             btn.click()
             page.locator("#test-catalog-file").set_input_files({
                 "name": "broken.xlsx",
@@ -161,37 +167,37 @@ with tempfile.TemporaryDirectory() as host:
                 "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "buffer": XLSX_2,
             })
-            page.wait_for_function("document.getElementById('test-catalog-stats').textContent.includes('Артикулов: 2')")
+            page.wait_for_function("() => document.getElementById('test-catalog-stats').textContent.includes('Артикулов: 2')")
             page.locator("#test-catalog-close").click()
             page.locator("#query").fill("88002001")
-            page.wait_for_function("!document.getElementById('result').hidden && document.getElementById('result').innerText.includes('Перфоратор ТестБета')")
+            page.wait_for_function("() => !document.getElementById('result').hidden && document.getElementById('result').innerText.includes('Перфоратор ТестБета')")
             page.locator("#query").fill("88001001")
-            page.wait_for_function("!document.getElementById('search-status').hidden && document.getElementById('search-status').textContent.includes('не найден')")
+            page.wait_for_function("() => !document.getElementById('search-status').hidden && document.getElementById('search-status').textContent.includes('не найден')")
 
             # 6. Without ?test=1, standard demo catalog is used even while IndexedDB holds XLSX #2
             page.goto(base + "?fallback=1")
-            page.wait_for_function("!document.getElementById('zoom-in').disabled")
+            page.wait_for_function("() => !document.getElementById('zoom-in').disabled")
             assert not page.locator("#test-catalog-bar").is_visible()
             page.locator("#query").fill("92000205")
-            page.wait_for_function("!document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
+            page.wait_for_function("() => !document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
             if page.locator("#suggestions").is_visible():
                 page.locator("#query").press("Enter")
             assert "Ламинат светлый дуб" in page.locator("#result").inner_text()
             page.locator("#query").fill("88002001")
-            page.wait_for_function("!document.getElementById('search-status').hidden && document.getElementById('search-status').textContent.includes('не найден')")
+            page.wait_for_function("() => !document.getElementById('search-status').hidden && document.getElementById('search-status').textContent.includes('не найден')")
 
             # 7. Delete uploaded catalog & verify empty IndexedDB after reload
             page.goto(base + "?fallback=1&test=1", wait_until="domcontentloaded")
-            page.wait_for_function("document.getElementById('test-catalog-badge').textContent.includes('2 арт.')")
+            page.wait_for_function("() => document.getElementById('test-catalog-badge').textContent.includes('2 арт.')")
             btn.click()
             page.locator("#test-catalog-delete").click()
-            page.wait_for_function("document.getElementById('test-catalog-status').textContent.includes('демонстрационный')")
+            page.wait_for_function("() => document.getElementById('test-catalog-status').textContent.includes('демонстрационный')")
             assert page.locator("#test-catalog-badge").is_hidden()
             page.reload()
-            page.wait_for_function("!document.getElementById('zoom-in').disabled")
+            page.wait_for_function("() => !document.getElementById('zoom-in').disabled")
             assert page.locator("#test-catalog-badge").is_hidden()
             page.locator("#query").fill("92000205")
-            page.wait_for_function("!document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
+            page.wait_for_function("() => !document.getElementById('result').hidden || !document.getElementById('suggestions').hidden")
             if page.locator("#suggestions").is_visible():
                 page.locator("#query").press("Enter")
             assert "Ламинат светлый дуб" in page.locator("#result").inner_text()

@@ -67,6 +67,16 @@ html, body {
   text-rendering: optimizeLegibility;
 }
 
+body.nav-v9 {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#query {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 ::selection {
   background: var(--yellow);
   color: var(--navy);
@@ -400,8 +410,11 @@ body.has-result .v9-stage {
    Top Bar: Search Capsule (left) + Services & Floors (right)
    ========================================================= */
 .v9-top-left {
+  --search-top: 16px;
   position: fixed;
-  top: 16px;
+  top: var(--search-top);
+  max-height: calc(min(100dvh, var(--vv-height), var(--keyboard-top, 100dvh)) -
+    var(--search-top) - max(8px, env(safe-area-inset-bottom, 0px)));
   left: 16px;
   z-index: 25;
   display: flex;
@@ -417,6 +430,7 @@ body.has-result .v9-stage {
 
 .v9-search-capsule {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   height: var(--topbar-h);
   padding: 5px;
@@ -537,7 +551,9 @@ body[data-client-mode="mobile"] #keyboard {
   border-radius: 14px;
   box-shadow: var(--shadow-card);
   max-height: min(380px, 50dvh);
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   position: relative;
   z-index: 38;
@@ -578,6 +594,7 @@ body[data-client-mode="mobile"] #keyboard {
 }
 
 .v9-more-results {
+  flex-shrink: 0;
   min-height: 44px;
   padding: 8px 16px;
   border: 1px solid var(--blue-border);
@@ -591,6 +608,7 @@ body[data-client-mode="mobile"] #keyboard {
 }
 
 .v9-search-status {
+  flex-shrink: 0;
   margin: 0;
   padding: 10px 14px;
   background: var(--surface);
@@ -1718,6 +1736,10 @@ body[data-client-mode="mobile"] #keyboard {
     border-radius: 18px 18px 0 0;
   }
 
+  .v9-result-card[data-sheet="collapsed"] {
+    bottom: var(--control-strip);
+  }
+
   .v9-bottom-right {
     left: 50%;
     right: auto;
@@ -1918,7 +1940,7 @@ body[data-client-mode="mobile"] #keyboard {
   }
 
   .v9-top-left {
-    top: calc(10px + env(safe-area-inset-top, 0px));
+    --search-top: calc(10px + env(safe-area-inset-top, 0px));
     left: 10px;
     right: 10px;
     width: auto;
@@ -2078,7 +2100,7 @@ body[data-client-mode="mobile"] #keyboard {
   }
 
   .v9-result-card[data-sheet="collapsed"] {
-    height: auto;
+    bottom: var(--control-strip);
   }
 
   .v9-result-card[data-sheet="compact"] {
@@ -2180,7 +2202,7 @@ body[data-client-mode="mobile"] #keyboard {
   }
 
   .v9-top-left {
-    top: 8px;
+    --search-top: 8px;
     left: 10px;
     width: calc(100vw - 468px);
     max-width: 480px;
