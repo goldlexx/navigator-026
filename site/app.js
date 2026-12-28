@@ -1,6 +1,6 @@
-import { StoreMapSvgV94 } from "./map-svg-v94.js?v=988";
-import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=988";
-import { createPanelManager } from "./panel-manager.js?v=988";
+import { StoreMapSvgV94 } from "./map-svg-v94.js?v=989";
+import { getNavigation, getRoute, getSigns, catalogChanged, routesChanged } from "./data-source.js?v=989";
+import { createPanelManager } from "./panel-manager.js?v=989";
 
 const get = id => document.getElementById(id);
 const query = get("query");
@@ -31,7 +31,7 @@ new ResizeObserver(() => {
 const IS_TEST_MODE = (() => {
   try { return new URLSearchParams(location.search).get("test") === "1"; } catch { return false; }
 })();
-const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=988&test=1" : "./worker.js?v=988");
+const worker = new Worker(IS_TEST_MODE ? "./worker.js?v=989&test=1" : "./worker.js?v=989");
 const svgV9 = new StoreMapSvgV94(mapSvgV9El, {
   onSelectDepartment: (dept, fl, zone) => inspectDepartment(dept, fl, zone),
   onSelectService: service => handleServicePick(service),
@@ -679,7 +679,7 @@ function init3d() {
   if (!StoreMap3DV94) {
     const scene = navigation;
     fallbackToSvg("Схема 2D · загружаем 3D");
-    map3dModule ??= import("./map3d-v94.js?v=988").catch(() => null);
+    map3dModule ??= import("./map3d-v94.js?v=989").catch(() => null);
     map3dModule.then(module => {
       if (navigation !== scene || map3d) return;
       StoreMap3DV94 = module?.StoreMap3DV94;
@@ -2391,7 +2391,7 @@ worker.onmessage = async ({ data }) => {
       get("catalog-mode").textContent = data.mode === "import" ? "Загруженный каталог" : "Демонстрационный каталог";
       get("catalog-clear").hidden = data.mode !== "import";
       const openBtn = get("catalog-open");
-      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.8.8");
+      if (openBtn) openBtn.setAttribute("aria-label", data.mode === "import" ? "Каталог из файла" : "Демонстрационная версия V9.8.9");
       if (IS_TEST_MODE) syncTestCatalogUi(data);
     } else if (previous?.generation !== data.generation) {
       refreshSigns();

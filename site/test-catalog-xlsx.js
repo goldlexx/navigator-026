@@ -14,7 +14,7 @@
   const STORE_NAME = "catalog";
   const RECORD_KEY = "active";
   const SCHEMA = "test-xlsx-v1";
-  const PARSER_VERSION = 8;
+  const PARSER_VERSION = 9;
 
   const MAX_FILE_BYTES = 50 * 1024 * 1024;
   const MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
@@ -1351,9 +1351,17 @@
       const subId = `syn-sub-${dept}-${sub}`;
       const headBuckets = new Map();
       for (const r of rows) {
-        const passport = naming?.classifySkuPassport
+        const title = String(r.e[0]).normalize("NFKC").trim();
+        let passport = naming?.classifySkuPassport
           ? naming.classifySkuPassport(r.e[0], dept, sub, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs)
           : null;
+        // Recognize ERP titles that would otherwise fall back to a mixed official subgroup.
+        const titleFamily =
+          dept === 1 && /^(?:цем\s*(?:[iv]+|[мm]\s*[45]00)\b|цемент\s+(?:портланд\S*|[мm]\s*[45]00|цем\s))/i.test(title) ? "Цемент" :
+          dept === 1 && /^люк\s+(?:смотров|потайн|.*под\s+плитк)/i.test(title) ? "Люк ревизионный строительный" :
+          dept === 6 && /^люк\s+.*(?:под\s+плитк|на\s+магнит)/i.test(title) ? "Люк под плитку" :
+          dept === 12 && sub === 1225 && /^(?:(?:гибкий|потолочный|настенный)\s+)?карниз(?:\s|$)/i.test(title) ? "Карниз для штор" : "";
+        if (titleFamily) passport = { buyerLabel: titleFamily, role: "primary", evidence: ["title_rule"] };
         let head = passport
           ? passport.buyerLabel
           : (naming

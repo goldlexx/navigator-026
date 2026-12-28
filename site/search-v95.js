@@ -1270,6 +1270,7 @@
       },
     });
     const skuDocs = [];
+    const siteTitleDocs = [];
     const hasErpAbbrev = Object.keys(erpAbbrev).length > 0;
     const hasBrandTranslit = Object.keys(brandTranslit).length > 0;
     const famMap = searchFamilyBySku && typeof searchFamilyBySku === "object" ? searchFamilyBySku : null;
@@ -1414,8 +1415,16 @@
         title: cleaned,
         extra,
       });
+      if (typeof e[3] === "string" && norm(e[3]) !== norm(e[0])) {
+        siteTitleDocs.push({ id: sku, title: QueryParser.fixMixedScript(cleanTitleForIndex(e[3])) });
+      }
     }
     skuMs.addAll(skuDocs);
+    // Alternate titles should recover missed queries without changing the existing SKU scores.
+    const siteTitleMs = siteTitleDocs.length
+      ? new MiniSearch({ fields: ["title"], tokenize: tokens, processTerm })
+      : null;
+    siteTitleMs?.addAll(siteTitleDocs);
 
     // Precompute confirmed prefix suggestion index (for 2-3 character queries, no random sku_fuzzy).
     const prefixEntries = [];
@@ -2720,6 +2729,28 @@
       };
       const subjectWord = words.find(word => processTerm(word) === subject);
       const candidates = familiesForSubject(subjectWord, subject);
+      const intent = stemPhrase(parsed.searchText).join(" ");
+      const hatch = purpose && intent === stemPhrase("люк под плитку").join(" ");
+      const curtain = purpose && intent === stemPhrase("карниз для штор").join(" ");
+      const wrench = !purpose && intent === stemPhrase("гаечный ключ").join(" ");
+      const preferred = hatch || curtain || wrench ? enrichedCats.filter(c => c.kind === "family" && (c.count || 0) > 0 && (
+        hatch && (c.dept === 6 && /^люк под плитку$/i.test(c.label) ||
+          c.dept === 1 && /^люк ревизионный строительный$/i.test(c.label)) ||
+        curtain && c.dept === 12 && /^карниз для штор$/i.test(c.label) ||
+        wrench && c.dept === 4 && /^(?:гаечный ключ|ключ \(ручной инструмент\))$/i.test(c.label)
+      )) : [];
+      if (purpose && intent === stemPhrase("лопатка для перфоратора").join(" ")) {
+        const chisel = /(?:^|\s)зубил[оа]\s/i;
+        const sds = /(?:^|\s)sds/i;
+        const flat = /лопаточ|плоск|\b40\s*[xх]|(?:^|\s)шир\./i;
+        const ids = skuMs.search("зубило", { prefix: false }).map(({ id }) => id)
+          .filter(id => exact[id][1] === 4 && [exact[id][0], exact[id][3]].some(title =>
+            title && chisel.test(title) && sds.test(title) && flat.test(title) &&
+            !/бучард|канал|канав|(?:^|\s)пик\./i.test(title)));
+        const scopes = familiesForSubject("зубило", processTerm("зубило"));
+        return dynamicGroupFromSkus(ids, parsed.raw, Infinity, null, scopes)
+          .map(item => stripItem({ ...item, label: "Зубило лопаточное SDS" }));
+      }
       for (const c of enrichedCats) {
         if (purposeAliases.has(c.label) && subjectOf(c.label) === subject) candidates.add(c.id);
       }
@@ -2740,6 +2771,15 @@
         const c = byId.get(id);
         const labels = [c.label, ...(c.aliases || []), purposeAliases.get(c.label) || ""];
         if (labels.some(label => covers(label, true))) narrow.set(c.id, c);
+      }
+      if (preferred.length) {
+        const ordered = preferred.sort((a, b) => hatch ? b.dept - a.dept : 0);
+        if (hatch) return ordered.map(stripItem);
+        // Keep relevant alternatives below the evidence-backed primary product.
+        const visible = new Set(ordered.map(c => c.id));
+        return dedupItems([...ordered, ...directCats.filter(({ c, isFull }) => c.kind !== "subgroup" &&
+          !visible.has(c.id) && (isFull && (!wrench || subjectOf(c.label) === subject) ||
+            curtain && c.dept === 7 && /^карниз.*ванн/i.test(c.label))).map(({ c }) => c)].map(stripItem));
       }
       const scopes = new Set(narrow.keys());
       const hits = skuMs.search(words.join(" "), { prefix: false, fuzzy: false, combineWith: "AND" });
@@ -4242,6 +4282,11 @@
               ? [cooktopEntry, ...narrow, ...restRemaining.filter(x => x.dept === 2), ...filteredAdditions.filter(x => x.dept !== 15).slice(0, 2), ...prefixFamilies, ...restRemaining, ...titleItems]
               : [...narrow, ...prefixFamilies, ...orderedAdditions.slice(0, reserved), ...restRemaining, ...titleItems])
           : full ? [...categories, ...titleItems] : [...titleItems, ...categories];
+        // A verified literal cement family outranks longer prefixes (tile collections and grout).
+        if (single && qNorm === "цемент") {
+          ordered.sort((a, b) => Number(b.dept === 1 && norm(b.label) === qNorm) -
+            Number(a.dept === 1 && norm(a.label) === qNorm));
+        }
         const cleanOrdered = isTileKa
           ? ordered.filter(it => !/^плита\b|^плиты\b|строительн\S*\s+плит|варочн|теплоизоляц|потолки\s+и\s+перегородки|^хдф$|^мдф$|^дсп$|^двп$/i.test(it.label || ""))
           : ordered;
@@ -4282,6 +4327,7 @@
       const repSem = repairTransposedTokens(parsed.semanticTokens);
       const effSemTokens = repSem.changed ? repSem.tokens : parsed.semanticTokens;
       const effSearch = repSem.changed ? effSemTokens.join(" ") : qSearch;
+      const explicitToolPurpose = /\s(?:для|к)\s+перфоратор\S*(?:\s|$)/i.test(parsed.searchText);
 
       if (parsed.allTokens.length && qSearch.length >= 3) {
         const semStr = parsed.semanticTokens.join(" ");
@@ -4363,8 +4409,23 @@
             }
           }
         }
+        const siteHits = siteTitleMs?.search(effSemTokens.join(" "), {
+          prefix: false, fuzzy: false, combineWith: "AND",
+        });
+        if (siteHits?.length) {
+          const subject = subjectOf(parsed.searchText, effSemTokens);
+          const scoped = relation.test(parsed.searchText) && subject
+            ? siteHits.filter(({ id }) => subjectOf(cleanTitleForIndex(exact[id][3])) === subject)
+            : siteHits;
+          const groups = dynamicGroupFromSkus(scoped.slice(0, 600).map(({ id }) => id), parsed.raw,
+            Math.max(limit, 12), new Map(scoped.map(({ id, score }) => [id, score])));
+          if (groups.length) return {
+            type: "suggestions", total: groups.length, items: groups.slice(0, limit).map(stripItem),
+            matchTier: "site_title_evidence",
+          };
+        }
         // Stage A: Multi-word semantic BM25 OR (non-fuzzy — fixes overstrict AND on natural buyer queries!)
-        if (effSemTokens.length >= 2) {
+        if (effSemTokens.length >= 2 && !explicitToolPurpose) {
           const orHits = searchSkusNatural(effSemTokens, false, 0.5, subjectOf(parsed.searchText, effSemTokens));
           if (orHits.length) {
             const scoreMap = new Map(orHits.map(r => [r.id, r.score]));
@@ -4394,7 +4455,8 @@
         const criticalGuard =
           /(?:^|\s)жидк\S*\s+гвозд/i.test(parsed.searchText) ||
           /(?:^|\s)варочн\S*\s+(?:поверхност|панел)/i.test(parsed.searchText) ||
-          /(?:^|\s)плитк\S*\s+для\s+ванн/i.test(parsed.searchText);
+          /(?:^|\s)плитк\S*\s+для\s+ванн/i.test(parsed.searchText) ||
+          explicitToolPurpose;
         const guardedHeadCats = criticalGuard ? [] : (
           /телевиз|\btv\b|\bтв\b/i.test(parsed.searchText) && /розетк/i.test(parsed.searchText)
             ? (() => {

@@ -27,3 +27,4 @@ data.private/
 **/*.log
 **/playwright-report/
 **/test-results/
+PROJECT_CONTROL/
