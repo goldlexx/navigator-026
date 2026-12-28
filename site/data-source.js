@@ -3,7 +3,7 @@ async function getJSON(path) {
   if (!response.ok) { const error = new Error("Данные навигации недоступны"); error.status = response.status; throw error; }
   return response.json();
 }
-export const getNavigation = () => getJSON("./navigation.json?v=991");
+export const getNavigation = () => getJSON("./navigation.json?v=992");
 export const getSigns = async () => ({ signs: {} });
 let publishedRoutes;
 export function routesChanged(routes) {

@@ -639,7 +639,7 @@
         : nav;
       return {
         sku,
-        name: formatDisplaySkuTitle(e[0]),
+        name: formatDisplaySkuTitle(BuyerNaming?.expandJoineryTitle(e[0], e[1]) || e[0]),
         dept: e[1],
         stockTier: tier,
         ...(warehouseOnly ? { warehouseOnly: true } : {}),
@@ -3575,6 +3575,30 @@
         /^(?:труба\s+(?:d\s*)?25\s*[xх]|(?:держатель|соединитель|фланец|крепление)\s+.*труб.*(?:^|\D)25\s*мм)/i],
     ];
 
+    const productIntents = (lexData?.productIntents || []).map(([query, dept, subgroup, label, title]) =>
+      [new RegExp(`^(?:${query})$`), dept, subgroup, label, new RegExp(title)]);
+
+    function productDirection(parsed, limit, dept, subgroup, label, pattern) {
+      const ids = Object.keys(exact).filter(id => exact[id][1] === dept && skuSubgroups[id] === subgroup &&
+        [exact[id][0], exact[id][3]].some(title => title && pattern.test(cleanTitleForIndex(title).toLowerCase().replace(/ё/g, "е"))));
+      const constraints = parsed.constraints.filter(c => !["ппр", "пнд"].includes(c.key));
+      const verified = constraints.length ? filterBrandSkus(ids, [], constraints) : ids;
+      const groups = dynamicGroupFromSkus(verified.length ? verified : ids, parsed.raw, limit, null, new Set(), label);
+      if (groups.length) {
+        const items = groups.map(group => stripItem({ ...group, label }));
+        return { type: "suggestions", total: items.length, items, matchTier: "catalog_title_evidence",
+          ...(constraints.length && !verified.length ? { notice: "Сверьте параметры товара." } : {}) };
+      }
+      const category = subgroupByDeptCode.get(`${dept}:${subgroup}`);
+      const item = stripItem(category?.count ? category : {
+        id: `product-direction:${dept}:${subgroup}`, kind: "subgroup", dept, department: departments[dept],
+        label, subgroups: [subgroup], count: 0, located: 0, locations: [],
+        navigation: { kind: "none", key: null },
+      });
+      return { type: "suggestions", total: 1, items: [item].slice(0, limit), matchTier: "catalog_product_direction",
+        notice: "Товар в каталоге не подтверждён. Уточните наличие в отделе." };
+    }
+
     function search(rawQuery, limit = 12, retryTranslit = true) {
       const parsed = parseQuery(rawQuery, knownBrands);
       if (!parsed.isSku && !parsed.isOutOfScope) {
@@ -3583,6 +3607,18 @@
             notice: "Место не подтверждено, уточните на инфостойке." };
         }
         if (!parsed.embeddedSkus?.length) {
+          const intent = productIntents.find(([query]) => query.test(parsed.intentNorm));
+          if (intent) return productDirection(parsed, limit, ...intent.slice(1));
+          if (/^лампочк[аиуе](?:\s|$)/.test(parsed.intentNorm)) {
+            const result = searchCatalog(parsed, limit, retryTranslit);
+            const bulbs = result.items.filter(item => item.dept === 13 && (item.sku
+              ? skuSubgroups[item.sku] === 1351 : item.subgroups?.length === 1 && item.subgroups[0] === 1351));
+            if (bulbs.length) return { ...result, items: bulbs, total: bulbs.length };
+            if (subgroupByDeptCode.get("13:1351")?.count) {
+              return productDirection(parsed, limit, 13, 1351, "Лампочки", /./);
+            }
+            return result;
+          }
           const titleScope = scopedTitlePhrases.find(([pattern]) => pattern.test(norm(parsed.raw)));
           if (titleScope) {
             const [, dept, subgroup, label, pattern] = titleScope;
@@ -3875,6 +3911,23 @@
           if (!filtered.length && brandDet.remainingTokens.length) {
             const rep = repairTypoTokens(brandDet.remainingTokens);
             if (rep.changed) filtered = filterBrandSkus(commonSkus, rep.tokens, nonBrandConstraints);
+          }
+          const last = parsed.allTokens.at(-1);
+          const brandAt = parsed.allTokens.findIndex(word => firstEnt.aliases.includes(word));
+          const typeWords = brandDet.remainingTokens.filter(word => word !== last);
+          if (!filtered.length && !restEnts.length && firstEnt.kind === "brand" && brandAt === parsed.allTokens.length - 2 &&
+              /^[a-z]{4,}$/.test(last) && brandDet.remainingTokens.includes(last) && !tokenExistsInIndex(last) &&
+              typeWords.length && typeWords.every(word => /^[а-я]+$/.test(word)) &&
+              !parsed.allTokens.some(word => BRAND_CUE_WORDS.has(word))) {
+            const subject = subjectOf(typeWords.join(" "), typeWords);
+            const families = familiesForSubject(typeWords.find(word => processTerm(word) === subject), subject);
+            filtered = filterBrandSkus(commonSkus, typeWords, nonBrandConstraints, { allowSubgroupFallback: false })
+              .filter(sku => matchesSkuSubject(sku, subject, families));
+            if (filtered.length) {
+              const items = dynamicGroupFromSkus(filtered, typeWords.join(" "), limit).map(stripItem);
+              return { type: "suggestions", total: items.length, items, matchTier: "brand_refined_grouped",
+                notice: `Серия «${last}» не подтверждена. Показаны товары марки ${firstEnt.canonical}.` };
+            }
           }
           if (filtered.length > 0) {
             if (filtered.length <= 3) {

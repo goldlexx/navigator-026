@@ -750,8 +750,15 @@
       .trim();
   }
 
+  function expandJoineryTitle(title, dept) {
+    if (dept !== 2) return title;
+    return String(title || "")
+      .replace(/(^|[^а-яё])налич\.?(?=\s|$)/gi, "$1наличник")
+      .replace(/(^|[^а-яё])телеск\.?(?=\s|$)/gi, "$1телескопический");
+  }
+
   function expandErpTitle(rawTitle, dept, erpAbbrev, subgroup) {
-    let text = cleanErpTitle(rawTitle).toLowerCase().replace(/ё/g, "е");
+    let text = expandJoineryTitle(cleanErpTitle(rawTitle), dept).toLowerCase().replace(/ё/g, "е");
     const WB = "(?:^|(?<=[^а-яa-z0-9]))";
     const WE = "(?=$|[^а-яa-z0-9])";
     // Universal confirmed Russian DIY/ERP contractions (never fabricate meanings for unknown tokens).
@@ -1622,7 +1629,7 @@
       if (/направляющ|направл/.test(low)) return "Направляющие для хранения";
       if (/^конт(?:ейнер)?\b/.test(low)) return "Контейнеры для хранения";
       if (/^штанга/.test(low)) return "Штанги для шкафа";
-      if (/^корзин/.test(low)) return "Корзины для хранения";
+      if (/^(?:сетчат\S*\s+)?корзин/.test(low)) return "Корзины для хранения";
       if (/(?:^|[^а-яa-z0-9])вешал(?:к|ок|оч)/.test(low) && !/крючок/.test(low)) return "Вешалки для одежды";
       if (/(?:^|[^а-яa-z0-9])плечик/.test(low) && !/держател/.test(low)) return "Плечики";
       if (subgroup === 1425 && /^стеллаж/.test(low)) return /метал/.test(low) ? "Стеллажи металлические" : "Напольные стеллажи";
@@ -2333,6 +2340,7 @@
     STEM_COLLISION_GROUPS,
     cleanErpTitle,
     expandErpTitle,
+    expandJoineryTitle,
     isBareAdjective,
     isAcceptableSingleWord,
     isHyphenatedErpStub,
