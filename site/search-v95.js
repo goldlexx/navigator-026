@@ -248,6 +248,7 @@
     "tellaro": "телларо", "к/ш": "кухонный шкаф", "кух/шк": "кухонный шкаф",
     "пп": "полипропилен", "шар": "шаровой", "вин": "винтовой", "винт": "винтовой",
     "торц": "торцевой", "шпалерная": "шпалера", "огурц": "огурцы",
+    "металл": "металлический", "sdspl": "sds plus", "sdsmax": "sds max", "sdsm": "sds max",
     "профильная": "профиль", "проф": "профиль", "фур": "фурнитура",
   };
   const BRAND_CUE_WORDS = new Set([
@@ -494,6 +495,7 @@
     const stemRu = SnowballRu.createNormalizer(lemmaMap);
     const productForms = new Map([
       ["электродрел", "дрел"], ["ступеньк", "ступен"], ["керамогранитн", "керамогран"], ["санузел", "санузл"],
+      ["пеноплэкс", "пеноплекс"],
     ]);
 
     const termCache = new Map();
@@ -619,6 +621,10 @@
         null,
         {}
       );
+    const formatDisplaySkuTitle = raw =>
+      String(raw || "")
+        .replace(/^(?:\s*(?:OUT(?:_CR\d*)?_?|!CR\d*_?|CR\d+_|!TG_?|[!_]+)\s*)+/i, "")
+        .trim() || String(raw || "");
     const makeProduct = (sku, e) => {
       const nav = navForSku(sku, e);
       const tier = skuTier(sku);
@@ -633,7 +639,7 @@
         : nav;
       return {
         sku,
-        name: e[0],
+        name: formatDisplaySkuTitle(e[0]),
         dept: e[1],
         stockTier: tier,
         ...(warehouseOnly ? { warehouseOnly: true } : {}),
@@ -1064,9 +1070,26 @@
           addIdx(catsByDeptSub, `${c.dept}:${s}`, c);
         }
       }
-      const rankAndIds = (cands) => {
+      const rankAndIds = (cands, phrase = "") => {
         const uniq = [...new Set(cands)];
-        uniq.sort((a, b) => (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) || (b.count || 0) - (a.count || 0));
+        const pSubj = phrase ? subjectOf(phrase) : "";
+        const pStems = phrase ? stemPhrase(phrase).filter(st => st && st !== pSubj) : [];
+        const headRank = c => {
+          if (!pSubj) return 0;
+          if (isComplement(c.label, pSubj)) return 2;
+          return subjectOf(c.label) === pSubj ? 0 : 1;
+        };
+        const modHits = c => {
+          if (!pStems.length) return 0;
+          const ls = new Set(stemPhrase(c.label));
+          return pStems.filter(st => ls.has(st)).length;
+        };
+        uniq.sort((a, b) =>
+          (a.kind === "subgroup" ? 1 : 0) - (b.kind === "subgroup" ? 1 : 0) ||
+          headRank(a) - headRank(b) ||
+          modHits(b) - modHits(a) ||
+          (b.count || 0) - (a.count || 0)
+        );
         const famOnly = uniq.filter(c => c.kind !== "subgroup");
         return (famOnly.length ? famOnly : uniq).map(c => c.id);
       };
@@ -1098,6 +1121,18 @@
             }
           }
         }
+        if (!cands.length && Array.isArray(spec.labels) && spec.labels.length && allowDepts) {
+          const subFilter = Array.isArray(spec.subgroups) && spec.subgroups.length ? new Set(spec.subgroups.map(String)) : null;
+          const labelHeads = new Set(spec.labels.map(l => subjectOf(l)).filter(Boolean));
+          if (labelHeads.size) {
+            for (const c of enrichedCats) {
+              if ((c.count || 0) <= 0 || c.kind === "subgroup" || !allowDepts.has(c.dept)) continue;
+              if (subFilter && !(c.subgroups || []).some(sg => subFilter.has(`${c.dept}:${sg}`))) continue;
+              const cs = subjectOf(c.label);
+              if (cs && labelHeads.has(cs) && !isComplement(c.label, cs)) cands.push(c);
+            }
+          }
+        }
         if (!cands.length && Array.isArray(spec.subgroups) && spec.subgroups.length) {
           for (const ds of spec.subgroups) {
             const subArr = catsByDeptSub.get(String(ds));
@@ -1105,7 +1140,7 @@
           }
         }
         if (cands.length) {
-          const matchedIds = rankAndIds(cands);
+          const matchedIds = rankAndIds(cands, phrase);
           if (matchedIds.length) {
             addDictEntry(phrase, { ids: matchedIds, kind: spec.kind || "synonym" });
           }
@@ -1139,6 +1174,38 @@
       ["шланг для посудомоечной машины", [8], APPLIANCE_HOOKUP_LABELS],
       ["заливной шланг", [8], APPLIANCE_HOOKUP_LABELS],
       ["сливной шланг", [8], APPLIANCE_HOOKUP_LABELS],
+      ["фильтр под мойку", [8], ["фильтры для питьевой воды", "фильтр для воды", "фильтры для воды"]],
+      ["фильтры под мойку", [8], ["фильтры для питьевой воды", "фильтр для воды", "фильтры для воды"]],
+      ["фильтр под раковину", [8], ["фильтры для питьевой воды", "фильтр для воды", "фильтры для воды"]],
+      ["фильтр для питьевой воды", [8], ["фильтры для питьевой воды", "фильтр для воды", "фильтры для воды"]],
+      ["шуруповерт аккумуляторный", [4], ["шуруповёрты", "шуруповёрт", "шуруповерт"]],
+      ["аккумуляторный шуруповерт", [4], ["шуруповёрты", "шуруповёрт", "шуруповерт"]],
+      ["стеллаж металлический", [14], ["стеллажи металлические", "напольные стеллажи", "стеллаж"]],
+      ["металлический стеллаж", [14], ["стеллажи металлические", "напольные стеллажи", "стеллаж"]],
+      ["душевой поддон", [7], ["душевые ограждения и поддоны", "душевой поддон"]],
+      ["поддон душевой", [7], ["душевые ограждения и поддоны", "душевой поддон"]],
+      ["душевая система", [7], ["душевые системы и стойки", "душевая стойка"]],
+      ["душевая система со смесителем", [7], ["душевые системы и стойки", "душевая стойка"]],
+      ["кнопка для инсталляции", [7], ["кнопки смыва для инсталляции", "кнопка смыва"]],
+      ["варочная панель индукционная", [15], ["варочные панели", "варочная панель"]],
+      ["индукционная варочная панель", [15], ["варочные панели", "варочная панель"]],
+      ["лента под резьбу", [8], ["фум-ленты и сантехнические ленты", "фум-лента"]],
+      ["лента для резьбы", [8], ["фум-ленты и сантехнические ленты", "фум-лента"]],
+      ["лента чтобы не текло под резьбой", [8], ["фум-ленты и сантехнические ленты", "фум-лента"]],
+      ["уплотнительная лента для резьбы", [8], ["фум-ленты и сантехнические ленты", "фум-лента"]],
+      ["коврик перед дверью", [5], ["коврики придверные", "коврик придверный"]],
+      ["коврик в прихожую", [5], ["коврики придверные", "коврик придверный"]],
+      ["крючок без сверления", [7], ["крючки для ванной", "крючок для ванной"]],
+      ["крючок на стену без сверления", [7], ["крючки для ванной", "крючок для ванной"]],
+      ["самоклеящийся крючок", [7], ["крючки для ванной", "крючок для ванной"]],
+      ["ограничитель для двери", [10], ["дверные стопоры (ограничители)", "дверной стопор"]],
+      ["дверной ограничитель", [10], ["дверные стопоры (ограничители)", "дверной стопор"]],
+      ["дверной упор", [10], ["дверные стопоры (ограничители)", "дверной стопор"]],
+      ["клей для линолеума", [5], ["клеи для напольных покрытий", "клей для линолеума"]],
+      ["средство от плесени в ванной", [11], ["средства от плесени", "средство от плесени"]],
+      ["средство от плесени", [11], ["средства от плесени", "средство от плесени"]],
+      ["вешалка плечики", [14], ["вешалки для одежды", "плечики"]],
+      ["краска для стен моющаяся", [11], ["краски для внутренних работ", "краска для стен и потолка"]],
     ];
     for (const [phrase, depts, labels] of PORTABLE_CORE_TERMS) {
       const allowDepts = new Set(depts);
@@ -1378,7 +1445,9 @@
         else if (e[1] === 6 && stripped === "моз") parts.push("мозаика");
         else if (e[1] === 5 && stripped === "лам") parts.push("ламинат");
         else if (e[1] === 5 && stripped === "лин") parts.push("линолеум");
-        else if (e[1] === 5 && /^коврп/.test(stripped)) parts.push("ковровое покрытие");
+        else if (e[1] === 5 && /^коврп/.test(stripped)) parts.push("ковровое покрытие ковролин");
+        else if (e[1] === 7 && stripped === "ковр") parts.push("коврик");
+        else if (e[1] === 5 && stripped === "ковр") parts.push("ковролин ковровое покрытие");
         else if (e[1] === 3 && (stripped === "роз" || /^роз\.?$/.test(w))) parts.push("розетка");
         else if (e[1] === 6 && /^эпок/.test(stripped)) parts.push(/клей/.test(rawTitleLow) ? "эпоксидный клей" : "эпоксидная затирка");
         else if (e[1] === 6 && /^цем\.?затир/.test(w)) parts.push("цементная затирка");
@@ -1388,6 +1457,19 @@
       }
       if (e[1] === 15 && /аша/i.test(rawTitleLow) && !normPadded.includes(" аша ")) parts.push("аша кухонный");
       if (e[1] === 13 && /(?:^|\s)6[.,]5\s*[кk](?=\s|$)/i.test(rawTitleLow)) parts.push("холодный свет");
+      if (e[1] === 13 && skuSubgroups[sku] === 1351 && /^ламп/i.test(rawTitleLow)) parts.push("лампочка");
+      if (e[1] === 13 && /(?:^|[^0-9.,])(?:2[.,]7|3(?:[.,]0)?)\s*[кk](?=$|[^а-яa-z])|(?:^|[^0-9])(?:2700|3000)\s*[кk](?=$|[^а-яa-z])/i.test(rawTitleLow)) parts.push("теплый свет");
+      if (e[1] === 13 && skuSubgroups[sku] === 1332 && /трек/i.test(rawTitleLow)) parts.push("трековый светильник");
+      if (e[1] === 4 && skuSubgroups[sku] === 420 && /дрел[ьи]\s+акк/i.test(rawTitleLow)) parts.push("шуруповерт аккумуляторный дрель-шуруповерт");
+      if (e[1] === 4 && /sdspl/i.test(rawTitleLow)) parts.push("sds plus");
+      if (e[1] === 4 && /(?:^|[^a-z0-9])(?:sdsmax|sdsm)(?=$|[^a-z0-9])/i.test(rawTitleLow)) parts.push("sds max");
+      if (e[1] === 4 && /п\/бет/i.test(rawTitleLow)) parts.push("по бетону");
+      if (e[1] === 15 && skuSubgroups[sku] === 1570 && /(?:^|[^а-яa-z0-9])индк?\.?(?=\s|$)/i.test(rawTitleLow)) parts.push("индукционная");
+      if (e[1] === 15 && skuSubgroups[sku] === 1570 && /вар\.?\s*пов/i.test(rawTitleLow)) parts.push("варочная панель поверхность");
+      if (e[1] === 8 && skuSubgroups[sku] === 840 && /п\/су/i.test(rawTitleLow)) parts.push("полотенцесушитель водяной");
+      if (e[1] === 8 && skuSubgroups[sku] === 825 && /^труб/i.test(rawTitleLow)) parts.push("канализационная канализация");
+      if (e[1] === 8 && skuSubgroups[sku] === 825 && /^кнопк/i.test(rawTitleLow)) parts.push("кнопка смыва");
+      if (e[1] === 5 && /линол/i.test(rawTitleLow)) parts.push("линолеум для линолеума");
       if (e[1] === 1 && /профильн/i.test(rawTitleLow) && /труб/i.test(rawTitleLow)) parts.push("квадратного сечения");
       if (hasErpAbbrev || hasBrandTranslit || famMap) {
         if (hasErpAbbrev || hasBrandTranslit) {
@@ -1395,7 +1477,8 @@
           for (let i = 0; i < rawToks.length; i++) {
             const w = rawToks[i];
             if (!w || w.length < 2) continue;
-            if (hasErpAbbrev && Object.prototype.hasOwnProperty.call(erpAbbrev, w)) {
+            if (hasErpAbbrev && Object.prototype.hasOwnProperty.call(erpAbbrev, w) &&
+                !(BuyerNaming?.CONTEXT_UNSAFE_ERP_ABBREV?.has(w))) {
               parts.push(erpAbbrev[w]);
             }
             if (hasBrandTranslit && Object.prototype.hasOwnProperty.call(brandTranslit, w)) {
@@ -1510,6 +1593,11 @@
       [/(?:заказ|онлайн).*(?:где|куда) (?:его )?(?:забрать|получить)(?: |$)/, "pickup"],
       [/(?:^| )(?:отколеровать|заколеровать|колеровать) крас/, "service_tinting"],
       [/^(?:от|за)?ко+л+еров(?:к|а)\S*(?: крас\S*)?(?: |$)/, "service_tinting"],
+      [/^(?:услуг[аи]\s+)?(?:от|за)?ко+л+еров(?:к|а)\S*(?:\s+(?:крас\S*|эмал\S*|штукатур\S*))?$/, "service_tinting"],
+      [/^(?:услуг[аи]\s+)?(?:распил\S*|раскро[йя]\S*)\s+(?:дерев\S*|дос[оа]?к\S*|щит\S*|пол[оа]?к\S*|фанер\S*|дсп|лдсп|мдф|двп|осб|осп|osb|столешниц\S*|брус\S*|плит[ыа]?|лист\S*|мебельн\S*\s+\S+)(?:\s+и\s+\S+)?$/, "service_woodcut"],
+      [/^(?:дсп|лдсп|мдф|двп|фанер\S*|столешниц\S*|дерев\S*|дос[оа]?к\S*)\s+распил\S*$/, "service_woodcut"],
+      [/^(?:пункт\s+)?(?:самовывоз\S*|выдач[аиу]\S*)\s+(?:интернет[\s-]+)?заказ\S*(?:\s+онлайн)?$/, "pickup"],
+      [/^(?:интернет[\s-]+)?заказ\S*\s+самовывоз\S*$/, "pickup"],
       [/(?:^| )(?:распилят|распилить|раскроят|раскроить) (?:деревянн\S* |мебельн\S* )?(?:дерев|доск|щит|полк|фанер)/, "service_woodcut"],
       [/(?:^| )стекл\S* (?:\S+ ){0,5}(?:порезал\S*|разрезал\S*|разрезат\S*)(?: |$)/, "service_woodcut"],
       [/(?:^| )(?:подшить|подшили|укоротить|укоротят) штор/, "service_curtains"],
@@ -1715,6 +1803,7 @@
       }
       if (!catalogOnly) {
         for (const { norm: en, entity } of entityPrefixEntries) {
+          if (BuyerNaming?.VALID_SHORT_NOUNS?.has(p) && en !== p) continue;
           const ok = strictPrefixOnly ? (en.length > p.length && en.startsWith(p)) : en.startsWith(p);
           if (ok) {
             const depts = [...new Set(entity.skus.map(s => exact[s][1]))];
@@ -1777,15 +1866,16 @@
         }
       }
       if (!matched.length) return { entities: [], remainingNorm: q, remainingTokens: parsed.semanticTokens };
+      const consumedSet = new Set(consumedSpans.flatMap(s => s.split(" ")));
       const filteredMatched = matched.filter(entity => {
         if (entity.policy !== "contextual") return true;
         if (remWords.length === 0 || hasBrandCue) return true;
+        if (parsed.constraints.length > 0 && parsed.semanticTokens.every(t => consumedSet.has(t))) return true;
         const entityDepts = new Set(entity.skus.map(s => exact[s]?.[1]).filter(Boolean));
         const remStems = remWords.map(processTerm).filter(Boolean);
         return remStems.some(st => entity.skus.some(sku => stemPhrase(exact[sku][0]).includes(st) && entityDepts.has(exact[sku][1])));
       });
       if (!filteredMatched.length) return { entities: [], remainingNorm: q, remainingTokens: parsed.semanticTokens };
-      const consumedSet = new Set(consumedSpans.flatMap(s => s.split(" ")));
       const remainingTokens = parsed.semanticTokens.filter(t => !consumedSet.has(t) && !BRAND_CUE_WORDS.has(t));
       return { entities: filteredMatched, remainingNorm: remWords.join(" ").trim(), remainingTokens };
     }
@@ -2057,7 +2147,21 @@
           affinityBonus = best * 0.45;
         }
       }
-      return relevance + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + demandScore + volumeScore + affinityBonus - genericPenalty - accessoryPenalty - lowVolPenalty + (isFull ? 1.5 : 0);
+      let headRankBoost = 0;
+      if (queryNorm && queryNorm.includes(" ")) {
+        const qSubj = subjectOf(queryNorm);
+        if (qSubj) {
+          if (isComplement(c.label, qSubj)) headRankBoost -= 4.5;
+          else if (subjectOf(c.label) === qSubj) headRankBoost += 2.5;
+        }
+        const nonHeadStems = [...new Set(stemPhrase(queryNorm))].filter(st => st && st !== qSubj && !GENERIC_HEAD_STOP.has(st));
+        if (nonHeadStems.length) {
+          const lblStems = new Set(stemPhrase(c.label));
+          const hits = nonHeadStems.filter(st => lblStems.has(st)).length;
+          headRankBoost += Math.min(4.4, hits * 2.2);
+        }
+      }
+      return relevance + headRankBoost + specScore + addrScore * (isFull ? 0.65 : 1) + stockScore + coreScore + demandScore + volumeScore + affinityBonus - genericPenalty - accessoryPenalty - lowVolPenalty + (isFull ? 1.5 : 0);
     }
 
     function resolveDepartmentIds(term) {
@@ -2359,6 +2463,14 @@
           if (e[1] === 3 && /^(?:кабель|провод)(?:\s|$)/.test(rawLow)) {
             const pair = specs.find(spec => spec.kind === "dim" && spec.parts.length === 2);
             if (pair && /^\d+$/.test(pair.parts[0])) specSet.add("square_mm:" + pair.parts[1]);
+          }
+          if (e[1] === 4 && /(?:^|[^a-z0-9])sds(?:pl|max|m)(?=$|[^a-z0-9])/i.test(rawLow)) {
+            specSet.add("code:sds");
+          }
+          if (e[1] === 13) {
+            if (/(?:^|[^а-яa-z0-9])[eе]27(?=$|[^0-9])/i.test(rawLow)) specSet.add("code:e27");
+            if (/(?:^|[^а-яa-z0-9])[eе]14(?=$|[^0-9])/i.test(rawLow)) specSet.add("code:e14");
+            if (/(?:^|[^а-яa-z0-9])gu10(?=$|[^0-9])/i.test(rawLow)) specSet.add("code:gu10");
           }
           specRow = { rawLow, specSet };
           if (skuConstraintIndex.size >= 4096) skuConstraintIndex.delete(skuConstraintIndex.keys().next().value);
@@ -2734,6 +2846,22 @@
       const subjectWord = words.find(word => processTerm(word) === subject);
       const candidates = familiesForSubject(subjectWord, subject);
       const intent = stemPhrase(parsed.searchText).join(" ");
+      if (intent === stemPhrase("кнопка смыва").join(" ")) {
+        const d7Btns = enrichedCats.filter(c => c.dept === 7 && c.kind === "family" && (c.count || 0) > 0 &&
+          (c.subgroups || []).includes(715) && /^(?:кнопк|клавиш)/i.test(c.label));
+        const d8Btns = enrichedCats.filter(c => c.dept === 8 && c.kind === "family" && (c.count || 0) > 0 &&
+          (c.subgroups || []).includes(825) && /^кнопк/i.test(c.label));
+        let btnItems = [...d7Btns.map(stripItem), ...d8Btns.map(stripItem)];
+        if (!d8Btns.length) {
+          const d8Skus = Object.keys(exact).filter(id => exact[id][1] === 8 && skuSubgroups[id] === 825 && /^кнопк/i.test(exact[id][0]));
+          if (d8Skus.length) {
+            const g8 = dynamicGroupFromSkus(d8Skus, parsed.raw, 2, null, new Set(), "Кнопка для бачка");
+            btnItems = [...btnItems, ...g8.map(stripItem)];
+          }
+        }
+        if (btnItems.length) return dedupItems(btnItems);
+      }
+      const isUnderSinkFilter = /(?:под\s+мойк|под\s+раковин|питьев)/.test(parsed.searchText) && /фильтр/.test(parsed.searchText);
       const hatch = purpose && intent === stemPhrase("люк под плитку").join(" ");
       const curtain = purpose && intent === stemPhrase("карниз для штор").join(" ");
       const wrench = !purpose && intent === stemPhrase("гаечный ключ").join(" ");
@@ -2768,6 +2896,7 @@
       const narrow = new Map([...sheetFamilies].map(id => [id, byId.get(id)]));
       for (const { c, source, isFull } of directCats) {
         if (c.kind === "subgroup") continue;
+        if (isUnderSinkFilter && c.dept === 4 && /высокого\s+давления/i.test(c.label)) continue;
         if (isFull && (source === "cat_exact" || source === "cat_stem") && !isComplement(c.label, subject)) narrow.set(c.id, c);
         else if (subjectOf(c.label) === subject) candidates.add(c.id);
       }
@@ -2788,6 +2917,7 @@
       const scopes = new Set(narrow.keys());
       const hits = skuMs.search(words.join(" "), { prefix: false, fuzzy: false, combineWith: "AND" });
       const literal = hits.filter(row => {
+        if (isUnderSinkFilter && exact[row.id]?.[1] === 4) return false;
         const title = cleanTitleForIndex(exact[row.id][0]);
         const head = titleHeads.get(row.id);
         const families = skuFamilyIds(row.id).map(id => byId.get(id)).filter(Boolean);
@@ -2908,6 +3038,15 @@
         }
       }
       if (!preferredHead) return filtered;
+      const headConfirmed = subjectFamilies.size > 0 || categoryMs._index.has(anchor);
+      if (headConfirmed) {
+        const withHead = filtered.filter(row => row.queryTerms.includes(anchor));
+        if (withHead.length) {
+          return withHead.map(row => matchesSkuSubject(row.id, preferredHead, subjectFamilies)
+            ? { ...row, score: row.score * 1.15 } : row);
+        }
+        if (subjectFamilies.size > 0) return [];
+      }
       return filtered.map(row => matchesSkuSubject(row.id, preferredHead, subjectFamilies)
         ? { ...row, score: row.score * 1.15 } : row);
     }
@@ -3078,6 +3217,14 @@
       const filtered = list.filter(x => {
         if (x.c.kind !== "subgroup") return true;
         if (famNames.has(`${x.c.dept}|${norm(x.c.label)}`)) return false;
+        const qWords = tokens(qNorm).filter(w => w.length >= 4 && !GENERIC_HEAD_STOP.has(w));
+        const subStems = new Set(stemPhrase(x.c.label));
+        if (qWords.some(qw => {
+          const qs = processTerm(qw);
+          return qs && subStems.has(qs) && !list.some(o => o.c.kind !== "subgroup" && o.c.dept === x.c.dept &&
+            (o.c.subgroups || []).some(sg => (x.c.subgroups || []).includes(sg)) &&
+            stemPhrase(o.c.label).includes(qs));
+        })) return true;
         const sgHead = BuyerNaming?.canonicalWordformKey
           ? BuyerNaming.canonicalWordformKey(x.c.label.split(/\s+/)[0] || "", stemRu)
           : norm(x.c.label).split(/\s+/)[0];
@@ -3269,7 +3416,7 @@
         // hiding them behind an opaque department-name wrapper (e.g. vacuum vs compressor filters,
         // sealant purposes, or bolts + anchor-bolts + eyebolts).
         const allSpecific = children.length <= 6 && children.every(item =>
-          String(item.label || "").trim().split(/\s+/).length >= 3
+          item.kind !== "subgroup" && String(item.label || "").trim().split(/\s+/).length >= 2
         );
         const allConcreteSameHead = children.every(item => item.kind !== "subgroup") && (() => {
           const heads = children.map(item => {
@@ -3781,7 +3928,10 @@
 
       // TIER 3C: Short 2-3 character prefix suggestions (MUX-01: no premature "Ничего не найдено" / garbage sku_fuzzy)
       if (!qSearch.includes(" ") && qSearch.length >= 2 && qSearch.length <= 3 && !parsed.constraints.length && !svcMatch.strong.length) {
-        const isExactCanonicalWord = enrichedCats.some(c => norm(c.label) === qSearch) || dictExact.has(qSearch);
+        const isExactCanonicalWord = enrichedCats.some(c =>
+          norm(c.label) === qSearch ||
+          (c.kind === "family" && norm(c.label).split(" ")[0] === qSearch && (c.count || 0) >= 3)
+        ) || dictExact.has(qSearch);
         if (!isExactCanonicalWord) {
           let prefItems = prefixSuggestions(qSearch, limit);
           let viaLayout = null;
@@ -3914,6 +4064,10 @@
           }
         }
         if (matched.length > 0) {
+          if (subject === processTerm("лампочка")) {
+            const bulbs = matched.filter(sku => exact[sku]?.[1] === 13 && skuSubgroups[sku] === 1351);
+            if (bulbs.length > 0) matched = bulbs;
+          }
           // For bare material code queries (e.g. "мдф", "дсп", "пвх"), prioritize direct material/sheet/panel
           // products over finished goods where the material is only a fabrication attribute (e.g. MDF toilet seat).
           if (bareMaterialCode) {
