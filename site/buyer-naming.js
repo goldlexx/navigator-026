@@ -329,6 +329,10 @@
   const BUYER_CONCEPT_ALIASES = Object.freeze({
     "Цемент": ["портландцемент", "цемент мешковой"],
     "Карниз для штор": ["оконный карниз", "карнизы для штор"],
+    "Водорозетка": ["водорозетки", "угольник с креплением"],
+    "Кнопка смыва": ["клавиша смыва"],
+    "Трубы и крепления системы Джокер": ["система джокер", "джокер"],
+    "Фальшпанели для кухни": ["фальшпанель", "фальшпанель для кухни"],
     "Герметики санитарные (для ванной и кухни)": ["герметик", "герметики", "герметик санитарный", "санитарный герметик", "сантехнический герметик", "герметик сантехнический", "герметик для ванной", "герметик для душевой", "герметик для кухни", "герметик для сантехники", "герметик от плесени"],
     "Герметики акриловые (для швов и окон)": ["герметик", "герметики", "герметик акриловый", "акриловый герметик", "герметик для швов", "герметик для окон"],
     "Герметики силиконовые и универсальные": ["герметик", "герметики", "силиконовый герметик", "герметик силиконовый", "универсальный герметик"],
@@ -709,6 +713,7 @@
       .replace(/^ТОП\d+\s+/i, "")
       .replace(/^\d{5,}\s+/, "");
     return fixMixedScriptHomoglyphs(stripped)
+      .replace(/([а-яё]{2,})\.(?=[а-яёa-z0-9])/gi, "$1. ")
       .replace(/([а-яё])([a-z])/gi, "$1 $2")
       .replace(/([a-z])([а-яё])/gi, "$1 $2")
       .replace(/([а-яё])(\d)/gi, "$1 $2")
@@ -716,7 +721,7 @@
       .trim();
   }
 
-  function expandErpTitle(rawTitle, dept, erpAbbrev) {
+  function expandErpTitle(rawTitle, dept, erpAbbrev, subgroup) {
     let text = cleanErpTitle(rawTitle).toLowerCase().replace(/ё/g, "е");
     const WB = "(?:^|(?<=[^а-яa-z0-9]))";
     const WE = "(?=$|[^а-яa-z0-9])";
@@ -817,7 +822,7 @@
       .replace(new RegExp(`${WB}герм\\.?(?=\\s|$)`, "g"), "герметик")
       .replace(new RegExp(`${WB}насад\\.?(?=\\s|$)`, "g"), "насадка")
       .replace(new RegExp(`${WB}полуб\\.?(?=\\s|$)`, "g"), "полуботинки")
-      .replace(new RegExp(`${WB}аккум\\.?(?=\\s|$)`, "g"), "аккумулятор")
+      .replace(new RegExp(`${WB}(?:аккум\\.?(?=\\s|$)|акк\\.(?=\\s+\\d))`, "g"), "аккумулятор")
       .replace(new RegExp(`${WB}корз\\.?(?=\\s|$)`, "g"), "корзина")
       .replace(new RegExp(`${WB}держ\\.?(?=\\s|$)`, "g"), "держатель")
       .replace(new RegExp(`${WB}удобр\\.?(?=\\s|$)`, "g"), "удобрение")
@@ -831,7 +836,7 @@
       .replace(new RegExp(`${WB}ст(?:ен)?\\.?\\s*[\\/.]?\\s*пан(?:ел[ьи])?\\.?`, "g"), "стеновая панель")
       .replace(new RegExp(`${WB}столеш\\.?(?=\\s|$)`, "g"), "столешница")
       .replace(new RegExp(`${WB}комп\\.?\\s*пл(?:ин)?\\.?(?=\\s|$)`, "g"), "комплект плинтуса")
-      .replace(new RegExp(`${WB}пан\\.?\\s*мдф`, "g"), "панель мдф")
+      .replace(new RegExp(`${WB}пан\\.?\\s*(мдф|пвх)`, "g"), "панель $1")
       .replace(new RegExp(`${WB}комп-т${WE}`, "g"), "комплект")
       .replace(new RegExp(`${WB}эл-т${WE}`, "g"), "элемент")
       .replace(new RegExp(`${WB}компенс\\.?(?=\\s|$)`, "g"), "компенсатор")
@@ -879,7 +884,7 @@
       .replace(new RegExp(`${WB}пневмостеп\\.?`, "g"), "пневмостеплер")
       .replace(new RegExp(`${WB}гвоздезаб\\.?`, "g"), "гвоздезабивной")
       .replace(new RegExp(`${WB}дгв${WE}`, "g"), "дюбель-гвоздь")
-      .replace(new RegExp(`${WB}(?:пшо|пшс|шсмм|шсм|шу)${WE}`, "g"), dept === 10 ? "саморез" : "$&")
+      .replace(new RegExp(`${WB}(?:пшо|пшс|шсмм|шсм|шсгм|шу)${WE}`, "g"), dept === 10 ? "саморез" : "$&")
       .replace(new RegExp(`${WB}дюб\\.?(?=\\s|$)`, "g"), "дюбель")
       .replace(new RegExp(`${WB}фосф\\.?(?=\\s|$)`, "g"), "фосфатированный")
       .replace(new RegExp(`${WB}потай\\.?(?=\\s|$)`, "g"), "потайной")
@@ -897,6 +902,28 @@
       .replace(new RegExp(`${WB}з\\/у${WE}`, "g"), (dept === 4 || dept === 3 || dept === 9) ? "зарядное устройство" : "$&")
       .replace(new RegExp(`${WB}гайков\\.?(?=\\s|$)`, "g"), "гайковерт")
       .replace(new RegExp(`${WB}эл\\.?(?=\\s|$)`, "g"), "электрический");
+    text = text
+      .replace(new RegExp(`${WB}п/(мет|бет|дер|кер)\\.?(?=\\s|$)`, "g"),
+        (_, material) => "по " + { мет: "металлу", бет: "бетону", дер: "дереву", кер: "керамике" }[material])
+      .replace(new RegExp(`${WB}алм\\.?(?=\\s|$)`, "g"), "алмазный");
+    if (dept === 4) {
+      text = text.replace(new RegExp(`${WB}д/ушм(?=\\s|$)`, "g"), "для ушм")
+        .replace(new RegExp(`${WB}отр\\.?(?=\\s|$)`, "g"), "отрезной");
+    } else if (dept === 15) {
+      text = text.replace(new RegExp(`${WB}ф/пан\\.?(?=\\s|$)`, "g"), "фальшпанель")
+        .replace(new RegExp(`${WB}д/(кух/шк|выд/ящ|ящика)(?=\\s|$)`, "g"),
+          (_, purpose) => "для " + { "кух/шк": "кухонного шкафа", "выд/ящ": "выдвижного ящика", ящика: "ящика" }[purpose]);
+    } else if (dept === 12) {
+      text = text.replace(/^шт(?=\s)/, "штора");
+    } else if (dept === 14 && subgroup === 1420) {
+      text = text.replace(/^кор\.?(?=\s)/, "коробка");
+    } else if (dept === 6) {
+      text = text.replace(/^кт(?=\s|\d)/, "керамогранит ");
+    } else if (dept === 7) {
+      text = text.replace(new RegExp(`${WB}с/см(?=\\s|$)`, "g"), "со смесителем");
+    } else if (dept === 8) {
+      text = text.replace(new RegExp(`${WB}пп(?=\\s|$)`, "g"), "полипропилен");
+    }
     if (erpAbbrev && typeof erpAbbrev === "object") {
       text = text.split(/\s+/).map(tok => {
         const clean = tok.replace(/^[^a-zа-я0-9/-]+|[^a-zа-я0-9/-]+$/g, "");
@@ -1149,7 +1176,7 @@
    * Returns: "primary" | "accessory" | "consumable" | "spare_part"
    */
   function detectSkuRole(rawTitle, dept, subgroup, erpAbbrev) {
-    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
+    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev, subgroup);
     const { subjectPart, compatPart } = splitSubjectCompat(expanded);
     const lowSubj = subjectPart.toLowerCase().replace(/ё/g, "е").trim();
     const lowAll = expanded.toLowerCase().replace(/ё/g, "е");
@@ -1210,7 +1237,7 @@
    */
   function classifySkuPassport(rawTitle, dept, subgroup, erpAbbrev, brandSet, lemmaMap, corpusDotAbbrevs) {
     const cleaned = cleanErpTitle(rawTitle);
-    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev);
+    const expanded = expandErpTitle(rawTitle, dept, erpAbbrev, subgroup);
     const low = expanded.toLowerCase().replace(/ё/g, "е");
     const lowClean = cleaned.toLowerCase().replace(/ё/g, "е");
     const { subjectPart, compatPart } = splitSubjectCompat(expanded);
@@ -1520,6 +1547,7 @@
       if ((subgroup === 1510 || subgroup === 1530) && /плинтус/.test(low) && !/заглуш/.test(low)) {
         return "Плинтусы для кухонной столешницы";
       }
+      if (subgroup === 1520 && /^фальшпанел/.test(low)) return "Фальшпанели для кухни";
       if (subgroup === 1520 && /фасад|двер/.test(low)) return "Кухонные фасады";
       if (/коврик/.test(low)) return "Коврики для кухни";
       if (/сушилк/.test(low)) return "Сушилки для посуды";
@@ -1536,6 +1564,7 @@
       if (/^угол/.test(low) && subgroup === 1520) return "Угловые планки для кухонных шкафов";
       if (/^панел/.test(low) && (subgroup === 1525 || subgroup === 1530)) return "Стеновые панели для кухни";
     } else if (dept === 14) {
+      if (subgroup === 1420 && /^коробк/.test(low)) return "Коробки для хранения";
       if (/шкаф-чехол/.test(low)) return "Шкаф-чехол";
       if (/^шкаф/.test(low) || (subgroup === 1432 && /шкаф/.test(low))) return "Шкафы для хранения";
       if (/направляющ|направл/.test(low)) return "Направляющие для хранения";
@@ -1647,6 +1676,8 @@
       if (/ручк/.test(low) && subgroup === 1130) return "Телескопические ручки для валиков";
       if (/скреб/.test(low)) return "Скребки для пола и окон";
     } else if (dept === 8) {
+      if (subgroup === 810 && (/^водорозет/.test(low) ||
+          /^угольник.*(?:с\s+крепл|настен)/.test(low))) return "Водорозетка";
       if (subgroup === 820 && /блок\s+управ|автомат\S*\s+блок/.test(low)) return "Блоки управления фильтрами воды";
       if (subgroup === 835 && /воздухоотводч/.test(low)) return "Воздухоотводчики";
       if (subgroup === 825 && /сифон/.test(low) && !/гайк|отвод|отражател|проклад|рем(?:онт|\.)|набор|трубк|розет/.test(low)) {
@@ -1692,6 +1723,7 @@
       }
       if (/^угол/.test(low) && subgroup === 810) return "Углы и отводы для труб";
     } else if (dept === 7) {
+      if (subgroup === 715 && /^(?:кнопк|клавиш).*смыв/.test(low)) return "Кнопка смыва";
       if (/мочалк/.test(low)) return "Мочалки для ванной";
       if (/^ерш|^ёрш|ершик|ёршик/.test(low)) return "Ёршики для унитаза";
       if (/штор/.test(low)) {

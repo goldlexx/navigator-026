@@ -1123,7 +1123,10 @@
       "шланг (водоснабжение)",
       "шланг для водоснабжения",
     ];
+    const riggingLabels = ["трос", "карабин", "талреп", "коуш", "цепь (цепи)", "цепь хозяйственная"];
     const PORTABLE_CORE_TERMS = [
+      ["такелаж", [10], riggingLabels],
+      ["такелажное оборудование", [10], riggingLabels],
       ["сантехнический герметик", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
       ["герметик сантехнический", [11, 8, 6], ["герметики санитарные (для ванной и кухни)", "герметики резьбовые (анаэробные)"]],
       ["стяжки для кабеля", [3], ["хомут кабельный", "стяжки и хомуты"]],
@@ -2078,7 +2081,7 @@
       ["3:335", [/^\s*переходник/i, "Переходник для вентиляции"]],
     ]);
 
-    function dynamicGroupFromSkus(skuIds, queryLabel, maxGroups = 12, scoreBySku = null, subjectFamilies = null) {
+    function dynamicGroupFromSkus(skuIds, queryLabel, maxGroups = 12, scoreBySku = null, subjectFamilies = null, confirmedLabel = "") {
       const byParent = new Map();
       const meaning = new Set(stemPhrase(queryLabel));
       const evidence = new Map();
@@ -2091,6 +2094,7 @@
         return score;
       };
       const classifyConcept = (e, sub) => {
+        if (confirmedLabel) return confirmedLabel;
         if (BuyerNaming?.classifySkuBuyerGroup) {
           const concept = BuyerNaming.classifySkuBuyerGroup(e[0], e[1], sub, erpAbbrev, knownBrands, lemmaMap);
           if (concept && !BuyerNaming.isForbiddenStub(concept)) return concept;
@@ -3413,6 +3417,16 @@
       [/^(?:душев\S*\s+лейк\S*|лейк\S*\s+для\s+душа)\s+.*лахта(?:\s|$)/, "Душевая лейка", /(?:^|\s)лахта(?:\s|$)/i],
       [/^штор\S*\s+(?:для\s+ванн\S*\s+)?.*телларо(?:\s|$)/, "Штора для ванной", /(?:^|\s)(?:телларо|tellaro)(?:\s|$)/i],
     ].map(([pattern, label, model]) => ({ pattern, ids: new Set(productPhrases.get(stemKey(label)) || []), model }));
+    // Apply alternate ERP names to explicit product intents, where subgroup aliases alone are too broad.
+    const scopedTitlePhrases = [
+      [/^(?:сверло по бетону|сверло бетон)$/, 4, 435, "Сверло по бетону", /^сверл[оа]\s.*(?:п\/бет|по\s+бетон)/i],
+      [/^(?:сверло по металлу|сверло металл)$/, 4, 435, "Сверло по металлу", /^сверл[оа]\s.*(?:п\/мет|по\s+металл)/i],
+      [/^(?:алмазное сверло|сверло алмазное)$/, 4, 435, "Сверло алмазное", /^сверл[оа]\s.*(?:алм(?:азн|[.\s]|$))|^алмазн\S*\s+сверл[оа]/i],
+      [/^фальшпанел[ьи](?: для кухни)?$/, 15, 1520, "Фальшпанели для кухни", /^ф(?:\/пан|альшпанел)/i],
+      [/^саморез(?:ы)? (?:knauf tn|кнауф тн)$/, 10, 1020, "Саморезы Knauf TN", /^(?:шсгм|саморез)\S*\s.*\bknauf\s+tn(?:\s|$)/i],
+      [/^(?:система )?джокер$/, 10, 1025, "Трубы и крепления системы Джокер",
+        /^(?:труба\s+(?:d\s*)?25\s*[xх]|(?:держатель|соединитель|фланец|крепление)\s+.*труб.*(?:^|\D)25\s*мм)/i],
+    ];
 
     function search(rawQuery, limit = 12, retryTranslit = true) {
       const parsed = parseQuery(rawQuery, knownBrands);
@@ -3422,6 +3436,17 @@
             notice: "Место не подтверждено, уточните на инфостойке." };
         }
         if (!parsed.embeddedSkus?.length) {
+          const titleScope = scopedTitlePhrases.find(([pattern]) => pattern.test(norm(parsed.raw)));
+          if (titleScope) {
+            const [, dept, subgroup, label, pattern] = titleScope;
+            const ids = Object.keys(exact).filter(id => exact[id][1] === dept && skuSubgroups[id] === subgroup &&
+              pattern.test(BuyerNaming.cleanErpTitle(exact[id][0])));
+            const groups = dynamicGroupFromSkus(ids, parsed.raw, limit, null, new Set(), label);
+            if (groups.length) {
+              const items = groups.map(stripItem);
+              return { type: "suggestions", total: items.length, items, matchTier: "catalog_title_evidence" };
+            }
+          }
           const familyIds = !parsed.constraints.length && confirmedProductPhrases.get(stemPhrase(parsed.searchNorm).join(" "));
           if (familyIds?.length) {
             const items = familyIds.map(id => stripItem(byId.get(id)));
